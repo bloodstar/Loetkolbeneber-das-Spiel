@@ -590,7 +590,7 @@ func _tick_status(delta: float) -> void:
 
 # --- Schnittstelle wie Player ---
 
-func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null, _is_reflected: bool = false) -> void:
+func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null, is_reflected: bool = false) -> void:
 	if is_replica or is_dead or amount <= 0.0:
 		return
 	if not is_instance_valid(source):
@@ -612,8 +612,8 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 	_apply_damage(amount, source)
 	# Vampire: Treffer an Horden-Gegnern zählen wie Treffer an Ebern für die
 	# Blutkugel (jeder 3. Angriffstreffer, Zähler über alle Gegner).
-	if source is Player and not source.dealing_ability_damage \
-			and Global.is_vampire_hero(Global.get_player_hero_id(source.player_index)):
+	if source is Player and not is_reflected and not source.dealing_ability_damage \
+			and not source.dealing_side_damage and Global.is_vampire_hero(Global.get_player_hero_id(source.player_index)):
 		source.register_vampire_hit(self)
 
 func _apply_damage(amount: float, source) -> void:
