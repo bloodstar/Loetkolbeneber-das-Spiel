@@ -6036,7 +6036,7 @@ func apply_freeze(duration: float, source = null) -> void:
 		return
 	# Tiefkühlung: Die Kälte dieses Angreifers bremst stärker.
 	var mult := FREEZE_SPEED_MULT
-	if source is Player and is_instance_valid(source):
+	if is_instance_valid(source) and source is Player:
 		mult -= (source as Player).chill_strength
 	freeze_speed_mult = mult if freeze_timer <= 0.0 else minf(freeze_speed_mult, mult)
 	freeze_timer = maxf(freeze_timer, duration)
