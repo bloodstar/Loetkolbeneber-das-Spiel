@@ -33,6 +33,26 @@ const MODIFIERS: Array[String] = [
 	"wind", "low_gravity", "high_gravity", "mini_pigs", "double_damage",
 	"speed_demon", "air_jumps", "regeneration", "starting_shield",
 ]
+## Fähigkeitsschaden wächst im Horden-Modus mit dem Waffenschaden mit
+## (Jochen 2026-11-30): Anteil des Waffenschaden-Bonus aus Karten, der auf
+## Fähigkeiten und Ulti übergeht. 0.3 heißt: Waffenschaden x2 (+100 %) gibt
+## Fähigkeiten +30 %. Höher bei Helden, deren Fähigkeit ihre Hauptschadens-
+## quelle ist. Klinge 0: Bumerang und Klingensturm rechnen schon mit dem
+## vollen Waffenschaden.
+const ABILITY_WEAPON_SCALE_DEFAULT: float = 0.3
+const ABILITY_WEAPON_SCALE: Dictionary = {
+	"ignis": 0.4,
+	"volt": 0.4,
+	"spore": 0.4,
+	"vampire": 0.5,
+	"flocke": 0.5,
+	"klinge": 0.0,
+}
+
+static func ability_weapon_scale(hero_id: String, weapon_dmg_mult: float) -> float:
+	var k: float = float(ABILITY_WEAPON_SCALE.get(hero_id, ABILITY_WEAPON_SCALE_DEFAULT))
+	return maxf(0.25, 1.0 + k * (weapon_dmg_mult - 1.0))
+
 ## Inhalt der Boss-Truhe: Seltenheits-Anteile in Prozent.
 const CHEST_RARITY: Dictionary = {"Epic": 95.0, "Legendary": 5.0}
 ## Wiederbelebung nach dem Tod, solange ein Teamkollege lebt.

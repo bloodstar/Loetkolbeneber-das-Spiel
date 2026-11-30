@@ -533,6 +533,8 @@ Kartentexte nutzen für gleiche Effekte immer dieselben Begriffe: **Tempo** (Lau
 
 Eine Grundkarte (Rare) mit zwei exklusiven Evolutionen (Epic) und eine Einzelkarte (Uncommon). Evolutionen erscheinen erst mit der Grundkarte, und nur ein Zweig ist wählbar.
 
+**Im Horden-Modus** wächst der Fähigkeitsschaden (samt Ulti, Heilung und Wand-HP) anteilig mit dem Waffenschaden aus Karten mit: Fähigkeit × (1 + Anteil × (Waffenschaden − 1)). Der Anteil ist 30 %, bei Ignis, Volt und Spore 40 %, bei Vampir und Flocke 50 %. Bei Klinge 0 %, weil Bumerang und Klingensturm schon mit dem vollen Waffenschaden rechnen. Beispiel: Waffenschaden ×2 gibt Fähigkeiten ×1,3 (bzw. ×1,4 / ×1,5). Der Charakterbogen (Tab) zeigt den Wert unter FÄHIGKEIT SCHADEN.
+
 | Held | Grundkarte | Evolution A | Evolution B | Einzelkarte |
 | :--- | :--- | :--- | :--- | :--- |
 | **Ignis** | Raketentriebwerk | Napalm-Landung | Splitterlandung | Kurze Zündschnur |
