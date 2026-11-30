@@ -224,14 +224,14 @@ func _explode() -> void:
 		var dir: Vector2 = (p.global_position - global_position).normalized()
 		if dir == Vector2.ZERO:
 			dir = Vector2.UP
-		p.take_damage(damage, dir * KNOCKBACK, source)
+		Player.deal_side_damage(p, damage, dir * KNOCKBACK, source)
 	for e in _horde_enemies():
 		if global_position.distance_to(e.global_position) > radius + e.radius:
 			continue
 		var edir: Vector2 = (e.global_position - global_position).normalized()
 		if edir == Vector2.ZERO:
 			edir = Vector2.UP
-		e.take_damage(damage, edir * KNOCKBACK, source)
+		Player.deal_side_damage(e, damage, edir * KNOCKBACK, source)
 	queue_free()
 
 # Ohne Explosion entfernen (z. B. älteste Mine, wenn das Limit erreicht ist).

@@ -181,7 +181,7 @@ func _deal_zone_damage(target) -> void:
 	var tag := from_ability and is_instance_valid(owner_player)
 	if tag:
 		owner_player.dealing_ability_damage = true
-	target.take_damage(damage, Vector2.ZERO, owner_player if is_instance_valid(owner_player) else null)
+	Player.deal_side_damage(target, damage, Vector2.ZERO, owner_player)
 	if tag and is_instance_valid(owner_player):
 		owner_player.dealing_ability_damage = false
 

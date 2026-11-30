@@ -774,6 +774,10 @@ class MeleeHitProxy extends Node2D:
 var melee_damage_mult: float = 1.0
 # Während true zählt verursachter Schaden als Fähigkeitsschaden (Statistik).
 var dealing_ability_damage: bool = false
+# Folgeschaden (Explosionen, Kettenblitz, Element-Reaktionen, Flächen, Minen,
+# Rückschaden): zählt nicht als Angriffstreffer, z. B. für die Blutkugeln der
+# Vampire. Sonst lässt ein Treffer in eine Gegnergruppe viele Kugeln fallen.
+var dealing_side_damage: bool = false
 var melee_range_bonus: float = 0.0
 # Faktor auf die gesamte Reichweite (Map-Modifier Brawl), nicht aus Karten.
 var melee_range_mult: float = 1.0
@@ -3224,7 +3228,7 @@ func _spawn_block_bomb() -> void:
 	Seesaw.blast_all(get_tree(), global_position, 130.0, 1.0)
 	for p in _opponents_within(global_position, 130.0):
 		var dir: Vector2 = (p.global_position - global_position).normalized()
-		p.take_damage(block_bomb_damage, dir * 480.0, self)
+		Player.deal_side_damage(p, block_bomb_damage, dir * 480.0, self)
 
 func _spawn_block_heal_zone() -> void:
 	block_heal_pos = global_position
@@ -5561,6 +5565,20 @@ func _ability_hit(target, amount: float, knockback: Vector2) -> void:
 	target.take_damage(amount, knockback, self)
 	dealing_ability_damage = false
 
+# Folgeschaden mit src als Quelle (Kill-Credit, Statistik), der aber nicht als
+# Angriffstreffer zählt (siehe dealing_side_damage).
+static func deal_side_damage(target, amount: float, knockback: Vector2, src, is_reflected: bool = false) -> void:
+	if not is_instance_valid(src):
+		src = null
+	var tag: bool = src is Player
+	var before := false
+	if tag:
+		before = src.dealing_side_damage
+		src.dealing_side_damage = true
+	target.take_damage(amount, knockback, src, is_reflected)
+	if tag and is_instance_valid(src):
+		src.dealing_side_damage = before
+
 func _has_ability_evolution(evolution_id: String) -> bool:
 	return ability_evolutions.has(evolution_id)
 
@@ -5730,7 +5748,8 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 	apply_knockback(knockback)
 
 	# Vampire: jeder dritte Angriffstreffer lässt eine Blutkugel fallen.
-	if effective_damage > 0.0 and damage_source_index > 0 and not source.dealing_ability_damage \
+	if effective_damage > 0.0 and damage_source_index > 0 and not is_reflected \
+			and not source.dealing_ability_damage and not source.dealing_side_damage \
 			and Global.is_vampire_hero(Global.get_player_hero_id(damage_source_index)):
 		source.register_vampire_hit(self)
 
@@ -5756,7 +5775,7 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 		var reflected_damage := effective_damage * reflect_share
 		var attacker: Node = source
 		var attacker_pool_before: float = attacker.current_health + attacker.current_shield
-		attacker.take_damage(reflected_damage, Vector2.ZERO, self, true)
+		Player.deal_side_damage(attacker, reflected_damage, Vector2.ZERO, self, true)
 		# Blutspiegel & Co.: Der Tank heilt sich um einen Anteil dessen, was
 		# beim Angreifer nach Rüstung/Block tatsächlich angekommen ist.
 		if reflect_heal_percent > 0.0 and current_health > 0.0 and is_instance_valid(attacker):
@@ -6339,7 +6358,7 @@ func spawn_frost_nova(pos: Vector2) -> void:
 	# Splitternova: Die Nova zerspringt und trifft jeden Gegner darin.
 	if frost_nova_shards and not is_replica:
 		for e in _opponents_within(pos, 66.0):
-			e.take_damage(FROST_NOVA_SHARD_DAMAGE, Vector2.ZERO, self)
+			Player.deal_side_damage(e, FROST_NOVA_SHARD_DAMAGE, Vector2.ZERO, self)
 			_fx("zap", NetFx.zap_args(pos, e.global_position, Color(0.75, 0.95, 1.0, 0.95), 2.5, 0.18, 3, 4.0))
 		_fx("ring", NetFx.ring_args(pos, Color(0.8, 0.97, 1.0, 0.9), 1.0, 9.0, 0.18, 0.28, 3, true))
 
@@ -6406,7 +6425,7 @@ func trigger_chain_lightning(primary: Node2D, from_position: Vector2) -> void:
 		if chain_target == null:
 			return
 		var target_pos: Vector2 = chain_target.global_position
-		chain_target.take_damage(chain_damage, Vector2.ZERO, self)
+		Player.deal_side_damage(chain_target, chain_damage, Vector2.ZERO, self)
 		chain_target.apply_stun(0.1, self)
 		# Element-Kombinationen im eigenen Build: Plasma entzündet, Neurotoxin vergiftet.
 		if element_combos.has("plasma"):
@@ -6496,7 +6515,7 @@ func _trigger_kamikaze() -> void:
 	for p in _opponents_within(global_position, 160.0):
 		var dist = global_position.distance_to(p.global_position)
 		var falloff = 1.0 - (dist / 160.0)
-		p.take_damage(65.0 * falloff, (p.global_position - global_position).normalized() * 500.0, self)
+		Player.deal_side_damage(p, 65.0 * falloff, (p.global_position - global_position).normalized() * 500.0, self)
 
 # Gummiwand: Dash und Raketensprung enden bei Kontakt, sonst überschreiben sie
 # jeden Frame den Rückstoß und man rutscht durch. Der Sprung zündet seinen

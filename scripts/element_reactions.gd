@@ -143,7 +143,7 @@ static func _enemies_near(src, pos: Vector2, radius: float, exclude = null) -> A
 
 static func _hit(target, amount: float, src, knockback: Vector2 = Vector2.ZERO) -> void:
 	if _alive(target) and amount > 0.0:
-		target.take_damage(amount, knockback, src if is_instance_valid(src) else null)
+		Player.deal_side_damage(target, amount, knockback, src)
 
 static func _clear_poison(t) -> void:
 	t.poison_ticks_left = 0

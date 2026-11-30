@@ -865,14 +865,18 @@ func _trigger_aoe_explosion() -> void:
 			body.take_tower_damage(damage * 0.8 * falloff, shooter)
 		elif body is CharacterBody2D and body.has_method("take_damage"):
 			var knock = (body.global_position - global_position).normalized() * EXPLOSION_KNOCKBACK_FORCE
-			_deal_damage(body, damage * 0.8 * falloff, knock)
+			_deal_damage(body, damage * 0.8 * falloff, knock, true)
 
 # Treffer an einem Ziel mit take_damage(). Splitter aus der Heldenfähigkeit
 # markieren den Schützen kurz, damit der Schaden als Fähigkeitsschaden zählt.
-func _deal_damage(body, amount: float, knockback: Vector2) -> void:
+# side: Explosions-Splash, zählt nicht als Angriffstreffer (Blutkugeln).
+func _deal_damage(body, amount: float, knockback: Vector2, side: bool = false) -> void:
 	var tag := from_ability and is_instance_valid(shooter) and shooter is Player
 	if tag:
 		shooter.dealing_ability_damage = true
-	body.take_damage(amount, knockback, shooter)
+	if side:
+		Player.deal_side_damage(body, amount, knockback, shooter)
+	else:
+		body.take_damage(amount, knockback, shooter)
 	if tag and is_instance_valid(shooter):
 		shooter.dealing_ability_damage = false
