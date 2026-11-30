@@ -807,6 +807,9 @@ var heal_field_tick: float = 0.0                 # Bastion
 var gravity_wells: Array = []                    # Nova: aktive SingularitÃƒÂ¤ten
 # Fähigkeits-Karten: Multiplikatoren und freigeschaltete Evolutionen.
 var ability_damage_mult: float = 1.0
+## Horden-Modus: Faktor aus dem Waffenschaden, der in ability_damage_mult
+## steckt (HordeDefs.ability_weapon_scale). Sonst 1.0.
+var ability_weapon_scale: float = 1.0
 var ability_radius_mult: float = 1.0
 var ability_duration_mult: float = 1.0
 var ability_range_mult: float = 1.0
@@ -1475,7 +1478,9 @@ func apply_stats() -> void:
 	_vampire_dash_hits.clear()
 	_vampire_dash_ghost(false)
 	_reset_time_state()
-	ability_damage_mult = clampf(ab_dmg_mult, 0.25, 4.0)
+	# Horden-Modus: Fähigkeiten wachsen anteilig mit dem Waffenschaden mit.
+	ability_weapon_scale = HordeDefs.ability_weapon_scale(hero.id, dmg_mult) if Global.is_horde_mode() else 1.0
+	ability_damage_mult = clampf(ab_dmg_mult, 0.25, 4.0) * ability_weapon_scale
 	ability_radius_mult = clampf(ab_radius_mult, 0.5, 2.5)
 	ability_duration_mult = clampf(ab_duration_mult, 0.5, 3.0)
 	ability_range_mult = clampf(ab_range_mult, 0.5, 2.5)
@@ -3321,7 +3326,7 @@ func _volt_blink_dash() -> void:
 				best = d
 				nearest = p
 		if nearest != null:
-			_ability_hit(nearest, bullet_damage * 0.45 * ability_damage_mult, Vector2.ZERO)
+			_ability_hit(nearest, bullet_damage * 0.45 * _ability_mult_no_weapon(), Vector2.ZERO)
 			nearest.apply_stun(0.1)
 			_spawn_lightning_arc(target, nearest.global_position)
 	# Evolution "Gewitterspur": der Ankunftspunkt wird zur Blitzzone.
@@ -3512,7 +3517,7 @@ func _blade_storm_strike(damage_mult: float, knockback: float, quiet := false) -
 		if dir.length_squared() < 1.0:
 			dir = aim_direction if aim_direction.length_squared() > 0.01 else Vector2.RIGHT
 		var before: float = p.current_health + p.current_shield
-		_ability_hit(p, bullet_damage * damage_mult * _ult_power(), dir.normalized() * knockback)
+		_ability_hit(p, bullet_damage * damage_mult * _ult_power_no_weapon(), dir.normalized() * knockback)
 		dealt += maxf(0.0, before - (p.current_health + p.current_shield))
 		_spawn_blade_hit_spark(p.global_position + lift_of(p))
 	# Evolution "Blutrausch": heilt um einen Teil des tatsächlich verursachten Schadens.
@@ -3777,6 +3782,14 @@ func vamp_melee_bolt_return() -> void:
 # zusätzlich (CardData.ult_damage_mult / ult_radius_mult).
 func _ult_power() -> float:
 	return ability_damage_mult * ult_damage_mult
+
+# Für Schaden, der schon auf bullet_damage bzw. melee_damage_mult aufbaut:
+# ohne den Horden-Waffenschadensanteil, sonst zählt der Waffenschaden doppelt.
+func _ability_mult_no_weapon() -> float:
+	return ability_damage_mult / maxf(0.01, ability_weapon_scale)
+
+func _ult_power_no_weapon() -> float:
+	return _ability_mult_no_weapon() * ult_damage_mult
 
 func _ult_size() -> float:
 	return ability_radius_mult * ult_radius_mult
@@ -4272,7 +4285,7 @@ func _throw_boomerang() -> void:
 	var data := Global.get_melee_weapon_data(melee_weapon)
 	var boomerang := BladeBoomerang.new()
 	boomerang.setup(self, dir, KLINGE_BOOMERANG_RANGE * ability_range_mult, KLINGE_BOOMERANG_SPEED,
-		float(data["damage"]) * melee_damage_mult * KLINGE_BOOMERANG_DAMAGE_MULT * ability_damage_mult,
+		float(data["damage"]) * melee_damage_mult * KLINGE_BOOMERANG_DAMAGE_MULT * _ability_mult_no_weapon(),
 		KLINGE_BOOMERANG_RADIUS * ability_radius_mult)
 	if ArenaMode.active:
 		boomerang.arena_z = arena_z
@@ -4399,7 +4412,7 @@ func _start_boar() -> void:
 	is_melee = true
 	melee_weapon = "hammer"
 	var hammer := Global.get_melee_weapon_data("hammer")
-	melee_damage_mult = DRUID_BOAR_MELEE_DAMAGE_MULT * (bullet_damage / maxf(1.0, Global.base_damage)) * _ult_power()
+	melee_damage_mult = DRUID_BOAR_MELEE_DAMAGE_MULT * (bullet_damage / maxf(1.0, Global.base_damage)) * _ult_power_no_weapon()
 	melee_cooldown = float(hammer["cooldown"]) * 0.8
 	melee_cooldown_timer = 0.0
 	melee_range_bonus = 0.0
@@ -4510,7 +4523,7 @@ func _blackhole_release(well: Dictionary, pos: Vector2) -> void:
 		var dir := Vector2.RIGHT.rotated(TAU * float(i) / float(eaten))
 		var b = bullet_scene.instantiate()
 		b.shooter = self
-		b.damage = bullet_damage * 0.6 * _ult_power()
+		b.damage = bullet_damage * 0.6 * _ult_power_no_weapon()
 		b.velocity = dir * bullet_speed
 		b.modulate = Color(0.8, 0.6, 1.0)
 		b.from_ability = true
@@ -6379,7 +6392,7 @@ func trigger_chain_lightning(primary: Node2D, from_position: Vector2) -> void:
 	# Kettenblitze aus der Fähigkeit (Volt "Kettenblink") skalieren mit Fähigkeitsschaden.
 	var chain_damage := bullet_damage * 0.45
 	if dealing_ability_damage:
-		chain_damage *= ability_damage_mult
+		chain_damage *= _ability_mult_no_weapon()
 	# chain_jumps Sprünge (Kettenreaktion +1), jeder auf ein neues Ziel. Gibt es
 	# keins mehr, springt der Blitz einmal aufs Primärziel zurück (1-gegen-1).
 	var hit: Array = [primary]
@@ -6441,7 +6454,7 @@ func spawn_cluster_bomblets(pos: Vector2, from_ability: bool = false) -> void:
 		return
 	# Splitter aus der Fähigkeit (Ignis "Splitterlandung") skalieren mit Fähigkeitsgröße und -schaden.
 	var size_mult := ability_radius_mult if from_ability else 1.0
-	var dmg_mult := ability_damage_mult if from_ability else 1.0
+	var dmg_mult := _ability_mult_no_weapon() if from_ability else 1.0
 	for i in range(4):
 		var dir := Vector2.from_angle((TAU / 4.0) * float(i) + randf_range(-0.25, 0.25))
 		var b: Bullet = bullet_scene.instantiate()
