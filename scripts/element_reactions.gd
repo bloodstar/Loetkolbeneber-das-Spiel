@@ -135,7 +135,7 @@ static func _zap(at: Node, a: Vector2, b: Vector2, color: Color) -> void:
 # Gegner der Quelle im Umkreis (Spieler anderer Teams und Horden-Gegner).
 static func _enemies_near(src, pos: Vector2, radius: float, exclude = null) -> Array:
 	var result: Array = []
-	if src is Player and is_instance_valid(src):
+	if is_instance_valid(src) and src is Player:
 		for e in (src as Player)._opponents_within(pos, radius):
 			if e != exclude:
 				result.append(e)
@@ -219,7 +219,7 @@ static func _spark_burst(target, src) -> void:
 	var pos: Vector2 = target.global_position
 	var near := _enemies_near(src, pos, SPARK_RADIUS, target)
 	var burn_dmg := 5.0
-	if src is Player:
+	if is_instance_valid(src) and src is Player:
 		burn_dmg = (src as Player).burn_damage_per_tick
 	var n := 0
 	for e in near:
@@ -274,7 +274,7 @@ static func _charge_hit(target, src, st: Dictionary) -> void:
 # Schaden, den ein Ziel gerade zusätzlich nimmt (Supraleiter, Zersplittern,
 # Eissplitter-Karte). Aus Player.take_damage und HordeEnemy.take_damage.
 static func damage_taken_mult(target, src) -> float:
-	if not target.has_meta("elem") and not (src is Player):
+	if not target.has_meta("elem") and not (is_instance_valid(src) and src is Player):
 		return 1.0
 	var m := 1.0
 	var st := state(target)
@@ -284,7 +284,7 @@ static func damage_taken_mult(target, src) -> float:
 		st["shatter"] = false
 		m *= SHATTER_MULT
 		_ring(target, target.global_position, Color(0.8, 0.97, 1.0, 0.95), 26.0, "hit", -2.0)
-	if src is Player and is_instance_valid(src) and (src as Player).chill_damage_bonus > 0.0 \
+	if is_instance_valid(src) and src is Player and (src as Player).chill_damage_bonus > 0.0 \
 			and float(target.get("freeze_timer")) > 0.0:
 		m *= 1.0 + (src as Player).chill_damage_bonus
 	return m
@@ -397,7 +397,11 @@ static func on_impact(pos: Vector2, impact_elements: Array, src, tree: SceneTree
 static func react_zone(element: String, zone: EffectZone, src, _at: Vector2) -> bool:
 	if element.is_empty() or zone == null or not is_instance_valid(zone):
 		return false
-	var owner: Player = src as Player if src is Player and is_instance_valid(src) else zone.owner_player
+	# Erst die Gültigkeit prüfen: "is" auf einem freigegebenen Objekt (z. B. Erzeuger
+	# der Blitzzone ist schon tot/respawnt) bricht das Skript ab.
+	var owner: Player = src as Player if is_instance_valid(src) and src is Player else null
+	if owner == null and is_instance_valid(zone.owner_player):
+		owner = zone.owner_player
 	if owner == null or not is_instance_valid(owner):
 		return false
 	var pos := zone.global_position
