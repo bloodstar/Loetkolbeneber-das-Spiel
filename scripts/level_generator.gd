@@ -1079,6 +1079,12 @@ var _ground_gap_columns: Dictionary = {}
 var _bot_surfaces: Dictionary = {}
 var _special_tiles: Dictionary = {} # tile_id (int) -> SpecialTile
 var _tile_cache: Dictionary = {}
+# Pixel-Kacheln (GameSettings.level_style "pixel"): Biom des Levels, leer =
+# klassische Kacheln. Sprites der festen Rechteck-Blöcke je Zelle, damit die
+# Kacheln nach dem Aufbau passend zu ihren Nachbarn getauscht werden können.
+var pixel_biome: String = ""
+var _tile_sprites: Dictionary = {}
+var _theme_deco_sprites: Array[Sprite2D] = []
 var _theme_texture_cache: Dictionary = {}
 var _moving_objects: Array[Node] = []
 var _moving_objects_by_id: Dictionary = {}
@@ -1207,6 +1213,8 @@ func generate_level(level_seed: int = 0, map_id: String = "", modifiers: Array[S
 	_ice_cells.clear()
 	_oneway_cells.clear()
 	_special_tiles.clear()
+	_tile_sprites.clear()
+	_theme_deco_sprites.clear()
 	_reserved_cells.clear()
 	_ground_gap_columns.clear()
 	_bot_surfaces.clear()
@@ -1248,6 +1256,9 @@ func generate_level(level_seed: int = 0, map_id: String = "", modifiers: Array[S
 	map_h = int(profile.get("height", MAP_HEIGHT))
 	zero_g = bool(profile.get("zero_g", false))
 	ArenaBuilder.set_world_gravity(self, not zero_g)
+	pixel_biome = ""
+	if GameSettings.level_style == "pixel" and not current_theme.is_empty() and current_backdrop_variant != "space":
+		pixel_biome = PixelTiles.biome_for(current_theme_id, current_backdrop_variant)
 	_build_theme_backdrop(level_seed)
 	
 	# 1. Boden: obere Grasschicht + Erde. Keine Seiten- oder Deckenwände –
@@ -1310,6 +1321,9 @@ func generate_level(level_seed: int = 0, map_id: String = "", modifiers: Array[S
 		_build_cave_boundary()
 	else:
 		_build_rubber_boundary()
+	# 8b. Pixel-Kacheln passend zu den Nachbarn, Deko, Kontaktschatten.
+	if not pixel_biome.is_empty():
+		_apply_pixel_style(level_seed)
 	if level_depth != null:
 		level_depth.bake()
 
@@ -2301,6 +2315,19 @@ func _build_oneway_platform(x_start: int, x_end: int, row: int) -> void:
 		sp.scale = Vector2.ONE * tile_scale
 		if current_smooth_tiles:
 			sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		if not pixel_biome.is_empty():
+			# Pixel-Steg: Oberkante einer Pixel-Kachel, Enden abgerundet.
+			var ow_mask := PixelTiles.TOP | PixelTiles.BOTTOM
+			if x == x_start:
+				ow_mask |= PixelTiles.LEFT
+			if x == x_end:
+				ow_mask |= PixelTiles.RIGHT
+			var ow_tex := PixelTiles.tile(pixel_biome, ow_mask, int(PixelTiles.hash01(x, row, 17) * float(PixelTiles.VARIANTS)))
+			var ow_scale := TILE_SIZE / float(ow_tex.get_width())
+			sp.texture = ow_tex
+			sp.region_rect = Rect2(0.0, 0.0, float(ow_tex.get_width()), ONE_WAY_VISUAL_PX / ow_scale)
+			sp.scale = Vector2.ONE * ow_scale
+			sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		sp.position = Vector2((x + 0.5) * TILE_SIZE, row * TILE_SIZE + ONE_WAY_VISUAL_PX * 0.5)
 		body.add_child(sp)
 		# Kleiner Pfeil unter dem Steg: Hier kommt man von unten durch.
@@ -2313,7 +2340,12 @@ func _build_oneway_platform(x_start: int, x_end: int, row: int) -> void:
 		_oneway_cells[Vector2i(x, row)] = true
 	add_child(body)
 	if level_depth != null:
-		level_depth.add_rect(Rect2(x_start * TILE_SIZE, row * TILE_SIZE, width_tiles * TILE_SIZE, ONE_WAY_VISUAL_PX), _depth_color(platform_textures), LevelDepth.average_color(platform_textures[0] as Texture2D, true))
+		var ow_rect := Rect2(x_start * TILE_SIZE, row * TILE_SIZE, width_tiles * TILE_SIZE, ONE_WAY_VISUAL_PX)
+		if pixel_biome.is_empty():
+			level_depth.add_rect(ow_rect, _depth_color(platform_textures), LevelDepth.average_color(platform_textures[0] as Texture2D, true))
+		else:
+			var ow_cols := PixelTiles.depth_colors(pixel_biome)
+			level_depth.add_rect(ow_rect, ow_cols[0], ow_cols[1])
 
 # --- Pyramide und Haus --------------------------------------------------------
 
@@ -2827,10 +2859,16 @@ func _build_rect_solid(x_start: int, x_end: int, y_start: int, y_end: int, textu
 			sp.position = Vector2((x + 0.5) * TILE_SIZE, (y + 0.5) * TILE_SIZE)
 			body.add_child(sp)
 			_solid_cells[Vector2i(x, y)] = true
+			_tile_sprites[Vector2i(x, y)] = sp
 	
 	add_child(body)
 	if level_depth != null:
-		level_depth.add_rect(Rect2(x_start * TILE_SIZE, y_start * TILE_SIZE, width_tiles * TILE_SIZE, height_tiles * TILE_SIZE), _depth_color(textures), LevelDepth.average_color(textures[0] as Texture2D, true))
+		var depth_rect := Rect2(x_start * TILE_SIZE, y_start * TILE_SIZE, width_tiles * TILE_SIZE, height_tiles * TILE_SIZE)
+		if pixel_biome.is_empty():
+			level_depth.add_rect(depth_rect, _depth_color(textures), LevelDepth.average_color(textures[0] as Texture2D, true))
+		else:
+			var depth_cols := PixelTiles.depth_colors(pixel_biome)
+			level_depth.add_rect(depth_rect, depth_cols[0], depth_cols[1])
 
 func _pick_texture(textures: Array, x: int, y: int) -> Texture2D:
 	if textures.size() == 1:
@@ -3200,6 +3238,7 @@ func _pick_overlay_texture(textures: Array[Texture2D]) -> Texture2D:
 
 func _build_theme_backdrop(level_seed: int) -> void:
 	var backdrop = ThemeBackdropScript.new()
+	backdrop.pixel_biome = pixel_biome
 	backdrop.configure(
 		current_theme_id,
 		current_backdrop_variant,
@@ -3270,6 +3309,46 @@ func _place_decorations() -> void:
 			deco_cell.y * TILE_SIZE - float(deco_tex.get_height()) * deco_scale * 0.5
 		)
 		add_child(deco)
+		_theme_deco_sprites.append(deco)
+
+## Tauscht die Kacheln der Rechteck-Blöcke gegen Pixel-Kacheln, die zu ihren
+## Nachbarn passen (Narbe oben, runde Ecken, dunkle Unterseite), und legt die
+## Deko-Schicht an. Nutzt nie _rng: Die Karte bleibt für alle Spieler gleich,
+## egal welche Level-Grafik sie eingestellt haben.
+func _apply_pixel_style(level_seed: int) -> void:
+	for deco in _theme_deco_sprites:
+		if is_instance_valid(deco):
+			deco.visible = false
+	var solid_at := func(c: Vector2i) -> bool:
+		if c.x < 0 or c.x >= map_w or c.y >= map_h:
+			return true
+		if c.y < 0:
+			return false
+		return _tile_sprites.has(c)
+	for raw in _tile_sprites.keys():
+		var cell: Vector2i = raw
+		var sp := _tile_sprites[cell] as Sprite2D
+		if not is_instance_valid(sp):
+			continue
+		var mask := 0
+		if not solid_at.call(cell + Vector2i(0, -1)):
+			mask |= PixelTiles.TOP
+		if not solid_at.call(cell + Vector2i(0, 1)):
+			mask |= PixelTiles.BOTTOM
+		if not solid_at.call(cell + Vector2i(-1, 0)):
+			mask |= PixelTiles.LEFT
+		if not solid_at.call(cell + Vector2i(1, 0)):
+			mask |= PixelTiles.RIGHT
+		var variant := int(PixelTiles.hash01(cell.x, cell.y, 17) * float(PixelTiles.VARIANTS))
+		sp.texture = PixelTiles.tile(pixel_biome, mask, variant)
+		sp.scale = Vector2.ONE * (TILE_SIZE / float(PixelTiles.TEX * PixelTiles.SCALE))
+		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var blocked: Dictionary = _object_cells.duplicate()
+	blocked.merge(_special_cells)
+	var dressing := LevelDressing.new()
+	dressing.name = "LevelDressing"
+	add_child(dressing)
+	dressing.setup(pixel_biome, _tile_sprites, blocked, map_w, map_h, TILE_SIZE, level_seed if level_seed != 0 else 1)
 
 func _spawn_special_tile(tx: int, ty: int, kind: int) -> void:
 	var tile_id := ty * map_w + tx
