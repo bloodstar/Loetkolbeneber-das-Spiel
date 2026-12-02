@@ -898,6 +898,15 @@ var powerup_revenge_timer: float = 0.0
 const POWERUP_INVISIBLE_DURATION: float = 6.0
 const INVISIBLE_ALLY_ALPHA: float = 0.35
 const INVISIBLE_SHARED_SCREEN_ALPHA: float = 0.1
+# Gebüsch/Rauch (LevelBush): wer drinsteht, ist für Gegner draußen weg.
+const LevelBushScript := preload("res://scripts/level/level_bush.gd")
+# So lange verrät ein Angriff aus dem Gebüsch heraus den Schützen.
+const BUSH_REVEAL_TIME: float = 1.0
+# Deckkraft für Betrachter, die hineinsehen dürfen (man selbst, Mitspieler,
+# Gegner im selben Gebüsch): halb durchsichtig = "ich bin versteckt".
+const BUSH_SEEN_ALPHA: float = 0.6
+var current_bush: Node = null
+var bush_reveal_timer: float = 0.0
 const INVISIBLE_FADE_TIME: float = 0.5 # am Ende langsam wieder einblenden
 const STEALTH_FADE_TIME: float = 0.25
 var powerup_invisible_timer: float = 0.0
@@ -1131,6 +1140,7 @@ func _setup_voxel_body() -> void:
 		wand.self_modulate = Color(1, 1, 1, 0)
 
 func _process(delta: float) -> void:
+	_update_bush_state(delta)
 	_update_powerup_glow(delta)
 	_update_powerup_aura()
 	_update_stun_sparks(delta)
@@ -1475,6 +1485,7 @@ func apply_stats() -> void:
 	overcharge_timer = 0.0
 	stealth_timer = 0.0
 	stealth_flicker_timer = 0.0
+	bush_reveal_timer = 0.0
 	hunt_timer = 0.0
 	hunt_first_hit = false
 	vampire_hit_count = 0
@@ -2029,6 +2040,7 @@ func apply_network_state(data: Dictionary) -> void:
 	overcharge_timer = float(data.get("ovc", 0.0))
 	stealth_timer = float(data.get("stealth", 0.0))
 	stealth_flicker_timer = float(data.get("flicker", 0.0))
+	bush_reveal_timer = float(data.get("bushrv", 0.0))
 	hunt_timer = float(data.get("hunt", 0.0))
 	blade_storm_timer = float(data.get("storm", 0.0))
 	# Urkeiler: Clients zeigen die Gestalt (Größe, Hammer-Schwung) selbst.
@@ -2422,6 +2434,7 @@ func shoot() -> void:
 		start_reload()
 		return
 	
+	_bush_reveal()
 	fire_timer = fire_rate_cooldown
 	if powerup_rapid_fire_timer > 0.0:
 		fire_timer = minf(0.09, fire_rate_cooldown)
@@ -2553,6 +2566,7 @@ func use_ability(target = null) -> void:
 		_cast_has_target = true
 	ability_timer = ability_max_cooldown
 	emit_signal("ability_cooldown_updated", ability_timer, ability_max_cooldown)
+	_bush_reveal()
 	
 	var hero_id: String = Global.get_player_hero_id(player_index)
 	match hero_id:
@@ -2649,6 +2663,7 @@ func melee_attack(aim_override: Vector2 = Vector2.ZERO) -> void:
 	_melee_strike(dir, power)
 	# Angriffe verraten Unsichtbare: in der Nachtjagd nur kurz, sonst ganz.
 	_reveal_from_stealth(true)
+	_bush_reveal()
 	if melee_echo:
 		melee_echo_timer = MELEE_ECHO_DELAY
 		melee_echo_dir = dir
@@ -5944,6 +5959,8 @@ func _update_body_alpha() -> void:
 		var hidden_alpha := _invisible_viewer_alpha()
 		var fade := clampf(powerup_invisible_timer / INVISIBLE_FADE_TIME, 0.0, 1.0)
 		alpha = minf(alpha, lerpf(1.0, hidden_alpha, fade))
+	if is_in_bush_cover():
+		alpha = minf(alpha, _bush_viewer_alpha())
 	if stealth_timer > 0.0:
 		# Aufgedeckt (Flackern) bleibt Phantom halb durchsichtig erkennbar.
 		var stealth_alpha := _invisible_viewer_alpha() if stealth_flicker_timer <= 0.0 else 0.75
@@ -5956,6 +5973,65 @@ func _update_body_alpha() -> void:
 		alpha = minf(alpha, modulate.a + 0.12)
 	if not is_equal_approx(modulate.a, alpha):
 		modulate.a = alpha
+
+# --- Gebüsch ---------------------------------------------------------------------
+
+## Läuft auf allen Rechnern: Positionen kommen per Snapshot, ob jemand im
+## Gebüsch steht, rechnet jeder selbst aus.
+func _update_bush_state(delta: float) -> void:
+	if bush_reveal_timer > 0.0:
+		bush_reveal_timer = maxf(0.0, bush_reveal_timer - delta)
+	if LevelBushScript.all.is_empty() or not visible or current_health <= 0.0:
+		current_bush = null
+		return
+	current_bush = LevelBushScript.bush_at(global_position, get_viewport())
+
+## Steht im Gebüsch und hat sich nicht gerade durch einen Angriff verraten.
+func is_in_bush_cover() -> bool:
+	return current_bush != null and is_instance_valid(current_bush) and bush_reveal_timer <= 0.0
+
+## Sieht `viewer` diesen Spieler wegen eines Gebüschs nicht? Mitspieler und
+## Gegner im selben Gebüsch sehen ihn. Alles, was kein Spieler ist (Horden-
+## Gegner, Türme ...), zählt als draußen.
+func is_concealed_from(viewer) -> bool:
+	if not is_in_bush_cover():
+		return false
+	if viewer == self:
+		return false
+	if viewer is Player:
+		if viewer.team_id == team_id:
+			return false
+		if viewer.current_bush == current_bush:
+			return false
+	return true
+
+## Angriffe aus dem Gebüsch verraten kurz die Position (nur Host/Besitzer;
+## Clients bekommen den Wert über den Snapshot).
+func _bush_reveal() -> void:
+	if current_bush != null:
+		bush_reveal_timer = BUSH_REVEAL_TIME
+
+func _bush_viewer_alpha() -> float:
+	if Global.network_mode:
+		for p in get_tree().get_nodes_in_group("player"):
+			if p is Player and p.player_index == Global.local_player_index:
+				return BUSH_SEEN_ALPHA if not is_concealed_from(p) else 0.0
+		return 0.0
+	# Geteilter Bildschirm: verdeckt ein menschlicher Gegner draußen die Sicht,
+	# bleibt ein Mensch nur als Hauch sichtbar (damit er sich selbst findet),
+	# ein Bot verschwindet ganz.
+	var human_outside := false
+	var human_sees := false
+	for p in get_tree().get_nodes_in_group("player"):
+		if not (p is Player) or not is_instance_valid(p) or p.is_bot or p.current_health <= 0.0:
+			continue
+		if is_concealed_from(p):
+			human_outside = true
+		else:
+			human_sees = true
+	if is_bot:
+		return BUSH_SEEN_ALPHA if human_sees else 0.0
+	return INVISIBLE_SHARED_SCREEN_ALPHA if human_outside else BUSH_SEEN_ALPHA
 
 func _invisible_viewer_alpha() -> float:
 	if Global.network_mode:

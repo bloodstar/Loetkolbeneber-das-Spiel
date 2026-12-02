@@ -1643,6 +1643,7 @@ func _player_snapshot(player: Player, with_appearance: bool = true) -> Dictionar
 		"ovc": player.overcharge_timer,
 		"stealth": player.stealth_timer,
 		"flicker": player.stealth_flicker_timer,
+		"bushrv": player.bush_reveal_timer,
 		"hunt": player.hunt_timer,
 		"boar": player.boar_timer,
 		"storm": player.blade_storm_timer,

@@ -1710,6 +1710,8 @@ const LAYOUTS: Dictionary = {
 		"spikes": [[21, 22]],
 		"pipes": [[1, 22, 42, 22]],
 		"seesaws": [[22.0, 8, 6]],
+		# Gebüsch am Boden und auf dem Mittelbalken.
+		"bushes": [[11, 14, 21, 22], [13, 15, 12, 13]],
 	},
 	"wuestenruine": {
 		"mirror": true,
@@ -1721,6 +1723,8 @@ const LAYOUTS: Dictionary = {
 		"spikes": [[21, 22]],
 		"pipes": [[1, 22, 42, 22]],
 		"chains": [[6.0, 1, 7, 4]],
+		# Dürre Sträucher am Boden und mitten auf der großen Ruine.
+		"bushes": [[11, 14, 21, 22], [20, 23, 18, 19]],
 	},
 	"eisgrotte": {
 		"mirror": true,
@@ -1732,6 +1736,7 @@ const LAYOUTS: Dictionary = {
 		"pipes": [[1, 22, 42, 22]],
 		"seesaws": [[22.0, 14, 6]],
 		"chains": [[22.0, 0, 6, 4]],
+		"bushes": [[9, 12, 21, 22], [13, 15, 12, 13]],
 	},
 	"neonfabrik": {
 		"mirror": true,
@@ -1746,6 +1751,8 @@ const LAYOUTS: Dictionary = {
 		# Senkrechter Laser durch die Mitte, Hebel unter den Einweg-Stegen.
 		"lasers": [[22.0, 9.0, 22.0, 23.0, 0]],
 		"switches": [[12.5, 12.6, 0, "lever", "timed", 4.0, 5.0]],
+		# Rauchschwaden links und rechts vom Laser.
+		"bushes": [[15, 18, 21, 22, "smoke"]],
 	},
 	"weite": {
 		"mirror": true,
@@ -1755,6 +1762,8 @@ const LAYOUTS: Dictionary = {
 		"mystery": [[21, 10]],
 		"spikes": [[21, 22]],
 		"pipes": [[1, 22, 42, 22]],
+		# Offene Karte: Gebüsch als Deckung am Rand und auf den Inseln.
+		"bushes": [[3, 6, 21, 22], [11, 13, 18, 19]],
 	},
 	"wolkeninsel": {
 		"mirror": true,
@@ -2243,6 +2252,8 @@ func _build_layout(layout: Dictionary) -> void:
 				_spawn_moving_platform(mx0, int(entry[1]), width, -float(entry[3]), float(entry[4]), float(entry[5]), float(entry[6]))
 	for entry in layout.get("rotators", []):
 		_spawn_rotator_mirrored(entry, mirror)
+	for entry in layout.get("bushes", []):
+		_spawn_bush_mirrored(entry, mirror)
 	_build_switch_layout(layout, mirror)
 
 func _for_mirrored(x: int, mirror: bool, action: Callable) -> void:
@@ -2264,6 +2275,31 @@ func _build_layout_rect(x_start: int, x_end: int, y_start: int, y_end: int, mirr
 	var mx_end := _layout_mirror_x(x_start)
 	if mx_start > x_end:
 		_build_rect_solid(mx_start, mx_end, y_start, y_end, textures)
+
+# --- Sichtschutz-Gebüsch / Rauch ---------------------------------------------
+
+const LevelBushScript := preload("res://scripts/level/level_bush.gd")
+
+## Eintrag [x0, x1, Reihe oben, Reihe unten (, Stil)]; Stil "auto" nimmt im
+## Neon- und Platinen-Look Rauch, sonst Gebüsch.
+func _spawn_bush_mirrored(entry: Array, mirror: bool) -> void:
+	var x0 := int(entry[0])
+	var x1 := int(entry[1])
+	_spawn_bush(x0, x1, int(entry[2]), int(entry[3]), str(entry[4]) if entry.size() > 4 else "auto")
+	if mirror and _layout_mirror_x(x1) > x1:
+		_spawn_bush(_layout_mirror_x(x1), _layout_mirror_x(x0), int(entry[2]), int(entry[3]), str(entry[4]) if entry.size() > 4 else "auto")
+
+func _spawn_bush(x0: int, x1: int, y0: int, y1: int, style: String) -> void:
+	var bush := LevelBushScript.new()
+	bush.biome = PixelTiles.biome_for(current_theme_id, current_backdrop_variant)
+	if style == "auto":
+		style = "smoke" if LevelBushScript.smoke_biome(bush.biome) else "bush"
+	bush.style = style
+	bush.name = "Bush_%d_%d" % [x0, y0]
+	bush.area = Rect2(Vector2(x0, y0) * TILE_SIZE, Vector2(x1 - x0 + 1, y1 - y0 + 1) * TILE_SIZE)
+	add_child(bush)
+	# Keine Kisten, Deko oder Spawns im Gebüsch.
+	_reserve_rect(x0, x1, y0, y1)
 
 # --- Einweg-Plattformen -----------------------------------------------------
 

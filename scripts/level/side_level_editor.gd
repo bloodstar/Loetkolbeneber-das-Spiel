@@ -51,11 +51,12 @@ const OTHER_KINDS := {
 	"gates": ["Tür/Falltür", Color(0.95, 0.75, 0.2)],
 	"lasers": ["Laser", Color(1.0, 0.3, 0.3)],
 	"strikes": ["Orbitalschlag", Color(1.0, 0.5, 0.4)],
+	"bushes": ["Gebüsch/Rauch", Color(0.25, 0.6, 0.3, 0.7)],
 }
 # Welche Felder eines Eintrags x- bzw. y-Koordinaten (in Kacheln) sind.
 const COORDS := {
 	"platforms": [[0, 1], [2]], "oneway": [[0, 1], [2]], "blocks": [[0, 1], [2]],
-	"walls": [[0, 1], [2, 3]], "reserve": [[0, 1], [2, 3]],
+	"walls": [[0, 1], [2, 3]], "reserve": [[0, 1], [2, 3]], "bushes": [[0, 1], [2, 3]],
 	"spikes": [[0], [1]], "pads": [[0], [1]], "mystery": [[0], [1]],
 	"pipes": [[0, 2], [1, 3]], "ground_gaps": [[0, 1], []],
 	"houses": [[0, 1], [2]], "pyramids": [[0], [1, 2]], "stairs": [[0, 1], []],
@@ -79,6 +80,7 @@ const FIELDS := {
 	"blocks": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1], [2, "Reihe", "i", -2, 200, 1]],
 	"walls": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1], [2, "Reihe oben", "i", -2, 200, 1], [3, "Reihe unten", "i", -2, 200, 1]],
 	"reserve": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1], [2, "Reihe oben", "i", -2, 200, 1], [3, "Reihe unten", "i", -2, 200, 1]],
+	"bushes": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1], [2, "Reihe oben", "i", -2, 200, 1], [3, "Reihe unten", "i", -2, 200, 1], [4, "Stil", "s", 0, 0, 0]],
 	"spikes": [[0, "x", "i", -2, 200, 1], [1, "Reihe", "i", -2, 200, 1]],
 	"pads": [[0, "x", "i", -2, 200, 1], [1, "Reihe", "i", -2, 200, 1]],
 	"mystery": [[0, "x", "i", -2, 200, 1], [1, "Reihe", "i", -2, 200, 1]],
@@ -117,11 +119,12 @@ const STRING_OPTIONS := {
 	"rotators": {7: ["bar", "clock"]},
 	"switches": {3: ["lever", "plate"], 4: ["timed", "toggle"]},
 	"gates": {5: ["door", "hatch"]},
+	"bushes": {4: ["auto", "bush", "smoke"]},
 }
 # Neue Spezialobjekte: Vorlage relativ zur angeklickten Kachel c (x, y).
 const PLACE_KINDS := ["seesaws", "chains", "movers", "rotators", "houses", "pyramids", "stairs",
 	"crate_chains", "chain_grids", "ramps", "ball_spawners", "ball_gates", "ball_rows", "ball_chains", "reserve",
-	"switches", "gates", "lasers", "strikes"]
+	"switches", "gates", "lasers", "strikes", "bushes"]
 
 static var _last_state: Dictionary = {}
 
@@ -301,7 +304,7 @@ func _rects(kind: String, e: Array) -> Array:
 			return [Rect2(float(e[0]), y, float(e[1]) - float(e[0]) + 1.0, 1.0)]
 		"oneway":
 			return [Rect2(float(e[0]), float(e[2]), float(e[1]) - float(e[0]) + 1.0, 0.35)]
-		"walls", "reserve":
+		"walls", "reserve", "bushes":
 			return [Rect2(float(e[0]), float(e[2]), float(e[1]) - float(e[0]) + 1.0, float(e[3]) - float(e[2]) + 1.0)]
 		"spikes", "pads", "mystery":
 			return [Rect2(float(e[0]), float(e[1]), 1.0, 1.0)]
@@ -863,6 +866,7 @@ func _template(kind: String, c: Vector2i) -> Array:
 		"ball_rows": return [x, y, x + 5.0, y]
 		"ball_chains": return [x, y, x + 8.0, y, 1.02, 0.9, 0.15, 0.4]
 		"reserve": return [c.x, c.x + 3, c.y, c.y + 3]
+		"bushes": return [c.x, c.x + 3, c.y, c.y + 1, "auto"]
 		"switches": return [x + 0.5, y + 0.5, 0, "lever", "timed", 5.0, 3.0]
 		"gates": return [c.x, c.x, c.y, c.y + 1, 0, "door", 0]
 		"lasers": return [x, y + 0.5, x + 6.0, y + 0.5, 0, 0]

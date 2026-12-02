@@ -380,7 +380,7 @@ func _physics_process(delta: float) -> void:
 	# Zielsuche: weit weg nur leichtes Nachführen, nah am Gegner starkes Einlenken.
 	# Unsichtbare Spieler (Powerup) entziehen sich der Zielsuche.
 	if homing_strength > 0.0 and target_enemy and is_instance_valid(target_enemy) \
-			and not (target_enemy is Player and target_enemy.is_invisible()):
+			and not (target_enemy is Player and (target_enemy.is_invisible() or target_enemy.is_concealed_from(shooter))):
 		var to_target: Vector2 = target_enemy.global_position - global_position
 		var proximity := clampf((HOMING_FAR_DIST - to_target.length()) / (HOMING_FAR_DIST - HOMING_NEAR_DIST), 0.0, 1.0)
 		var turn_mult := lerpf(HOMING_FAR_MULT, HOMING_NEAR_MULT, proximity)

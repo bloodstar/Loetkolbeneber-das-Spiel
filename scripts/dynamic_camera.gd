@@ -320,7 +320,7 @@ func _draw_offscreen_indicators() -> void:
 		if not is_instance_valid(t) or not t.visible or focus_targets.has(t):
 			continue
 		# Für diesen Betrachter unsichtbare Spieler (Powerup) verraten keinen Pfeil.
-		if t is Player and t.is_invisible() and t.modulate.a < 0.3:
+		if t is Player and (t.is_invisible() or t.is_in_bush_cover()) and t.modulate.a < 0.3:
 			continue
 		var sp: Vector2 = xform * t.global_position
 		if sp.x >= 0.0 and sp.x <= screen.x and sp.y >= 0.0 and sp.y <= screen.y:
