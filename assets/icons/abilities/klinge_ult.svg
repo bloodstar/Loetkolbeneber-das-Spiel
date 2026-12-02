@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 100 100">
+<defs>
+<radialGradient id="bg" cx="50%" cy="35%" r="75%">
+<stop offset="0" stop-color="#692740"/>
+<stop offset="1" stop-color="#280f1d"/>
+</radialGradient>
+<clipPath id="frame"><rect x="2" y="2" width="96" height="96" rx="16"/></clipPath>
+</defs>
+<rect x="2" y="2" width="96" height="96" rx="16" fill="url(#bg)"/>
+<g clip-path="url(#frame)"><circle cx="50" cy="50" r="34" fill="none" stroke="#ff4c80" stroke-width="3" stroke-dasharray="5 6" opacity="0.8"/><polygon points="60.1,61.4 68.9,73.0 76.5,77.3 74.4,68.8 65.7,57.2" fill="#e8eef8" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/><path d="M54.1,66.0 L71.7,52.7" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" /><path d="M57.6,52.4 L62.9,59.3" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" /><polygon points="38.6,60.1 27.0,68.9 22.7,76.5 31.2,74.4 42.8,65.7" fill="#ff4c80" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/><path d="M34.0,54.1 L47.3,71.7" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" /><path d="M47.6,57.6 L40.7,62.9" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" /><polygon points="39.9,38.6 31.1,27.0 23.5,22.7 25.6,31.2 34.3,42.8" fill="#e8eef8" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/><path d="M45.9,34.0 L28.3,47.3" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" /><path d="M42.4,47.6 L37.1,40.7" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" /><polygon points="61.4,39.9 73.0,31.1 77.3,23.5 68.8,25.6 57.2,34.3" fill="#ff4c80" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/><path d="M66.0,45.9 L52.7,28.3" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" /><path d="M52.4,42.4 L59.3,37.1" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" /><circle cx="50" cy="50" r="6" fill="#ffffff" stroke="none" stroke-width="0" /></g>
+<rect x="2.5" y="2.5" width="95" height="95" rx="16" fill="none" stroke="#ffcf40" stroke-width="4"/>
+<rect x="7" y="7" width="86" height="86" rx="13" fill="none" stroke="#ffcf40" stroke-width="1.5" opacity="0.55"/>
+</svg>

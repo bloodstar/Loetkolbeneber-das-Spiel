@@ -14,6 +14,7 @@ const HERO_IDS: Array[String] = [
 const HERO_ICON_DIR: String = "res://assets/ui/"
 const LevelModifierDefsClass = preload("res://scripts/level_modifier_defs.gd")
 const MeleeWeaponTileScript = preload("res://scripts/ui/melee_weapon_tile.gd")
+const AbilityMedia = preload("res://scripts/ui/ability_media.gd")
 const LevelPreviewRendererScript = preload("res://scripts/ui/level_preview_renderer.gd")
 const RadarChartScript = preload("res://scripts/ui/radar_chart.gd")
 const LEVEL_THUMB_SIZE: Vector2 = Vector2(224, 126)
@@ -387,6 +388,12 @@ var showcase_wand_pivot: Node2D = null
 var showcase_slot_label: Label = null
 var showcase_desc: Label = null
 var showcase_kit: VBoxContainer = null
+# Fähigkeits-Clip, der beim Überfahren eines Kit-Eintrags über der Großansicht liegt.
+var showcase_clip_overlay: Control = null
+var showcase_clip_player: VideoStreamPlayer = null
+var showcase_clip_title: Label = null
+var showcase_clip_icon: TextureRect = null
+var _showcase_clip_key: String = ""
 # Werte-Balken: Schlüssel -> { bar, value }
 var showcase_stats: Dictionary = {}
 var _showcase_signature: String = ""
@@ -587,6 +594,7 @@ func _build_showcase(parent: Control) -> void:
 	showcase_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	showcase_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(showcase_icon)
+	_build_showcase_clip_overlay(canvas)
 
 	showcase_slot_label = Label.new()
 	showcase_slot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1044,30 +1052,80 @@ func _refresh_showcase() -> void:
 		bar.get_parent().visible = not hero.is_melee()
 
 	showcase_desc.text = hero.description
+	_hide_showcase_clip()
 	_clear_children(showcase_kit)
 	if not hero.passive_desc.is_empty():
-		_add_kit_entry("PASSIV", "", "", hero.passive_desc, tint)
-	_add_kit_entry("ANGRIFF", "LMB", "", Global.get_hero_attack_text(hero), tint)
+		_add_kit_entry("PASSIV", "", "", hero.passive_desc, tint, hero, "passive")
+	_add_kit_entry("ANGRIFF", "LMB", "", Global.get_hero_attack_text(hero), tint, hero, "attack")
 	if not hero.ability_name.is_empty():
 		_add_kit_entry("FÄHIGKEIT", "RMB", "%s  ·  %ss" % [hero.ability_name, _fmt_seconds(hero.ability_cooldown)],
-			Global.get_hero_ability_details(hero), tint)
+			Global.get_hero_ability_details(hero), tint, hero, "ability")
 	var dash_label := hero.dash_name if not hero.dash_name.is_empty() else "Dash"
 	if hero.dash_charges > 1:
 		dash_label += "  ·  %d Ladungen" % hero.dash_charges
-	_add_kit_entry("DASH", "SHIFT", dash_label, Global.get_hero_dash_details(hero), tint)
+	_add_kit_entry("DASH", "SHIFT", dash_label, Global.get_hero_dash_details(hero), tint, hero, "dash")
 	if hero.has_ult():
 		_add_kit_entry("ULTI", "E", "%s  ·  %ss" % [hero.ult_name, _fmt_seconds(hero.ult_cooldown)],
-			Global.get_hero_ult_details(hero), tint)
+			Global.get_hero_ult_details(hero), tint, hero, "ult")
 
 func _fmt_seconds(value: float) -> String:
 	if is_equal_approx(value, round(value)):
 		return "%d" % int(round(value))
 	return "%.1f" % value
 
-func _add_kit_entry(kind: String, key: String, title: String, desc: String, tint: Color) -> void:
+func _add_kit_entry(kind: String, key: String, title: String, desc: String, tint: Color,
+		hero: HeroData = null, ability_kind: String = "") -> void:
+	# Eintrag = [Icon | Text]. Mit Clip: Hover hebt hervor und spielt den Clip
+	# in der Großansicht links ab.
+	var entry := PanelContainer.new()
+	var entry_style := StyleBoxFlat.new()
+	entry_style.bg_color = Color(tint.r, tint.g, tint.b, 0.0)
+	entry_style.border_color = Color(tint.r, tint.g, tint.b, 0.0)
+	entry_style.set_border_width_all(1)
+	entry_style.set_corner_radius_all(8)
+	entry_style.content_margin_left = 6.0
+	entry_style.content_margin_right = 6.0
+	entry_style.content_margin_top = 4.0
+	entry_style.content_margin_bottom = 4.0
+	entry.add_theme_stylebox_override("panel", entry_style)
+	entry.mouse_filter = Control.MOUSE_FILTER_PASS
+	showcase_kit.add_child(entry)
+	var entry_row := HBoxContainer.new()
+	entry_row.add_theme_constant_override("separation", 10)
+	entry_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	entry.add_child(entry_row)
+	var icon_tex: Texture2D = AbilityMedia.icon(hero.id, ability_kind) if hero != null else null
+	if icon_tex != null:
+		var icon_rect := TextureRect.new()
+		icon_rect.texture = icon_tex
+		icon_rect.custom_minimum_size = Vector2(44, 44)
+		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_rect.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		entry_row.add_child(icon_rect)
+	else:
+		# Platzhalter, damit alle Texte bündig stehen.
+		var spacer := Control.new()
+		spacer.custom_minimum_size = Vector2(44, 0)
+		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		entry_row.add_child(spacer)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 2)
-	showcase_kit.add_child(box)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	entry_row.add_child(box)
+	if hero != null and AbilityMedia.has_clip(hero.id, ability_kind):
+		var clip_title := title.get_slice("  ·  ", 0) if not title.is_empty() else kind
+		entry.tooltip_text = ""
+		entry.mouse_entered.connect(func():
+			entry_style.bg_color = Color(tint.r, tint.g, tint.b, 0.12)
+			entry_style.border_color = Color(tint.r, tint.g, tint.b, 0.55)
+			_show_showcase_clip(hero, ability_kind, "%s: %s" % [kind, clip_title], tint))
+		entry.mouse_exited.connect(func():
+			entry_style.bg_color = Color(tint.r, tint.g, tint.b, 0.0)
+			entry_style.border_color = Color(tint.r, tint.g, tint.b, 0.0)
+			_hide_showcase_clip("%s_%s" % [hero.id, ability_kind]))
 
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
@@ -1112,6 +1170,77 @@ func _add_kit_entry(kind: String, key: String, title: String, desc: String, tint
 	desc_label.add_theme_font_size_override("font_size", UiTheme.FS_S)
 	desc_label.add_theme_color_override("font_color", UiTheme.TEXT_SOFT)
 	box.add_child(desc_label)
+
+# --- Fähigkeits-Clips in der Großansicht ---
+
+func _build_showcase_clip_overlay(canvas: Control) -> void:
+	showcase_clip_overlay = Control.new()
+	showcase_clip_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	showcase_clip_overlay.size = SHOWCASE_PREVIEW_SIZE
+	showcase_clip_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	showcase_clip_overlay.visible = false
+	canvas.add_child(showcase_clip_overlay)
+	var shade := ColorRect.new()
+	shade.color = Color(0.02, 0.03, 0.05, 0.94)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.size = SHOWCASE_PREVIEW_SIZE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	showcase_clip_overlay.add_child(shade)
+	# Clips sind 16:9, über die volle Breite der Vorschau.
+	var clip_size := Vector2(SHOWCASE_PREVIEW_SIZE.x, SHOWCASE_PREVIEW_SIZE.x * 9.0 / 16.0)
+	var clip_top := (SHOWCASE_PREVIEW_SIZE.y - clip_size.y) * 0.5 + 12.0
+	showcase_clip_player = VideoStreamPlayer.new()
+	showcase_clip_player.position = Vector2(0.0, clip_top)
+	showcase_clip_player.size = clip_size
+	showcase_clip_player.expand = true
+	showcase_clip_player.loop = true
+	showcase_clip_player.volume_db = -80.0
+	showcase_clip_player.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	showcase_clip_overlay.add_child(showcase_clip_player)
+	showcase_clip_icon = TextureRect.new()
+	showcase_clip_icon.position = Vector2(12, 14)
+	showcase_clip_icon.size = Vector2(52, 52)
+	showcase_clip_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	showcase_clip_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	showcase_clip_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	showcase_clip_overlay.add_child(showcase_clip_icon)
+	showcase_clip_title = Label.new()
+	showcase_clip_title.position = Vector2(74, 14)
+	showcase_clip_title.size = Vector2(SHOWCASE_PREVIEW_SIZE.x - 84.0, 52)
+	showcase_clip_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	showcase_clip_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	showcase_clip_title.add_theme_font_override("font", UiTheme.FONT_BOLD)
+	showcase_clip_title.add_theme_font_size_override("font_size", UiTheme.FS_M)
+	showcase_clip_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	showcase_clip_overlay.add_child(showcase_clip_title)
+
+func _show_showcase_clip(hero: HeroData, ability_kind: String, title: String, tint: Color) -> void:
+	if showcase_clip_player == null or hero == null:
+		return
+	var key := "%s_%s" % [hero.id, ability_kind]
+	if key != _showcase_clip_key:
+		var stream: VideoStream = AbilityMedia.clip(hero.id, ability_kind)
+		if stream == null:
+			return
+		_showcase_clip_key = key
+		showcase_clip_player.stop()
+		showcase_clip_player.stream = stream
+	showcase_clip_icon.texture = AbilityMedia.icon(hero.id, ability_kind)
+	showcase_clip_title.text = title
+	showcase_clip_title.add_theme_color_override("font_color", tint.lerp(Color.WHITE, 0.3))
+	showcase_clip_overlay.visible = true
+	if not showcase_clip_player.is_playing():
+		showcase_clip_player.play()
+
+## key leer = immer ausblenden, sonst nur, wenn genau dieser Clip läuft.
+func _hide_showcase_clip(key: String = "") -> void:
+	if showcase_clip_overlay == null:
+		return
+	if not key.is_empty() and key != _showcase_clip_key:
+		return
+	showcase_clip_overlay.visible = false
+	if showcase_clip_player != null:
+		showcase_clip_player.stop()
 
 func _on_pig_parts_or_look_changed(_slot: int = 0) -> void:
 	_showcase_signature = ""

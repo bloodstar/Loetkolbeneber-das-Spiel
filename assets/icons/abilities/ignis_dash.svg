@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 100 100">
+<defs>
+<radialGradient id="bg" cx="50%" cy="35%" r="75%">
+<stop offset="0" stop-color="#693023"/>
+<stop offset="1" stop-color="#281312"/>
+</radialGradient>
+<clipPath id="frame"><rect x="2" y="2" width="96" height="96" rx="16"/></clipPath>
+</defs>
+<rect x="2" y="2" width="96" height="96" rx="16" fill="url(#bg)"/>
+<g clip-path="url(#frame)"><path d="M20,60.1 C22.7,65.5 27.2,68.2 26.3,73.6 C25.4,79.0 14.6,79.0 13.7,73.6 C13.25,69.1 17.3,68.2 18.2,64.6 C19.55,66.4 20,63.7 20,60.1Z" fill="#ff6633" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><path d="M20,68.2 C22.7,70.9 23.15,73.6 22.25,75.4 C20.9,77.2 17.75,77.2 17.3,74.95 C16.85,72.7 19.1,70.9 20,68.2Z" fill="#ffe27a" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" /><path d="M34,57.9 C37.3,64.5 42.8,67.8 41.7,74.4 C40.6,81.0 27.4,81.0 26.299999999999997,74.4 C25.75,68.9 30.7,67.8 31.8,63.4 C33.45,65.6 34,62.3 34,57.9Z" fill="#ff6633" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><path d="M34,67.8 C37.3,71.1 37.85,74.4 36.75,76.6 C35.1,78.8 31.25,78.8 30.7,76.05 C30.15,73.3 32.9,71.1 34,67.8Z" fill="#ffe27a" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" /><path d="M48,55.7 C51.9,63.5 58.4,67.4 57.1,75.2 C55.8,83.0 40.2,83.0 38.9,75.2 C38.25,68.7 44.1,67.4 45.4,62.2 C47.35,64.8 48,60.9 48,55.7Z" fill="#ff6633" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><path d="M48,67.4 C51.9,71.3 52.55,75.2 51.25,77.8 C49.3,80.4 44.75,80.4 44.1,77.15 C43.45,73.9 46.7,71.3 48,67.4Z" fill="#ffe27a" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" /><path d="M30,40 L78,40 M62,28 L80,40 L62,52" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" /></g>
+<rect x="2.5" y="2.5" width="95" height="95" rx="16" fill="none" stroke="#dfe6f2" stroke-width="4"/>
+
+</svg>
