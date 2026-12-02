@@ -65,15 +65,21 @@ func _draw() -> void:
 		return
 	var valid := bool(_info.get("valid", true))
 	var col := COLOR_OK if valid else COLOR_BAD
+	# Arena: Der Eber steht ggf. auf einem Plateau, die Wirkung liegt auf dem
+	# Boden am Zielpunkt. Beides wird um die jeweilige Höhe versetzt gezeichnet.
+	var origin := _origin + _origin_lift()
 	var pos: Vector2 = _info.get("pos", _origin)
+	pos += _lift(pos)
 	# Reichweite um den Eber und Linie zum Ziel.
 	if _range > 1.0:
-		_dashed_circle(_origin, _range, Color(col.r, col.g, col.b, 0.2), 1.5, 40)
-	draw_line(_origin, pos, Color(col.r, col.g, col.b, 0.22), 1.5, true)
+		_dashed_circle(origin, _range, Color(col.r, col.g, col.b, 0.2), 1.5, 40)
+	draw_line(origin, pos, Color(col.r, col.g, col.b, 0.22), 1.5, true)
 	# Zeiger im Gelände: kleiner Punkt am Zeiger, Strich zur Ausweichstelle.
 	if _info.get("cursor") is Vector2:
 		var cursor: Vector2 = _info["cursor"]
-		var anchor: Vector2 = _info.get("point", pos)
+		cursor += _lift(cursor)
+		var anchor: Vector2 = _info.get("point", _info.get("pos", _origin))
+		anchor += _lift(anchor)
 		draw_dashed_line(cursor, anchor, Color(col.r, col.g, col.b, 0.6), 1.5, 5.0, true)
 		draw_circle(cursor, 4.0, Color(col.r, col.g, col.b, 0.6))
 
@@ -84,6 +90,7 @@ func _draw() -> void:
 			var points: Array = _info.get("points", [pos])
 			for p in points:
 				var c: Vector2 = p
+				c += _lift(c)
 				if outer > radius:
 					draw_circle(c, outer, Color(col.r, col.g, col.b, 0.05))
 					_dashed_circle(c, outer, Color(col.r, col.g, col.b, 0.4), 1.5, 36)
@@ -105,9 +112,9 @@ func _draw() -> void:
 			draw_polyline(corners, Color(col.r, col.g, col.b, 0.95), 2.0, true)
 		"leap":
 			# Flugbahn mit Pfeilspitze und Einschlagradius am Ende.
-			var dir := (pos - _origin).normalized()
-			draw_line(_origin, pos, OUTLINE, 6.0, true)
-			draw_line(_origin, pos, Color(col.r, col.g, col.b, 0.85), 3.0, true)
+			var dir := (pos - origin).normalized()
+			draw_line(origin, pos, OUTLINE, 6.0, true)
+			draw_line(origin, pos, Color(col.r, col.g, col.b, 0.85), 3.0, true)
 			if dir.length_squared() > 0.5:
 				var tip := PackedVector2Array([pos + dir * 12.0, pos - dir * 6.0 + dir.orthogonal() * 9.0, pos - dir * 6.0 - dir.orthogonal() * 9.0])
 				draw_colored_polygon(tip, Color(col.r, col.g, col.b, 0.95))
@@ -128,6 +135,16 @@ func _draw() -> void:
 		var s := 9.0
 		draw_line(pos + Vector2(-s, -s), pos + Vector2(s, s), COLOR_BAD, 3.0, true)
 		draw_line(pos + Vector2(-s, s), pos + Vector2(s, -s), COLOR_BAD, 3.0, true)
+
+func _origin_lift() -> Vector2:
+	if player == null or not is_instance_valid(player):
+		return Vector2.ZERO
+	return player.arena_lift()
+
+func _lift(p: Vector2) -> Vector2:
+	if player == null or not is_instance_valid(player):
+		return Vector2.ZERO
+	return player.arena_ground_lift(p)
 
 func _dashed_circle(center: Vector2, radius: float, color: Color, width: float, dashes: int) -> void:
 	var step := TAU / float(dashes)

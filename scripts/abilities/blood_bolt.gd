@@ -18,6 +18,8 @@ const TRAIL_POINTS: int = 7
 
 var net_id: int = 0
 var is_replica: bool = false
+# Arena: Höhe des Vampirs beim Zaubern (Plateau, Steg, Sprung).
+var arena_z: float = 0.0
 var owner_player: Player = null
 var owner_index: int = 0
 
@@ -94,11 +96,12 @@ func is_active() -> bool:
 # --- Netzwerk ---
 
 func get_network_state() -> Dictionary:
-	return {"id": net_id, "k": "bbolt", "pos": global_position, "o": owner_index}
+	return {"id": net_id, "k": "bbolt", "pos": global_position, "o": owner_index, "z": arena_z}
 
 func apply_network_state(data: Dictionary) -> void:
 	_net_target = data.get("pos", _net_target)
 	owner_index = int(data.get("o", owner_index))
+	arena_z = float(data.get("z", arena_z))
 
 func remove_replica() -> void:
 	finish()
@@ -106,7 +109,7 @@ func remove_replica() -> void:
 # --- Darstellung ---
 
 func _draw() -> void:
-	var offset := ArenaMode.height_offset(ArenaMode.MUZZLE_H) if ArenaMode.active else Vector2.ZERO
+	var offset := ArenaMode.height_offset(maxf(arena_z, 0.0) + ArenaMode.MUZZLE_H) if ArenaMode.active else Vector2.ZERO
 	var pulse := 0.5 + 0.5 * sin(_anim * 18.0)
 	for i in range(1, _trail.size()):
 		var t := float(i) / float(TRAIL_POINTS)

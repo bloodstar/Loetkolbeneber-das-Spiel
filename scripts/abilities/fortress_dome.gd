@@ -19,6 +19,8 @@ var mobile: bool = false
 var _age: float = 0.0
 var _tick: float = 0.0
 var _ended: bool = false
+# Arena: Bodenhöhe, auf der das Objekt liegt (Plateau, Steg). Sonst 0.
+var ground_z: float = 0.0
 var _hit_flash: float = 0.0
 var _net_target: Vector2 = Vector2.ZERO
 
@@ -49,6 +51,8 @@ func _physics_process(delta: float) -> void:
 		return
 	if mobile:
 		global_position = owner_player.global_position
+		# Arena: wandert mit dem Besitzer auch auf Plateaus und Stege.
+		ground_z = ArenaMode.ground_at(global_position, owner_player.arena_z)
 	_reflect_bullets()
 	_tick -= delta
 	if _tick <= 0.0:
@@ -97,12 +101,13 @@ func is_active() -> bool:
 	return not _ended
 
 func get_network_state() -> Dictionary:
-	return {"id": net_id, "k": "dome", "pos": global_position, "r": radius,
+	return {"id": net_id, "k": "dome", "pos": global_position, "gz": ground_z, "r": radius,
 		"left": maxf(0.0, duration - _age), "hit": _hit_flash > 0.0}
 
 func apply_network_state(data: Dictionary) -> void:
 	_net_target = data.get("pos", _net_target)
 	radius = float(data.get("r", radius))
+	ground_z = float(data.get("gz", ground_z))
 	duration = _age + float(data.get("left", 0.0))
 	if bool(data.get("hit", false)):
 		_hit_flash = 0.15
@@ -111,6 +116,9 @@ func remove_replica() -> void:
 	finish()
 
 func _draw() -> void:
+	# Arena: auf dem Boden an dieser Stelle zeichnen (Plateau, Steg).
+	if ArenaMode.active and ground_z > 0.0:
+		draw_set_transform(ArenaMode.height_offset(ground_z))
 	var grow := clampf(_age / 0.2, 0.0, 1.0)
 	var r := radius * grow
 	var flash := _hit_flash / 0.15
