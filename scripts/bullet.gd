@@ -48,6 +48,26 @@ const SPLIT_ANGLE: float = 0.24 # rad, ca. 14° Auffächerung je Hälfte
 const SPLIT_MAX_DEPTH: int = 3
 const SPLIT_MAX_BULLETS: int = 160
 const BULLET_SCENE_PATH: String = "res://scenes/player/bullet.tscn"
+# Arena (Draufsicht): Kugeln fliegen einen flachen Bogen und landen am Boden.
+# Die Flugzeit hängt nur von Schwerkraft und Gewicht ab, die Reichweite also
+# vom Tempo: schnellere Kugeln fliegen weiter. Standardschuss (650 px/s,
+# Größe 1, Mündung 24 px) landet nach ca. 1,4 s, also nach ca. 900 px.
+const ARENA_BULLET_GRAVITY: float = 80.0
+# Kurzer Anstieg nach dem Abschuss, damit eine sichtbare Bahn entsteht. Bleibt
+# in der Höhen-Schicht der Mündung, damit Deckung weiter Deckung bleibt.
+const ARENA_LAUNCH_RISE: float = 10.0
+# Größere Kugeln sind schwerer: Schwerkraft * Größe^ARENA_WEIGHT_EXP.
+# Größe 2 fliegt so ca. 60 % so weit, Größe 0,7 ca. 130 %.
+const ARENA_WEIGHT_EXP: float = 1.5
+const ARENA_WEIGHT_MIN: float = 0.5
+const ARENA_WEIGHT_MAX: float = 6.0
+# Karten, die die Kugel leichter machen, verlängern die Flugbahn höchstens so weit.
+const ARENA_GRAVITY_MULT_MIN: float = 0.3
+# Abpraller am Boden: Die Kugel hüpft so hoch wieder auf und verliert etwas Tempo.
+const ARENA_GROUND_HOP_H: float = 12.0
+const ARENA_GROUND_FRICTION: float = 0.85
+# Boden, der so knapp über der Kugel liegt (Rampen), zählt schon als Aufschlag.
+const ARENA_GROUND_STEP: float = 6.0
 
 # Einmal pro Physik-Frame prüft der erste Host-Bullet alle Paare.
 static var _clash_frame: int = -1
@@ -108,6 +128,12 @@ var blocked_by_drone: bool = false
 # Arena-Modus: Flughöhe über dem Boden (px). Bestimmt die Höhen-Schicht der
 # Kollision und den Zeichen-Versatz. -1 = beim Start aus dem Schützen setzen.
 var arena_z: float = -1.0
+# Arena: Steig-/Fallgeschwindigkeit (px/s, positiv = nach oben). Wird beim
+# ersten Physik-Schritt gesetzt, weil manche Spawner Größe und Position erst
+# nach add_child festlegen.
+var arena_vz: float = 0.0
+var _arena_launched: bool = false
+var _arena_band_mask: int = -1
 
 var trail: Line2D = null
 const TRAIL_RESET_DISTANCE: float = 200.0
@@ -348,6 +374,8 @@ func _physics_process(delta: float) -> void:
 		if velocity.y < 0.0:
 			gravity *= BULLET_RISE_GRAVITY_MULT
 		velocity.y += gravity * delta
+	elif ArenaMode.active and not LevelGenerator.zero_g:
+		_arena_fly(delta)
 
 	# Zielsuche: weit weg nur leichtes Nachführen, nah am Gegner starkes Einlenken.
 	# Unsichtbare Spieler (Powerup) entziehen sich der Zielsuche.
@@ -374,6 +402,55 @@ func _physics_process(delta: float) -> void:
 		_handle_collision(collision)
 	if border_bounce and not is_queued_for_deletion():
 		_bounce_off_map_edge()
+	if ArenaMode.active and not LevelGenerator.zero_g and not is_queued_for_deletion():
+		_arena_check_ground()
+
+# --- Arena-Flugbahn ---
+
+# Schwerkraft auf die Höhe. Größe macht schwerer, Schwerkraft-Karten (Mörser,
+# leichte Geschosse) wirken wie in der Seitenansicht.
+func arena_gravity() -> float:
+	var weight := clampf(pow(maxf(absf(scale.x), 0.05), ARENA_WEIGHT_EXP), ARENA_WEIGHT_MIN, ARENA_WEIGHT_MAX)
+	return ARENA_BULLET_GRAVITY * maxf(ARENA_GRAVITY_MULT_MIN, projectile_gravity_mult) * weight
+
+func _arena_fly(delta: float) -> void:
+	var g := arena_gravity()
+	if not _arena_launched:
+		_arena_launched = true
+		# Anstieg nur bis knapp unter die Oberkante der aktuellen Höhen-Schicht.
+		var band_top := (floorf(maxf(arena_z, 0.0) / ArenaMode.BAND_H) + 1.0) * ArenaMode.BAND_H
+		var rise := clampf(band_top - 1.0 - arena_z, 0.0, ARENA_LAUNCH_RISE)
+		arena_vz = sqrt(2.0 * g * rise)
+	arena_vz -= g * delta
+	arena_z += arena_vz * delta
+	_update_arena_band_mask()
+
+# Kollisions-Schicht folgt der Flughöhe, sonst träfe eine fallende Kugel nur
+# Dinge in der Abschusshöhe.
+func _update_arena_band_mask() -> void:
+	var bands := ArenaMode.point_band_mask(maxf(arena_z, 0.0))
+	if bands == _arena_band_mask:
+		return
+	_arena_band_mask = bands
+	collision_mask = ArenaMode.with_bands(collision_mask, bands)
+
+# Aufschlag am Boden: mit Abprallern hüpft die Kugel weiter, sonst landet sie
+# (Explosion, Flächen-Effekte wie bei einem Wandtreffer).
+func _arena_check_ground() -> void:
+	if ArenaMode.grid == null or arena_vz > 0.0:
+		return
+	var floor_z: float = ArenaMode.grid.support_height(global_position, arena_z, Vector2(2.0, 2.0), ARENA_GROUND_STEP)
+	if arena_z > floor_z:
+		return
+	arena_z = floor_z
+	if bounces_left > 0:
+		bounces_left -= 1
+		arena_vz = sqrt(2.0 * arena_gravity() * ARENA_GROUND_HOP_H)
+		velocity *= ARENA_GROUND_FRICTION
+		_update_arena_band_mask()
+		_on_bounced(true)
+	else:
+		_explode_and_destroy()
 
 # Hebt die Ausnahme für den Schützen auf, sobald die Kugel ihn nicht mehr
 # überlappt. Ab dann kann sie ihn wie jeden anderen Spieler treffen.
@@ -587,6 +664,8 @@ func _split_on_bounce() -> void:
 	twin.ricochet_bonus = ricochet_bonus
 	twin.border_bounce = border_bounce
 	twin.arena_z = arena_z
+	twin.arena_vz = arena_vz
+	twin._arena_launched = _arena_launched
 	twin.split_on_bounce = split_on_bounce
 	twin.split_depth = split_depth
 	twin.can_hit_shooter = can_hit_shooter
