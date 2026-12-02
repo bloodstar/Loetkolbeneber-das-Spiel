@@ -15,6 +15,7 @@ func _export_begin(_features: PackedStringArray, is_debug: bool, _path: String, 
 		"built_at": "%02d.%02d.%04d %02d:%02d" % [now.day, now.month, now.year, now.hour, now.minute],
 		"commit": _git(["rev-parse", "--short", "HEAD"]),
 		"dirty": not _git(["status", "--porcelain"]).is_empty(),
+		"pr": BuildInfo.latest_merged_pr(ProjectSettings.globalize_path("res://")),
 		"debug": is_debug,
 	}
 	add_file(BUILD_INFO_PATH, JSON.stringify(info, "\t").to_utf8_buffer(), false)

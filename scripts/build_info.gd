@@ -37,6 +37,9 @@ static func get_display_text() -> String:
 	var commit := str(_info.get("commit", ""))
 	if not commit.is_empty():
 		text += "  ·  %s%s" % [commit, "*" if bool(_info.get("dirty", false)) else ""]
+	var pr := str(_info.get("pr", ""))
+	if not pr.is_empty():
+		text += "  ·  PR %s" % pr
 	if bool(_info.get("debug", false)):
 		text += "  ·  debug"
 	return text
@@ -57,7 +60,25 @@ static func _get_dev_text() -> String:
 	var output: Array = []
 	if OS.execute("git", ["-C", ProjectSettings.globalize_path("res://"), "rev-parse", "--short", "HEAD"], output) == 0 and not output.is_empty():
 		text += "  ·  %s" % str(output[0]).strip_edges()
+	var pr := latest_merged_pr(ProjectSettings.globalize_path("res://"))
+	if not pr.is_empty():
+		text += "  ·  PR %s" % pr
 	return text
+
+# Nummer des zuletzt gemergten Pull Requests im aktuellen Stand ("#89"), aus
+# den Merge-Commits von GitHub. Leer, wenn git fehlt oder keiner gefunden wird.
+# Auch vom Export-Plugin genutzt, damit exportierte Builds die Nummer zeigen.
+static func latest_merged_pr(repo_path: String) -> String:
+	var output: Array = []
+	if OS.execute("git", ["-C", repo_path, "log", "-200", "--merges", "--format=%s"], output) != 0 or output.is_empty():
+		return ""
+	var re := RegEx.new()
+	re.compile("^Merge pull request (#\\d+)")
+	for line in str(output[0]).split("\n"):
+		var m := re.search(line.strip_edges())
+		if m != null:
+			return m.get_string(1)
+	return ""
 
 static func _scan_newest(dir_path: String, newest: Dictionary) -> void:
 	var dir := DirAccess.open(dir_path)
