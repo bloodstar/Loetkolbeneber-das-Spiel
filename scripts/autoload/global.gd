@@ -136,6 +136,10 @@ var game_mode: String = GAME_MODE_SIDE
 # Ansicht der letzten Runden bei "Beides" (nur der Host würfelt).
 var _mixed_last_view: String = ""
 var _mixed_streak: int = 0
+## Bereits gespielte Karten je Ansicht ("side"/"arena"), wie ein Kartenstapel:
+## Zufall zieht erst wieder eine Karte, wenn alle aktiven Karten dran waren.
+## Gilt für die ganze Spielsitzung, also auch über mehrere Matches.
+var _played_maps: Dictionary = {}
 
 # Match-Punkte: Kills und das Überleben einer Runde geben Punkte. Wer zuerst
 # die konfigurierte Punktzahl erreicht, gewinnt das Match.
@@ -1778,6 +1782,10 @@ func view_of_map(map_id: String) -> String:
 ## Merkt sich die Ansicht der gestarteten Runde (Serienbremse bei "Beides").
 func note_round_view(map_id: String) -> void:
 	var view := view_of_map(map_id)
+	var played: Array = _played_maps.get(view, [])
+	played.erase(map_id)
+	played.append(map_id)
+	_played_maps[view] = played
 	if view == _mixed_last_view:
 		_mixed_streak += 1
 	else:
@@ -2665,9 +2673,31 @@ func resolve_map_id(level_seed: int) -> String:
 	var pool := get_enabled_arena_maps() if arena else get_enabled_side_maps()
 	if pool.is_empty():
 		pool = all_maps
+	pool = _unplayed_maps(pool, GAME_MODE_ARENA if arena else GAME_MODE_SIDE)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = maxi(1, level_seed)
 	return pool[rng.randi() % pool.size()]
+
+## Kartenstapel statt Würfeln: nur Karten, die seit dem letzten Durchgang noch
+## nicht dran waren. Sind alle durch, beginnt ein neuer Durchgang; die zuletzt
+## gespielte Karte bleibt dann außen vor, damit sie nicht direkt wiederkommt.
+func _unplayed_maps(pool: Array[String], view: String) -> Array[String]:
+	var played: Array = _played_maps.get(view, [])
+	var fresh: Array[String] = []
+	for id in pool:
+		if not played.has(id):
+			fresh.append(id)
+	if not fresh.is_empty():
+		return fresh
+	var last: String = str(played.back()) if not played.is_empty() else ""
+	played.clear()
+	if not last.is_empty():
+		played.append(last)
+	_played_maps[view] = played
+	for id in pool:
+		if id != last:
+			fresh.append(id)
+	return fresh if not fresh.is_empty() else pool
 
 func toggle_bot() -> void:
 	set_bot_enabled(not is_bot_enabled)
