@@ -96,8 +96,8 @@ var show_fps: bool = false
 # Level-Grafik der Seitenansicht: "pixel" = verspielte Pixel-Kacheln mit Deko
 # und Parallax-Hintergrund, "classic" = die alten Kacheln. Nur Optik, gilt
 # nur auf diesem Rechner und greift ab der nächsten Runde.
-const LEVEL_STYLES: Array[String] = ["pixel", "classic"]
-const LEVEL_STYLE_LABELS: Dictionary = {"pixel": "Neu (Pixel, verspielt)", "classic": "Klassisch"}
+const LEVEL_STYLES: Array[String] = ["voxel", "pixel", "classic"]
+const LEVEL_STYLE_LABELS: Dictionary = {"voxel": "Voxel-Diorama", "pixel": "Pixel, verspielt", "classic": "Klassisch"}
 var level_style: String = "pixel"
 var _fps_layer: CanvasLayer = null
 var _fps_label: Label = null
@@ -316,6 +316,10 @@ func set_vsync(enabled: bool) -> void:
 	apply_graphics()
 	save_settings()
 	settings_changed.emit()
+
+## Level mit erzeugten Kacheln (Pixel oder Voxel) statt der alten Kacheln.
+func textured_levels() -> bool:
+	return level_style == "pixel" or level_style == "voxel"
 
 func set_level_style(style: String) -> void:
 	if not LEVEL_STYLES.has(style):

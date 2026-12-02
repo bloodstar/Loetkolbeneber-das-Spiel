@@ -258,7 +258,7 @@ func _build_graphics_tab() -> Control:
 	)
 	style_row.add_child(style_option)
 	_graphics_refreshers.append(func(): style_option.select(maxi(0, GameSettings.LEVEL_STYLES.find(GameSettings.level_style))))
-	list.add_child(_hint("Seitenansicht: neue Pixel-Kacheln mit Deko und Parallax-Hintergrund oder die alten Kacheln. Gilt ab der nächsten Runde."))
+	list.add_child(_hint("Voxel-Diorama: Level aus kleinen Würfeln. Pixel: verspielte Pixel-Kacheln. Beide mit Deko und Parallax-Hintergrund, Klassisch = alte Kacheln. Gilt ab der nächsten Runde."))
 
 	list.add_child(_section_header("Einzelwerte"))
 	var scale_labels: Array[String] = []

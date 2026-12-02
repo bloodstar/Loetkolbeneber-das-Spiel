@@ -1,5 +1,6 @@
 class_name LevelGenerator
 extends Node2D
+const VoxelTiles := preload("res://scripts/level/voxel_tiles.gd")
 
 const TILE_SIZE: float = 36.0 # 18px * 2.0
 # 44 x 25 statt der früheren 38 x 22: rund 32 % mehr Fläche. Die zusätzliche
@@ -1083,6 +1084,8 @@ var _tile_cache: Dictionary = {}
 # klassische Kacheln. Sprites der festen Rechteck-Blöcke je Zelle, damit die
 # Kacheln nach dem Aufbau passend zu ihren Nachbarn getauscht werden können.
 var pixel_biome: String = ""
+# Level-Grafik "voxel": Kacheln aus VoxelTiles statt PixelTiles (gleiches Biom).
+var voxel_style: bool = false
 var _tile_sprites: Dictionary = {}
 var _theme_deco_sprites: Array[Sprite2D] = []
 var _theme_texture_cache: Dictionary = {}
@@ -1257,8 +1260,11 @@ func generate_level(level_seed: int = 0, map_id: String = "", modifiers: Array[S
 	zero_g = bool(profile.get("zero_g", false))
 	ArenaBuilder.set_world_gravity(self, not zero_g)
 	pixel_biome = ""
-	if GameSettings.level_style == "pixel" and not current_theme.is_empty() and current_backdrop_variant != "space":
+	voxel_style = false
+	if GameSettings.textured_levels() and not current_theme.is_empty() and current_backdrop_variant != "space":
 		pixel_biome = PixelTiles.biome_for(current_theme_id, current_backdrop_variant)
+		voxel_style = GameSettings.level_style == "voxel"
+	LevelDepth.voxel = voxel_style
 	_build_theme_backdrop(level_seed)
 	
 	# 1. Boden: obere Grasschicht + Erde. Keine Seiten- oder Deckenwände –
@@ -2358,7 +2364,8 @@ func _build_oneway_platform(x_start: int, x_end: int, row: int) -> void:
 				ow_mask |= PixelTiles.LEFT
 			if x == x_end:
 				ow_mask |= PixelTiles.RIGHT
-			var ow_tex := PixelTiles.tile(pixel_biome, ow_mask, int(PixelTiles.hash01(x, row, 17) * float(PixelTiles.VARIANTS)))
+			var ow_variant := int(PixelTiles.hash01(x, row, 17) * float(PixelTiles.VARIANTS))
+			var ow_tex := VoxelTiles.tile(pixel_biome, ow_mask, ow_variant) if voxel_style else PixelTiles.tile(pixel_biome, ow_mask, ow_variant)
 			var ow_scale := TILE_SIZE / float(ow_tex.get_width())
 			sp.texture = ow_tex
 			sp.region_rect = Rect2(0.0, 0.0, float(ow_tex.get_width()), ONE_WAY_VISUAL_PX / ow_scale)
@@ -3275,6 +3282,7 @@ func _pick_overlay_texture(textures: Array[Texture2D]) -> Texture2D:
 func _build_theme_backdrop(level_seed: int) -> void:
 	var backdrop = ThemeBackdropScript.new()
 	backdrop.pixel_biome = pixel_biome
+	backdrop.voxel = voxel_style
 	backdrop.configure(
 		current_theme_id,
 		current_backdrop_variant,
@@ -3382,15 +3390,16 @@ func _apply_pixel_style(level_seed: int) -> void:
 		# Großflächige Flecken aus dem Zweitmaterial und leichte Helligkeitsstufen.
 		var macro := PixelTiles.macro_noise(float(cell.x), float(cell.y), level_seed)
 		var alt := macro > 0.62
-		sp.texture = PixelTiles.tile(pixel_biome, mask, variant, alt)
+		sp.texture = VoxelTiles.tile(pixel_biome, mask, variant, alt) if voxel_style else PixelTiles.tile(pixel_biome, mask, variant, alt)
 		var shade := PixelTiles.macro_noise(float(cell.x) + 50.0, float(cell.y) * 1.3, level_seed + 7)
 		sp.modulate = Color(0.92, 0.92, 0.95) if shade < 0.35 else (Color(1.05, 1.04, 1.0) if shade > 0.68 else Color.WHITE)
-		sp.scale = Vector2.ONE * (TILE_SIZE / float(PixelTiles.TEX * PixelTiles.SCALE))
+		sp.scale = Vector2.ONE * (TILE_SIZE / float(sp.texture.get_width()))
 		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var blocked: Dictionary = _object_cells.duplicate()
 	blocked.merge(_special_cells)
 	var dressing := LevelDressing.new()
 	dressing.name = "LevelDressing"
+	dressing.voxel = voxel_style
 	add_child(dressing)
 	dressing.setup(pixel_biome, _tile_sprites, blocked, map_w, map_h, TILE_SIZE, level_seed if level_seed != 0 else 1)
 

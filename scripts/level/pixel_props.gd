@@ -1,5 +1,6 @@
 class_name PixelProps
 extends RefCounted
+const VoxelBake := preload("res://scripts/level/voxel_bake.gd")
 
 ## Pixel-Texturen für Level-Objekte im Stil der PixelTiles: Holzkisten,
 ## Fässer, TNT-Fässer, zerstörbare Blöcke und Ranken je Biom.
@@ -7,20 +8,39 @@ extends RefCounted
 
 const SCALE: int = 2
 
-static var _cache: Dictionary = {}
+# Level-Grafik "voxel": Je 2 x 2 Texel werden ein Würfel mit VOXEL_PX
+# Texturpixeln (gefast über VoxelBake). Eigener Zwischenspeicher je Stil.
+const VOXEL_PX: int = 8
+
+static var _pixel_cache: Dictionary = {}
+static var _voxel_cache: Dictionary = {}
 
 static func enabled() -> bool:
-	return GameSettings.level_style == "pixel" and not ArenaMode.active
+	return GameSettings.textured_levels() and not ArenaMode.active
+
+static func _voxel() -> bool:
+	return GameSettings.level_style == "voxel"
+
+static func _store() -> Dictionary:
+	return _voxel_cache if _voxel() else _pixel_cache
 
 static func _finish(key: String, img: Image) -> Texture2D:
+	if _voxel():
+		var grid := VoxelBake.downsample(img, 2)
+		var tex_v := VoxelBake.to_texture(VoxelBake.bake(grid, VOXEL_PX, {"seed": hash(key) % 997}))
+		_store()[key] = tex_v
+		return tex_v
 	img.resize(img.get_width() * SCALE, img.get_height() * SCALE, Image.INTERPOLATE_NEAREST)
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
-	_cache[key] = tex
+	_store()[key] = tex
 	return tex
 
 ## Dunkler Rand außen um alle deckenden Texel (wächst um einen Texel).
 static func _outline(img: Image, dark: Color) -> void:
+	if _voxel():
+		# Würfel haben eigene Fasen, ein Umriss würde nur ausfransen.
+		return
 	var w := img.get_width()
 	var h := img.get_height()
 	var src := img.duplicate() as Image
@@ -37,8 +57,8 @@ static func _outline(img: Image, dark: Color) -> void:
 
 ## Holzkiste, 18 x 18 Texel.
 static func crate() -> Texture2D:
-	if _cache.has("crate"):
-		return _cache["crate"]
+	if _store().has("crate"):
+		return _store()["crate"]
 	var n := 18
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	var wood := [Color("8a5428"), Color("a8692f"), Color("c4843f"), Color("dca25c")]
@@ -71,8 +91,8 @@ static func crate() -> Texture2D:
 ## Fass (Holz) oder TNT-Fass, 20 x 22 Texel.
 static func barrel(explosive: bool) -> Texture2D:
 	var key := "barrel_%s" % explosive
-	if _cache.has(key):
-		return _cache[key]
+	if _store().has(key):
+		return _store()[key]
 	var w := 20
 	var h := 22
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
@@ -98,7 +118,13 @@ static func barrel(explosive: bool) -> Texture2D:
 		for x in range(w):
 			if img.get_pixel(x, by).a > 0.5:
 				img.set_pixel(x, by, band if by % 2 == 0 else band.lightened(0.2))
-	if explosive:
+	if explosive and _voxel():
+		# Würfel sind zu grob für Schrift: gelb-schwarzes Warnband.
+		for y in range(8, 14):
+			for x in range(w):
+				if img.get_pixel(x, y).a > 0.5:
+					img.set_pixel(x, y, Color("ffd84a") if ((x + y) / 2) % 3 != 0 else Color("2a2020"))
+	elif explosive:
 		# "TNT" in 3x5-Pixelschrift, gelb mit Schatten.
 		var glyphs := {
 			"T": ["111", "010", "010", "010", "010"],
@@ -121,8 +147,8 @@ static func barrel(explosive: bool) -> Texture2D:
 ## Zerstörbarer Block je Biom, 18 x 18 Texel, mit Rissen.
 static func destructible(biome: String, variant: int) -> Texture2D:
 	var key := "destr_%s_%d" % [biome, variant % 2]
-	if _cache.has(key):
-		return _cache[key]
+	if _store().has(key):
+		return _store()[key]
 	var n := 18
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	var pal := _destructible_palette(biome)
@@ -190,8 +216,8 @@ static func _destructible_palette(biome: String) -> Array:
 ## Rankenbrücke: geflochtenes Seil mit Blättern. weak = dünner und blasser.
 static func vine(strong: bool, variant: int) -> Texture2D:
 	var key := "vine_%s_%d" % [strong, variant % 3]
-	if _cache.has(key):
-		return _cache[key]
+	if _store().has(key):
+		return _store()[key]
 	var n := 18
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	var rope := [Color("3d6a2a"), Color("4f8a34"), Color("6caf45")] if strong else [Color("6b7a3a"), Color("8a9a48"), Color("a8b860")]

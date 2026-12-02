@@ -17,6 +17,8 @@ var horizon_color: Color = Color(0.1, 0.14, 0.2)
 # Level-Grafik "pixel": Biom für den Parallax-Hintergrund (PixelParallax).
 # Leer = klassische, gezeichnete Landschaft. Vor configure() setzen.
 var pixel_biome: String = ""
+# Level-Grafik "voxel": Parallax-Ebenen aus Würfeln (siehe PixelParallax).
+var voxel: bool = false
 
 var _canvas_size: Vector2 = Vector2.ZERO
 var _map_size: Vector2 = Vector2.ZERO
@@ -49,6 +51,7 @@ func configure(p_theme_id: String, p_variant: String, p_accent: Color, map_size:
 	if not pixel_biome.is_empty():
 		var parallax := PixelParallax.new()
 		parallax.name = "PixelParallax"
+		parallax.voxel = voxel
 		add_child(parallax)
 		parallax.setup(pixel_biome, horizon_color, _canvas_size, _map_rect)
 	set_process(true)
