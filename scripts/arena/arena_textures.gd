@@ -20,14 +20,13 @@ static var _cache: Dictionary = {}
 static func span_tiles(kind: String) -> int:
 	return int(SPAN.get(kind, 1))
 
-## Level-Grafik "pixel": gröbere Texel, wenige Farbstufen, dunkle Kanten,
-## scharf gefiltert. Gleiche Generatoren, danach _pixelize().
+## Level-Grafik "pixel": in der Draufsicht mehr Natur (zwei Bodenvarianten
+## weich gemischt, Deko in ArenaView3D), aber ohne Pixel-Filter.
 static func pixel_mode() -> bool:
 	return GameSettings.level_style == "pixel"
 
 static func get_texture(kind: String, base: Color, variant: int = 0) -> Texture2D:
-	var px := pixel_mode()
-	var key := "%s_%s_%s_%d" % [kind, base.to_html(), px, variant]
+	var key := "%s_%s_%d" % [kind, base.to_html(), variant]
 	if _cache.has(key):
 		return _cache[key]
 	var size := SIZE * span_tiles(kind)
@@ -51,64 +50,17 @@ static func get_texture(kind: String, base: Color, variant: int = 0) -> Texture2
 			_planks(img, base, rng)
 		_:
 			img.fill(base)
-	if px:
-		img = _pixelize(img, base, kind, rng)
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_cache[key] = tex
 	return tex
-
-## Halbiert die Auflösung, rastet die Helligkeit auf wenige Stufen ein und
-## dunkelt Texel ab, deren rechter oder unterer Nachbar heller ist (Pixel-
-## Kanten). Streut zuletzt Pixel-Details (Blüten, Kiesel) ein.
-static func _pixelize(src: Image, base: Color, kind: String, rng: RandomNumberGenerator) -> Image:
-	var s := src.get_width() / 2
-	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
-	var lum0 := base.get_luminance()
-	var steps: Array[float] = [0.78, 0.9, 1.0, 1.1]
-	for y in s:
-		for x in s:
-			var c := src.get_pixel(x * 2, y * 2)
-			var f := c.get_luminance() / maxf(0.05, lum0)
-			var best := steps[0]
-			for st in steps:
-				if absf(st - f) < absf(best - f):
-					best = st
-			img.set_pixel(x, y, _tone(base, best) if kind != "wood" and kind != "planks" else c)
-	var out := img.duplicate() as Image
-	for y in s:
-		for x in s:
-			var c := img.get_pixel(x, y)
-			var r := img.get_pixel(posmod(x + 1, s), y)
-			var d := img.get_pixel(x, posmod(y + 1, s))
-			if r.get_luminance() > c.get_luminance() + 0.04 or d.get_luminance() > c.get_luminance() + 0.04:
-				out.set_pixel(x, y, _shade(c, 0.82))
-	match kind:
-		"grass":
-			var petals := [Color("ffd84a"), Color("ffffff"), Color("ff8fb8"), Color("b48cff")]
-			for i in s / 10:
-				var x := rng.randi_range(0, s - 1)
-				var y := rng.randi_range(0, s - 1)
-				out.set_pixel(x, y, petals[i % petals.size()])
-			for i in s / 4:
-				var x := rng.randi_range(0, s - 1)
-				var y := rng.randi_range(0, s - 1)
-				out.set_pixel(x, y, _tone(base, 1.22))
-				out.set_pixel(x, posmod(y + 1, s), _tone(base, 0.75))
-		"sand":
-			for i in s / 3:
-				var x := rng.randi_range(0, s - 1)
-				var y := rng.randi_range(0, s - 1)
-				out.set_pixel(x, y, _tone(base, 0.7))
-				out.set_pixel(posmod(x + 1, s), y, _tone(base, 1.18))
-	return out
 
 ## Material für Voxel-Würfel: Textur in Weltkoordinaten (Triplanar).
 ## Vertex-Farben tönen leicht.
 static func make_material(kind: String, base: Color, tile: float) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = get_texture(kind, base)
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS if pixel_mode() else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = Vector3.ONE / (tile * float(span_tiles(kind)))
@@ -145,17 +97,16 @@ void fragment() {
 
 static var _floor_shader: Shader = null
 
-## Pixel-Boden: zwei Texturvarianten fleckweise gemischt, Flecken und
-## Helligkeit in Stufen auf dem Texelraster (keine weichen Übergänge).
+## Natur-Boden: zweite Texturvariante (gedreht, andere Farbe) fließt in
+## weichen Flecken ein, dazu die großen Hell-Dunkel-Felder von FLOOR_SHADER.
 const FLOOR_SHADER_PX: String = """
 shader_type spatial;
 render_mode specular_disabled;
-uniform sampler2D tex : source_color, filter_nearest_mipmap, repeat_enable;
-uniform sampler2D tex2 : source_color, filter_nearest_mipmap, repeat_enable;
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex2 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D vary : filter_linear, repeat_enable;
 uniform float tex_scale = 0.01;
 uniform float vary_scale = 0.001;
-uniform float texel = 2.0;
 varying vec3 wpos;
 varying vec3 wnrm;
 void vertex() {
@@ -164,15 +115,15 @@ void vertex() {
 }
 void fragment() {
 	vec2 uv = abs(wnrm.y) > 0.5 ? wpos.xz : (abs(wnrm.x) > 0.5 ? wpos.zy : wpos.xy);
-	vec2 snapped = floor(wpos.xz / texel) * texel;
-	vec2 q = vec2(snapped.x * 0.83 - snapped.y * 0.56, snapped.x * 0.56 + snapped.y * 0.83) * vary_scale;
-	float v = texture(vary, q).r * 0.65 + texture(vary, q * 2.7 + vec2(0.37, 0.11)).r * 0.35;
-	float patch = texture(vary, q * 3.9 + vec2(0.71, 0.29)).r;
 	vec3 a = texture(tex, uv * tex_scale).rgb;
-	vec3 b = texture(tex2, uv * tex_scale * 1.0 + vec2(0.5, 0.25)).rgb;
-	vec3 col = patch > 0.6 ? b : a;
-	float step_v = v < 0.38 ? 0.86 : (v > 0.66 ? 1.06 : 0.96);
-	ALBEDO = col * step_v * COLOR.rgb;
+	vec2 uv2 = vec2(uv.x * 0.8 - uv.y * 0.6, uv.x * 0.6 + uv.y * 0.8) * tex_scale * 0.77 + vec2(0.31, 0.57);
+	vec3 b = texture(tex2, uv2).rgb;
+	vec2 q = vec2(wpos.x * 0.83 - wpos.z * 0.56, wpos.x * 0.56 + wpos.z * 0.83) * vary_scale;
+	float v = texture(vary, q).r * 0.65 + texture(vary, q * 2.7 + vec2(0.37, 0.11)).r * 0.35;
+	float p = texture(vary, q * 2.3 + vec2(0.71, 0.29)).r * 0.7 + texture(vary, q * 7.1 + vec2(0.13, 0.91)).r * 0.3;
+	vec3 col = mix(a, b, smoothstep(0.5, 0.64, p));
+	vec3 tint = mix(vec3(0.84, 0.89, 0.94), vec3(1.08, 1.05, 0.98), smoothstep(0.25, 0.75, v));
+	ALBEDO = col * tint * COLOR.rgb;
 	ROUGHNESS = 1.0;
 }
 """
@@ -187,13 +138,20 @@ static func make_floor_material(kind: String, base: Color, tile: float) -> Shade
 		var pm := ShaderMaterial.new()
 		pm.shader = _floor_shader_px
 		pm.set_shader_parameter("tex", get_texture(kind, base))
-		# Zweitvariante: anderer Zufall, Farbe leicht verschoben (Erde, Moos, Kies).
-		var alt := base.lerp(Color(0.55, 0.42, 0.28), 0.35) if kind == "grass" else base.darkened(0.12)
+		# Zweitvariante: anderer Zufall, Farbe leicht verschoben (sonnige
+		# Wiese, heller Sand, moosiges Pflaster).
+		var alt := base.darkened(0.08)
+		match kind:
+			"grass":
+				alt = base.lerp(Color(0.66, 0.7, 0.3), 0.32)
+			"sand":
+				alt = base.lerp(Color(0.86, 0.74, 0.52), 0.4)
+			"cobble":
+				alt = base.lerp(Color(0.42, 0.5, 0.36), 0.22)
 		pm.set_shader_parameter("tex2", get_texture(kind, alt, 1))
 		pm.set_shader_parameter("vary", _get_vary())
 		pm.set_shader_parameter("tex_scale", 1.0 / (tile * float(span_tiles(kind))))
 		pm.set_shader_parameter("vary_scale", 1.0 / (tile * 26.0))
-		pm.set_shader_parameter("texel", tile / 16.0)
 		return pm
 	if _floor_shader == null:
 		_floor_shader = Shader.new()
