@@ -78,6 +78,28 @@ func _build_visual() -> void:
 	var band_color := Color(0.28, 0.20, 0.12, 1.0) if not explosive else Color(0.35, 0.08, 0.06, 1.0)
 	var highlight := Color(0.82, 0.56, 0.30, 1.0) if not explosive else Color(1.0, 0.45, 0.22, 1.0)
 
+	if PixelProps.enabled():
+		# Level-Grafik "pixel": Pixel-Fass, Zündschnur und Funke bleiben.
+		var tex := PixelProps.barrel(explosive)
+		var sp := Sprite2D.new()
+		sp.texture = tex
+		sp.scale = Vector2.ONE * (44.0 / float(tex.get_height()))
+		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		add_child(sp)
+		LevelDepth.attach(self, PackedVector2Array([Vector2(-15, -22), Vector2(15, -22), Vector2(20, -15), Vector2(20, 15), Vector2(15, 22), Vector2(-15, 22), Vector2(-20, 15), Vector2(-20, -15)]), body_color.darkened(0.1), highlight.darkened(0.15))
+		if explosive:
+			var fuse_px := Line2D.new()
+			fuse_px.points = PackedVector2Array([Vector2(0, -22), Vector2(4, -30), Vector2(9, -29)])
+			fuse_px.width = 3.0
+			fuse_px.default_color = Color(0.16, 0.12, 0.08, 1.0)
+			add_child(fuse_px)
+			var spark_px := Polygon2D.new()
+			spark_px.polygon = PackedVector2Array([Vector2(-3, -3), Vector2(3, -3), Vector2(3, 3), Vector2(-3, 3)])
+			spark_px.position = Vector2(10, -29)
+			spark_px.color = Color(1.0, 0.78, 0.2, 1.0)
+			add_child(spark_px)
+		return
+
 	var body := Polygon2D.new()
 	body.polygon = PackedVector2Array([
 		Vector2(-15, -22), Vector2(15, -22),

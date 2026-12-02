@@ -14,7 +14,9 @@ extends RefCounted
 
 const TEX: int = 18
 const SCALE: int = 2
-const VARIANTS: int = 8
+const VARIANTS: int = 16
+# Varianten ab hier tragen ein großes Merkmal (Stein, Knochen, Knopf, Chip ...).
+const FEATURE_FROM: int = 12
 
 const TOP: int = 1
 const BOTTOM: int = 2
@@ -74,6 +76,18 @@ const BIOMES: Dictionary = {
 	},
 }
 
+## Zweites Körpermaterial je Biom, fleckweise über die Karte verteilt.
+const ALT_BODY: Dictionary = {
+	"forest": [Color("4d4a44"), Color("5f5b52"), Color("736e62")],
+	"meadow": [Color("8a5a2e"), Color("a06a38"), Color("b67e48")],
+	"dusk": [Color("463a44"), Color("574854"), Color("6a5866")],
+	"desert": [Color("96583a"), Color("ab6846"), Color("c07a52")],
+	"frost": [Color("2b5a8a"), Color("3a6fa6"), Color("4c86c0")],
+	"wool": [Color("8f6ab8"), Color("a57fcc"), Color("ba96dc")],
+	"foundry": [Color("2a2230"), Color("362c3e"), Color("44384e")],
+	"circuit": [Color("12302e"), Color("183c3a"), Color("1e4a46")],
+}
+
 static var _cache: Dictionary = {}
 
 ## Biom aus Thema und Hintergrund-Variante des Levels.
@@ -110,12 +124,13 @@ static func depth_colors(biome: String) -> Array[Color]:
 
 ## Kachel für die Seitenmaske `mask` (TOP|BOTTOM|LEFT|RIGHT = frei).
 ## `variant` wählt eine von VARIANTS Mustervarianten.
-static func tile(biome: String, mask: int, variant: int) -> Texture2D:
+## `alt`: zweites Material des Bioms (Flecken aus Lehm, Geröll, Blaueis ...).
+static func tile(biome: String, mask: int, variant: int, alt: bool = false) -> Texture2D:
 	var v := posmod(variant, VARIANTS)
-	var key := "%s|%d|%d" % [biome, mask, v]
+	var key := "%s|%d|%d|%s" % [biome, mask, v, alt]
 	if _cache.has(key):
 		return _cache[key]
-	var img := _build(biome, mask, v)
+	var img := _build(biome, mask, v, alt)
 	img.resize(TEX * SCALE, TEX * SCALE, Image.INTERPOLATE_NEAREST)
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
@@ -127,6 +142,11 @@ static func hash01(x: int, y: int, s: int) -> float:
 	n = (n ^ (n >> 13)) * 1274126177
 	n = n ^ (n >> 16)
 	return float(n & 0xffff) / 65535.0
+
+## Grobes Rauschen über Zellen (ca. 5 Zellen pro Fleck) für Material-
+## und Helligkeitsflecken über die ganze Karte.
+static func macro_noise(x: float, y: float, s: int) -> float:
+	return _noise(x / 5.0, y / 4.0, s)
 
 ## Weiches Wertrauschen (für fleckige Körperfarbe).
 static func _noise(x: float, y: float, s: int) -> float:
@@ -142,9 +162,11 @@ static func _noise(x: float, y: float, s: int) -> float:
 	var d := hash01(xi + 1, yi + 1, s)
 	return lerpf(lerpf(a, b, fx), lerpf(c, d, fx), fy)
 
-static func _build(biome: String, mask: int, v: int) -> Image:
+static func _build(biome: String, mask: int, v: int, alt: bool = false) -> Image:
 	var p := palette(biome)
 	var body: Array = p["body"]
+	if alt:
+		body = ALT_BODY.get(biome, body)
 	var cap: Array = p["cap"]
 	var speck: Array = p["speck"]
 	var motif: String = p["motif"]
@@ -168,6 +190,8 @@ static func _build(biome: String, mask: int, v: int) -> Image:
 
 	# 2. Muster je Material.
 	_motif(img, motif, speck, body, seed)
+	if v >= FEATURE_FROM:
+		_feature(img, motif, speck, body, v, seed)
 
 	# 3. Grasnarbe / Sand / Schnee oben, mit welliger Unterkante.
 	if top:
@@ -271,6 +295,80 @@ static func _is_edge(img: Image, x: int, y: int, top: bool, bottom: bool, left: 
 		elif img.get_pixel(nx, ny).a < 0.5:
 			return true
 	return false
+
+## Großes Einzelmerkmal in seltenen Varianten.
+static func _feature(img: Image, motif: String, speck: Array, body: Array, v: int, seed: int) -> void:
+	var kind := v % 3
+	var cx := 5 + int(hash01(v, 1, seed) * 7.0)
+	var cy := 8 + int(hash01(v, 2, seed) * 5.0)
+	match motif:
+		"dirt":
+			if kind == 0:
+				# Großer Feldstein.
+				var stone := Color("8d8a84")
+				for y in range(-2, 3):
+					for x in range(-3, 4):
+						if absi(x) + absi(y) < 5:
+							img.set_pixel(cx + x, cy + y, stone if y > -1 else stone.lightened(0.25))
+				img.set_pixel(cx + 2, cy + 2, stone.darkened(0.35))
+				img.set_pixel(cx + 3, cy + 1, stone.darkened(0.35))
+			elif kind == 1:
+				# Knochen.
+				var bone := Color("efe6d2")
+				for x in range(-3, 4):
+					img.set_pixel(cx + x, cy, bone)
+				for d in [Vector2i(-4, -1), Vector2i(-4, 1), Vector2i(4, -1), Vector2i(4, 1)]:
+					img.set_pixel(cx + d.x, cy + d.y, bone)
+			else:
+				# Wurzel quer durch die Erde.
+				var root := (body[0] as Color).darkened(0.35)
+				var y := cy - 3
+				for x in range(TEX):
+					img.set_pixel(x, clampi(y, 5, TEX - 2), root)
+					if hash01(x, 7, seed) < 0.3:
+						y += 1 if hash01(x, 8, seed) < 0.5 else -1
+		"sandstone":
+			if kind == 0:
+				# Versteinerte Schnecke.
+				var shell := Color("e8c890")
+				for a in range(10):
+					var r := 1.0 + float(a) * 0.3
+					var ang := float(a) * 0.9
+					img.set_pixel(cx + int(round(cos(ang) * r)), cy + int(round(sin(ang) * r)), shell)
+			else:
+				for x in range(TEX):
+					img.set_pixel(x, cy, (body[0] as Color).darkened(0.15))
+					img.set_pixel(x, cy + 1, (body[2] as Color))
+		"ice":
+			# Eingefrorene Luftblasen / Kristall.
+			for i in range(4):
+				var bx := cx + int(hash01(i, 3, seed) * 5.0) - 2
+				var by := cy + int(hash01(i, 4, seed) * 5.0) - 2
+				img.set_pixel(bx, by, Color("e8f8ff"))
+				img.set_pixel(bx + 1, by + 1, (speck[0] as Color))
+		"knit":
+			# Aufgenähter Knopf oder Flicken.
+			var col: Color = [Color("ffd84a"), Color("7fd6ff"), Color("b6f08a")][kind]
+			for y in range(-2, 3):
+				for x in range(-2, 3):
+					if absi(x) + absi(y) < 4:
+						img.set_pixel(cx + x, cy + y, col)
+			img.set_pixel(cx - 1, cy, col.darkened(0.5))
+			img.set_pixel(cx + 1, cy, col.darkened(0.5))
+		"metal":
+			# Lüftungsgitter.
+			for y in range(cy - 2, cy + 3):
+				for x in range(cx - 3, cx + 4):
+					img.set_pixel(x, y, (speck[1] as Color) if y % 2 == 0 else (body[2] as Color))
+		"pcb":
+			# Kleiner Chip mit Beinchen.
+			for y in range(cy - 2, cy + 3):
+				for x in range(cx - 3, cx + 4):
+					img.set_pixel(x, y, Color("1a1a22"))
+			for x in range(cx - 3, cx + 4, 2):
+				img.set_pixel(x, cy - 3, (speck[0] as Color))
+				img.set_pixel(x, cy + 3, (speck[0] as Color))
+			img.set_pixel(cx - 2, cy - 1, Color("4a4a58"))
 
 static func _motif(img: Image, motif: String, speck: Array, body: Array, seed: int) -> void:
 	match motif:

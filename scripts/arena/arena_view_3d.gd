@@ -38,6 +38,8 @@ func setup(map_data: Dictionary, grid: ArenaGrid, cam2d: Camera2D) -> void:
 	_build_environment(map_data)
 	_build_floor(map_data, grid)
 	_build_blocks(map_data, grid)
+	if ArenaTextures.pixel_mode():
+		_build_floor_doodads(map_data, grid)
 	_build_border(map_data, grid)
 	cam = Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -137,6 +139,84 @@ func _build_floor(map_data: Dictionary, grid: ArenaGrid) -> void:
 			# Die Farbvariation macht das Bodenmaterial (weich, ohne Raster).
 			mmi.multimesh.set_instance_color(i, Color.WHITE)
 			i += 1
+	add_child(mmi)
+
+## Level-Grafik "pixel": kleine Voxel-Deko auf freien Bodenzellen (Grasbüschel,
+## Blumen, Pilze, Kiesel, Kakteen, Unkraut). Rein optisch, ohne Kollision.
+func _build_floor_doodads(map_data: Dictionary, grid: ArenaGrid) -> void:
+	var t := grid.tile
+	var kind := _tex_kind(map_data, "floor_tex", "grass")
+	var floor_col: Color = map_data.get("floor", Color(0.4, 0.6, 0.3))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(map_data.get("name", "")) + kind) + grid.width * 131 + grid.height
+	var cubes: Array = [] # [Vector3 Mitte, Vector3 Größe, Color]
+	var u := t / 10.0 # Deko-Raster
+	var green := Color("3f8a34") if kind == "grass" else Color("5e9a3e")
+	var petals := [Color("ffd84a"), Color("ffffff"), Color("ff8fb8"), Color("b48cff"), Color("ff6b5a")]
+	for y in range(grid.height):
+		if cubes.size() > 9000:
+			break
+		for x in range(grid.width):
+			var cell := Vector2i(x, y)
+			if grid.blocks.has(cell) or grid.terrain.has(cell) or grid.ramps.has(cell) or grid.stege.has(cell) or grid.destructible.has(cell) or grid.segment_cells.has(cell):
+				continue
+			var chance := 0.22 if kind == "grass" else 0.14
+			if rng.randf() > chance:
+				continue
+			var p := Vector3((x + rng.randf_range(0.15, 0.85)) * t, 0.0, (y + rng.randf_range(0.15, 0.85)) * t)
+			var r := rng.randf()
+			match kind:
+				"grass":
+					if r < 0.5:
+						for b in range(3):
+							var hgt := u * rng.randf_range(2.0, 4.0)
+							cubes.append([p + Vector3((b - 1) * u, hgt * 0.5, rng.randf_range(-1, 1) * u), Vector3(u, hgt, u), green.lightened(rng.randf_range(0.0, 0.25))])
+					elif r < 0.8:
+						var hgt := u * 3.0
+						cubes.append([p + Vector3(0, hgt * 0.5, 0), Vector3(u * 0.7, hgt, u * 0.7), green.darkened(0.2)])
+						cubes.append([p + Vector3(0, hgt + u * 0.6, 0), Vector3(u * 1.6, u * 1.2, u * 1.6), petals[rng.randi() % petals.size()]])
+					elif r < 0.9:
+						cubes.append([p + Vector3(0, u, 0), Vector3(u, u * 2.0, u), Color("efe3cf")])
+						cubes.append([p + Vector3(0, u * 2.6, 0), Vector3(u * 2.6, u * 1.3, u * 2.6), Color("e0453a")])
+					else:
+						cubes.append([p + Vector3(0, u * 0.5, 0), Vector3(u * 2.0, u, u * 1.6), Color("8d8a84")])
+				"sand":
+					if r < 0.35:
+						cubes.append([p + Vector3(0, u * 3.0, 0), Vector3(u * 1.4, u * 6.0, u * 1.4), Color("4f9a45")])
+						cubes.append([p + Vector3(u * 1.5, u * 3.5, 0), Vector3(u * 1.2, u, u), Color("4f9a45")])
+						cubes.append([p + Vector3(u * 1.9, u * 4.5, 0), Vector3(u, u * 2.0, u), Color("7fc767")])
+					elif r < 0.75:
+						cubes.append([p + Vector3(0, u * 0.5, 0), Vector3(u * 2.2, u, u * 1.6), floor_col.darkened(0.3)])
+					else:
+						for b in range(3):
+							cubes.append([p + Vector3((b - 1) * u, u, 0), Vector3(u * 0.6, u * 2.0, u * 0.6), Color("d9b46a")])
+				_:
+					if r < 0.55:
+						for b in range(2):
+							cubes.append([p + Vector3(b * u, u, 0), Vector3(u * 0.8, u * 2.0, u * 0.8), Color("5e9a3e")])
+					else:
+						cubes.append([p + Vector3(0, u * 0.4, 0), Vector3(u * 1.6, u * 0.8, u * 1.4), floor_col.darkened(0.25)])
+	if cubes.is_empty():
+		return
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 1.0
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	mm.mesh = box
+	mm.instance_count = cubes.size()
+	for i in range(cubes.size()):
+		var c: Array = cubes[i]
+		var sz: Vector3 = c[1]
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(sz), c[0]))
+		mm.set_instance_color(i, c[2])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 
 func _build_blocks(map_data: Dictionary, grid: ArenaGrid) -> void:

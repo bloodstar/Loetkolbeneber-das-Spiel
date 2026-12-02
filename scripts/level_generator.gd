@@ -3339,8 +3339,16 @@ func _apply_pixel_style(level_seed: int) -> void:
 			mask |= PixelTiles.LEFT
 		if not solid_at.call(cell + Vector2i(1, 0)):
 			mask |= PixelTiles.RIGHT
-		var variant := int(PixelTiles.hash01(cell.x, cell.y, 17) * float(PixelTiles.VARIANTS))
-		sp.texture = PixelTiles.tile(pixel_biome, mask, variant)
+		# Seltene Merkmal-Varianten seltener ziehen als die normalen.
+		var variant := int(PixelTiles.hash01(cell.x, cell.y, 17) * float(PixelTiles.FEATURE_FROM))
+		if PixelTiles.hash01(cell.x, cell.y, 41) < 0.12:
+			variant = PixelTiles.FEATURE_FROM + int(PixelTiles.hash01(cell.x, cell.y, 43) * float(PixelTiles.VARIANTS - PixelTiles.FEATURE_FROM))
+		# Großflächige Flecken aus dem Zweitmaterial und leichte Helligkeitsstufen.
+		var macro := PixelTiles.macro_noise(float(cell.x), float(cell.y), level_seed)
+		var alt := macro > 0.62
+		sp.texture = PixelTiles.tile(pixel_biome, mask, variant, alt)
+		var shade := PixelTiles.macro_noise(float(cell.x) + 50.0, float(cell.y) * 1.3, level_seed + 7)
+		sp.modulate = Color(0.92, 0.92, 0.95) if shade < 0.35 else (Color(1.05, 1.04, 1.0) if shade > 0.68 else Color.WHITE)
 		sp.scale = Vector2.ONE * (TILE_SIZE / float(PixelTiles.TEX * PixelTiles.SCALE))
 		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var blocked: Dictionary = _object_cells.duplicate()
@@ -3365,6 +3373,16 @@ func _spawn_special_tile(tx: int, ty: int, kind: int) -> void:
 		_:
 			tile.regrow_time = 0.0
 			tile.tile_texture = destructible_textures[_rng.randi() % destructible_textures.size()]
+	if not pixel_biome.is_empty():
+		# Pixel-Variante (rein optisch, der Zufall oben wurde schon gezogen).
+		var pv := int(PixelTiles.hash01(tx, ty, 29) * 6.0)
+		match kind:
+			SpecialTile.Kind.STRONG_VINE:
+				tile.tile_texture = PixelProps.vine(true, pv)
+			SpecialTile.Kind.WEAK_VINE:
+				tile.tile_texture = PixelProps.vine(false, pv)
+			_:
+				tile.tile_texture = PixelProps.destructible(pixel_biome, pv)
 	tile.position = Vector2((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE)
 	add_child(tile)
 	tile.add_depth(LevelDepth.average_color(tile.tile_texture), LevelDepth.average_color(tile.tile_texture, true))
