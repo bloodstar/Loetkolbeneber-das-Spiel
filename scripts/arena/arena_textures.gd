@@ -147,9 +147,71 @@ void fragment() {
 """
 static var _floor_shader_px: Shader = null
 
+## Voxel-Boden gegen Wiederholung: Je Würfel (Weltraster) ein eigener Zufallston
+## und gelegentlich ein Akzentwürfel, dazu fleckweise eine zweite Textur-
+## variante (auf ganze Würfel gerastet, also ohne schräges Raster) und die
+## weichen Hell-Dunkel-Felder. Dadurch wiederholt sich die Textur nicht mehr
+## sichtbar, das Würfelraster bleibt aber gerade.
+const FLOOR_SHADER_VOX: String = """
+shader_type spatial;
+render_mode specular_disabled;
+uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex2 : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D vary : filter_linear, repeat_enable;
+uniform float tex_scale = 0.01;
+uniform float vary_scale = 0.001;
+uniform float vox = 9.0;
+varying vec3 wpos;
+varying vec3 wnrm;
+float h21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+void fragment() {
+	vec2 uv = abs(wnrm.y) > 0.5 ? wpos.xz : (abs(wnrm.x) > 0.5 ? wpos.zy : wpos.xy);
+	vec2 cell = floor(uv / vox);
+	vec2 cc = (cell + 0.5) * vox;
+	// Zweite Variante in Flecken, je Würfel entschieden.
+	vec2 qc = vec2(cc.x * 0.83 - cc.y * 0.56, cc.x * 0.56 + cc.y * 0.83) * vary_scale;
+	float p = texture(vary, qc * 2.3 + vec2(0.71, 0.29)).r * 0.7 + texture(vary, qc * 7.1 + vec2(0.13, 0.91)).r * 0.3;
+	float pick = step(0.55, p + (h21(cell + 7.0) - 0.5) * 0.12);
+	// Variante 2 um ganze Würfel versetzt, damit die Muster nicht deckungsgleich sind.
+	vec3 a = texture(tex, uv * tex_scale).rgb;
+	vec3 b = texture(tex2, (uv + vox * vec2(5.0, 11.0)) * tex_scale * 1.0).rgb;
+	vec3 col = mix(a, b, pick);
+	float h = h21(cell);
+	col *= 0.93 + 0.14 * h;
+	col *= 1.0 + step(0.985, h21(cell + 31.0)) * 0.18 - step(0.985, h21(cell + 57.0)) * 0.16;
+	vec2 q = vec2(wpos.x * 0.83 - wpos.z * 0.56, wpos.x * 0.56 + wpos.z * 0.83) * vary_scale;
+	float v = texture(vary, q).r * 0.65 + texture(vary, q * 2.7 + vec2(0.37, 0.11)).r * 0.35;
+	vec3 tint = mix(vec3(0.84, 0.89, 0.94), vec3(1.08, 1.05, 0.98), smoothstep(0.25, 0.75, v));
+	ALBEDO = col * tint * COLOR.rgb;
+	ROUGHNESS = 1.0;
+}
+"""
+static var _floor_shader_vox: Shader = null
+
 ## Bodenmaterial mit großflächiger Farbvariation (siehe FLOOR_SHADER).
 static func make_floor_material(kind: String, base: Color, tile: float) -> ShaderMaterial:
-	if pixel_mode() and not voxel_mode():
+	if voxel_mode():
+		if _floor_shader_vox == null:
+			_floor_shader_vox = Shader.new()
+			_floor_shader_vox.code = FLOOR_SHADER_VOX
+		var vm := ShaderMaterial.new()
+		vm.shader = _floor_shader_vox
+		vm.set_shader_parameter("tex", get_texture(kind, base))
+		vm.set_shader_parameter("tex2", get_texture(kind, _alt_floor_color(kind, base), 1))
+		vm.set_shader_parameter("vary", _get_vary())
+		vm.set_shader_parameter("tex_scale", 1.0 / (tile * float(span_tiles(kind))))
+		vm.set_shader_parameter("vary_scale", 1.0 / (tile * 26.0))
+		vm.set_shader_parameter("vox", tile / float(VOXELS_PER_TILE))
+		return vm
+	if pixel_mode():
 		if _floor_shader_px == null:
 			_floor_shader_px = Shader.new()
 			_floor_shader_px.code = FLOOR_SHADER_PX
@@ -158,15 +220,7 @@ static func make_floor_material(kind: String, base: Color, tile: float) -> Shade
 		pm.set_shader_parameter("tex", get_texture(kind, base))
 		# Zweitvariante: anderer Zufall, Farbe leicht verschoben (sonnige
 		# Wiese, heller Sand, moosiges Pflaster).
-		var alt := base.darkened(0.08)
-		match kind:
-			"grass":
-				alt = base.lerp(Color(0.66, 0.7, 0.3), 0.32)
-			"sand":
-				alt = base.lerp(Color(0.86, 0.74, 0.52), 0.4)
-			"cobble":
-				alt = base.lerp(Color(0.42, 0.5, 0.36), 0.22)
-		pm.set_shader_parameter("tex2", get_texture(kind, alt, 1))
+		pm.set_shader_parameter("tex2", get_texture(kind, _alt_floor_color(kind, base), 1))
 		pm.set_shader_parameter("vary", _get_vary())
 		pm.set_shader_parameter("tex_scale", 1.0 / (tile * float(span_tiles(kind))))
 		pm.set_shader_parameter("vary_scale", 1.0 / (tile * 26.0))
@@ -254,6 +308,18 @@ static func voxel_face() -> Texture2D:
 	var tex := VoxelBake.to_texture(atlas)
 	_cache["__voxface"] = tex
 	return tex
+
+## Zweitvariante des Bodens: anderer Zufall, Farbe leicht verschoben
+## (sonnige Wiese, heller Sand, moosiges Pflaster).
+static func _alt_floor_color(kind: String, base: Color) -> Color:
+	match kind:
+		"grass":
+			return base.lerp(Color(0.66, 0.7, 0.3), 0.32)
+		"sand":
+			return base.lerp(Color(0.86, 0.74, 0.52), 0.4)
+		"cobble":
+			return base.lerp(Color(0.42, 0.5, 0.36), 0.22)
+	return base.darkened(0.08)
 
 static func _get_vary() -> Texture2D:
 	if _cache.has("__vary"):
