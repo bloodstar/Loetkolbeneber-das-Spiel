@@ -33,15 +33,22 @@ var _contact_shadows: Array[Node3D] = []
 # Feuer-/Plasmaflächen als Voxel-Flammen (siehe arena_fire_voxels.gd).
 var _fire_voxels: Node3D = null
 var _rng := RandomNumberGenerator.new()
+# Level-Grafik "voxel": Deko achsenparallel auf einem Würfelraster.
+var _voxel: bool = false
+var _voxel_unit: float = 4.0
 
 func setup(map_data: Dictionary, grid: ArenaGrid, cam2d: Camera2D) -> void:
 	camera_2d = cam2d
 	_rng.seed = 4242
+	_voxel = ArenaTextures.voxel_mode()
+	_voxel_unit = grid.tile / float(ArenaTextures.VOXELS_PER_TILE * 2)
 	_build_environment(map_data)
 	_build_floor(map_data, grid)
 	_build_blocks(map_data, grid)
 	if ArenaTextures.pixel_mode():
 		_build_floor_doodads(map_data, grid)
+	if _voxel:
+		_build_voxel_caps(map_data, grid)
 	_build_border(map_data, grid)
 	_fire_voxels = preload("res://scripts/arena/arena_fire_voxels.gd").new()
 	add_child(_fire_voxels)
@@ -208,6 +215,8 @@ func _build_floor_doodads(map_data: Dictionary, grid: ArenaGrid) -> void:
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true
 	mat.roughness = 1.0
+	if _voxel:
+		mat.albedo_texture = ArenaTextures.voxel_face()
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -224,11 +233,79 @@ func _build_floor_doodads(map_data: Dictionary, grid: ArenaGrid) -> void:
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 
+## Voxel-Stil: kleine Würfel auf den Oberseiten von Mauern und Erhöhungen
+## (Moos, Schutt, Grasbüschel), damit die Kanten nicht wie gesägt wirken.
+## Rein optisch, ohne Kollision.
+func _build_voxel_caps(map_data: Dictionary, grid: ArenaGrid) -> void:
+	var t := grid.tile
+	var g := t / float(ArenaTextures.VOXELS_PER_TILE)
+	var floor_col: Color = map_data.get("floor", Color(0.4, 0.6, 0.3))
+	var wall_col: Color = map_data.get("wall", Color(0.6, 0.6, 0.6))
+	var green := _tex_kind(map_data, "floor_tex", "grass") == "grass"
+	var moss := floor_col.darkened(0.1) if green else wall_col.lightened(0.12)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(map_data.get("name", ""))) ^ 0x70C
+	var parts: Array = []
+	var tops := {}
+	for cell in grid.blocks.keys():
+		if grid.destructible.has(cell) or grid.stege.has(cell):
+			continue
+		var top := 0.0
+		for b in grid.blocks[cell]:
+			top = maxf(top, (b as Vector2).y)
+		tops[cell] = top
+	for cell in grid.terrain.keys():
+		tops[cell] = maxf(float(tops.get(cell, 0.0)), grid.top_at(cell))
+	for raw in tops.keys():
+		var cell: Vector2i = raw
+		var top: float = tops[cell]
+		if top <= 0.0:
+			continue
+		var count := rng.randi_range(0, 3) if green else rng.randi_range(0, 1)
+		for k in range(count):
+			var vx := rng.randi_range(0, ArenaTextures.VOXELS_PER_TILE - 1)
+			var vz := rng.randi_range(0, ArenaTextures.VOXELS_PER_TILE - 1)
+			var h := g * (1.0 if rng.randf() < 0.75 else 2.0)
+			var col := moss.lerp(floor_col.lightened(0.15), rng.randf() * 0.5)
+			if not green or (not grid.terrain.has(cell) and rng.randf() < 0.35):
+				col = wall_col.lightened(rng.randf_range(0.0, 0.1))
+			var pos := Vector3(cell.x * t + (vx + 0.5) * g, top + h * 0.5, cell.y * t + (vz + 0.5) * g)
+			parts.append([Transform3D(Basis().scaled(Vector3(g, h, g)), pos), col])
+	if parts.is_empty():
+		return
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = ArenaTextures.voxel_face()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 1.0
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	mm.mesh = box
+	mm.instance_count = parts.size()
+	for i in range(parts.size()):
+		mm.set_instance_transform(i, parts[i][0])
+		mm.set_instance_color(i, parts[i][1])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	add_child(mmi)
+
 func _cell_occupied(grid: ArenaGrid, cell: Vector2i) -> bool:
 	return grid.blocks.has(cell) or grid.terrain.has(cell) or grid.ramps.has(cell) or grid.stege.has(cell) or grid.destructible.has(cell) or grid.segment_cells.has(cell)
 
-## Quader mit Fußpunkt base, gedreht um rot, Größe size.
+## Quader mit Fußpunkt base, gedreht um rot, Größe size. Im Voxel-Stil
+## ohne Drehung und auf ein Würfelraster gerastet (alles achsenparallel).
 func _doodad_box(parts: Array, base: Vector3, rot: Basis, size: Vector3, col: Color) -> void:
+	if _voxel:
+		var g := _voxel_unit
+		var top := base + rot * Vector3(0.0, size.y, 0.0)
+		var q := Vector3(snappedf(top.x, g), base.y, snappedf(top.z, g))
+		var s := Vector3(maxf(g, snappedf(size.x, g)), maxf(g, snappedf(size.y, g)), maxf(g, snappedf(size.z, g)))
+		parts.append([Transform3D(Basis().scaled(s), q + Vector3(0.0, s.y * 0.5, 0.0)), col])
+		return
 	parts.append([Transform3D(rot * Basis().scaled(size), base + rot * Vector3(0.0, size.y * 0.5, 0.0)), col])
 
 ## Büschel: Halme fächern vom Fuß aus schräg nach außen.
