@@ -1,6 +1,11 @@
 class_name ArenaTextures
 extends RefCounted
 
+const VoxelBake := preload("res://scripts/level/voxel_bake.gd")
+# Level-Grafik "voxel": Würfel je Kachelkante und Texturpixel je Würfel.
+const VOXELS_PER_TILE: int = 4
+const VOXEL_TEX_PX: int = 10
+
 # Prozedurale Texturen für die Arena (Boden, Mauern, Kisten).
 # Erzeugt aus der Grundfarbe der Karte, mit festem Zufall, damit alle
 # Rechner dieselbe Optik sehen. Ergebnisse werden pro Sitzung zwischengespeichert.
@@ -25,10 +30,23 @@ static func span_tiles(kind: String) -> int:
 static func pixel_mode() -> bool:
 	return GameSettings.textured_levels()
 
+## Level-Grafik "voxel": Flächen aus Würfeln (Fasen je Würfel).
+static func voxel_mode() -> bool:
+	return GameSettings.level_style == "voxel"
+
 static func get_texture(kind: String, base: Color, variant: int = 0) -> Texture2D:
 	var key := "%s_%s_%d" % [kind, base.to_html(), variant]
+	if voxel_mode():
+		key += "_vox"
 	if _cache.has(key):
 		return _cache[key]
+	if voxel_mode():
+		var vtex := VoxelBake.to_texture(VoxelBake.bake(_voxel_grid(kind, base, variant), VOXEL_TEX_PX, {
+			"open_top": false, "open_bottom": false, "open_left": false, "open_right": false,
+			"jitter": 0.05, "inner": 1.0, "seed": variant * 31 + 3,
+		}))
+		_cache[key] = vtex
+		return vtex
 	var size := SIZE * span_tiles(kind)
 	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var rng := RandomNumberGenerator.new()
@@ -131,7 +149,7 @@ static var _floor_shader_px: Shader = null
 
 ## Bodenmaterial mit großflächiger Farbvariation (siehe FLOOR_SHADER).
 static func make_floor_material(kind: String, base: Color, tile: float) -> ShaderMaterial:
-	if pixel_mode():
+	if pixel_mode() and not voxel_mode():
 		if _floor_shader_px == null:
 			_floor_shader_px = Shader.new()
 			_floor_shader_px.code = FLOOR_SHADER_PX
@@ -163,6 +181,79 @@ static func make_floor_material(kind: String, base: Color, tile: float) -> Shade
 	mat.set_shader_parameter("tex_scale", 1.0 / (tile * float(span_tiles(kind))))
 	mat.set_shader_parameter("vary_scale", 1.0 / (tile * 26.0))
 	return mat
+
+## Farbraster für die Voxel-Texturen: ein Texel = ein Würfel. Nahtlos
+## kachelbar (Rauschen auf dem Gitter mit Periode = Rastergröße).
+static func _voxel_grid(kind: String, base: Color, variant: int) -> Image:
+	var n := VOXELS_PER_TILE * span_tiles(kind)
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("vox_%s_%s" % [kind, base.to_html()]) + variant * 7919
+	var lat := _lattice(rng, maxi(2, n / 3))
+	var cells := maxi(2, n / 3)
+	for y in range(n):
+		for x in range(n):
+			var v := _noise(lat, cells, float(x) / float(n), float(y) / float(n))
+			var r := rng.randf()
+			var c := base
+			match kind:
+				"grass":
+					c = _tone(base, 0.84 if v < 0.38 else (1.1 if v > 0.66 else 0.97))
+					if r < 0.04:
+						c = _tone(base, 1.14)
+				"sand":
+					c = _tone(base, 0.9 if v < 0.4 else (1.06 if v > 0.65 else 0.98))
+					if r < 0.04:
+						c = _tone(base, 0.78)
+				"cobble":
+					# Pflastersteine aus 2x2 Würfeln, Fugen dunkel.
+					var sx := (x + (y / 2) % 2) % 2
+					var stone := PixelTiles.hash01((x + (y / 2) % 2) / 2, y / 2, variant + 5)
+					c = _tone(base, 0.92 + stone * 0.14)
+					if sx == 1 and y % 2 == 1 and r < 0.3:
+						c = _tone(base, 0.84)
+				"rock":
+					c = _tone(base, 0.84 + v * 0.26)
+					if r < 0.06:
+						c = _tone(base, 0.76)
+				"brick":
+					# Ziegel: 2 Würfel hoch, 3 breit, versetzt; jede zweite Reihe Fuge.
+					var row := y / 2
+					var bx := (x + (row % 2) * 2) / 3
+					var tone := 0.88 + PixelTiles.hash01(bx, row, variant + 9) * 0.22
+					c = _tone(base, tone)
+					if y % 2 == 1:
+						c = _tone(base, tone * 0.9)
+				"wood":
+					c = _tone(base, 0.9 + v * 0.2)
+					if x == 0 or y == 0 or x == n - 1 or y == n - 1:
+						c = _tone(base, 0.68)
+				"planks":
+					var plank := x / 2
+					c = _tone(base, 0.86 + PixelTiles.hash01(plank, y / 5, variant + 2) * 0.24)
+					if x % 2 == 1:
+						c = _tone(c, 0.92)
+				_:
+					c = _tone(base, 0.9 + v * 0.2)
+			img.set_pixel(x, y, c)
+	return img
+
+## Weiße Würfelfläche mit Fase (für einfarbige Deko-Würfel, Farbe kommt
+## aus der Instanzfarbe). BoxMesh legt die Textur auf jede Seite einzeln.
+static func voxel_face() -> Texture2D:
+	if _cache.has("__voxface"):
+		return _cache["__voxface"]
+	var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	img.set_pixel(0, 0, Color.WHITE)
+	var face := VoxelBake.bake(img, 16, {"jitter": 0.0, "edge": 0.8})
+	# BoxMesh-UVs: 3 x 2 Felder, je Seite eins.
+	var atlas := Image.create(48, 32, false, Image.FORMAT_RGBA8)
+	for fy in range(2):
+		for fx in range(3):
+			atlas.blit_rect(face, Rect2i(0, 0, 16, 16), Vector2i(fx * 16, fy * 16))
+	var tex := VoxelBake.to_texture(atlas)
+	_cache["__voxface"] = tex
+	return tex
 
 static func _get_vary() -> Texture2D:
 	if _cache.has("__vary"):
