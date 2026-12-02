@@ -1064,7 +1064,6 @@ var _drop_through_bodies: Array = []
 var _drop_through_timer: float = 0.0
 
 var bullet_scene = preload("res://scenes/player/bullet.tscn")
-const EFFECT_CIRCLE_TEXTURE: Texture2D = preload("res://assets/projectiles/effect_circle.png")
 const PORTAL_SPAWN_EFFECT_SCRIPT = preload("res://scripts/portal_spawn_effect.gd")
 const POISON_BUBBLE_EFFECT_SCRIPT = preload("res://scripts/poison_bubbles.gd")
 const POWERUP_AURA_SCRIPT = preload("res://scripts/powerup_aura.gd")
@@ -3434,15 +3433,13 @@ func _end_overcharge() -> void:
 			p.apply_freeze(VOLTEVO_RING_FREEZE * ability_duration_mult)
 
 func _spawn_fire_sparks() -> void:
-	var spark = Sprite2D.new()
-	spark.texture = EFFECT_CIRCLE_TEXTURE
-	spark.modulate = Color(1.0, 0.4, 0.1, 0.8)
+	# Kleiner Glutschwall (Brocken + Funken) statt eines verpixelten Kreises.
+	var spark: Node2D = NetFx.FX_BURST.new()
+	var args := NetFx.ring_args(Vector2.ZERO, Color(1.0, 0.45, 0.1, 0.7), 0.6, 2.0, 0.3, 0.3, 0, true)
+	args["m"] = true
+	spark.setup(args)
 	_add_round_effect(spark)
 	spark.global_position = global_position + arena_lift()
-	var tw = spark.create_tween()
-	tw.tween_property(spark, "scale", Vector2(2.0, 2.0), 0.3)
-	tw.parallel().tween_property(spark, "modulate:a", 0.0, 0.3)
-	tw.tween_callback(spark.queue_free)
 
 # Giftwolke von Sporenstoß (Dash) und Giftpilz. Ätzender Nebel wirkt nur bei
 # Pilzwolken, Symbiose nur bei der Dash-Wolke.

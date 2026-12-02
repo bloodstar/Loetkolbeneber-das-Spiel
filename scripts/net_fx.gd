@@ -8,7 +8,7 @@ extends RefCounted
 # übertragen, Schaden und Physik bleiben beim Host.
 #
 # Effekte:
-#   "ring"        wachsender, ausblendender Kreis
+#   "ring"        Druckwelle (wachsend oder schrumpfend), siehe fx_burst.gd
 #   "zap"         Linie/Blitz von "from" nach "to"
 #   "blade_storm" Klingenwirbel von Klinge
 #   "sound"       nur Ton/Kamerawackeln
@@ -26,7 +26,7 @@ extends RefCounted
 # "shake" = Stärke mitbringen. "x" = Slot, dessen Rechner den Effekt schon
 # selbst vorhersagt (eigener Schuss/Sprung), "o" = nur dieser Slot.
 
-const EFFECT_CIRCLE_TEXTURE: Texture2D = preload("res://assets/projectiles/effect_circle.png")
+const FX_BURST := preload("res://scripts/fx_burst.gd")
 
 static func emit(parent: Node, fx: String, args: Dictionary = {}) -> void:
 	play(parent, fx, args)
@@ -169,22 +169,14 @@ static func _pickup(parent: Node, args: Dictionary) -> void:
 	tw.tween_callback(fx.queue_free)
 
 static func _ring(parent: Node, args: Dictionary) -> void:
-	var ring := Sprite2D.new()
-	ring.texture = EFFECT_CIRCLE_TEXTURE
-	ring.modulate = args.get("c", Color.WHITE)
+	# Glatte Druckwelle mit Lichthof und Splittern (scripts/fx_burst.gd)
+	# statt des hochskalierten, verpixelten 16-px-Kreises.
+	var ring: Node2D = FX_BURST.new()
+	ring.setup(args)
 	ring.z_index = int(args.get("z", 0))
 	ring.add_to_group("round_effect")
 	parent.add_child(ring)
 	ring.global_position = args.get("p", Vector2.ZERO)
-	var s0 := float(args.get("s0", 1.0))
-	var s1 := float(args.get("s1", 4.0))
-	ring.scale = Vector2(s0, s0)
-	var tw := ring.create_tween()
-	var grow := tw.tween_property(ring, "scale", Vector2(s1, s1), float(args.get("t", 0.25)))
-	if bool(args.get("e", false)):
-		grow.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(ring, "modulate:a", 0.0, float(args.get("f", 0.25)))
-	tw.tween_callback(ring.queue_free)
 
 static func _zap(parent: Node, args: Dictionary) -> void:
 	var from_pos: Vector2 = args.get("from", Vector2.ZERO)

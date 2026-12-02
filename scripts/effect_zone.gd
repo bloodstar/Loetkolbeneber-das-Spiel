@@ -458,7 +458,7 @@ func _jagged_line(from: Vector2, to: Vector2, segments: int, jitter: float) -> P
 	return pts
 
 func _draw_lightning() -> void:
-	draw_circle(Vector2.ZERO, radius, Color(1.0, 0.9, 0.25, 0.07))
+	draw_soft_disc(self, radius, Color(1.0, 0.95, 0.45, 0.16), Color(1.0, 0.85, 0.2, 0.03), 0.1)
 	if _rim.size() > 1:
 		draw_polyline(_rim, Color(1.0, 0.95, 0.45, 0.45), 1.5, true)
 	for bolt in _bolts:
@@ -540,13 +540,33 @@ func _draw_void() -> void:
 	draw_circle(Vector2.ZERO, r * 0.44, Color(0.0, 0.0, 0.0, 1.0))
 	draw_arc(Vector2.ZERO, r * 0.46, 0.0, TAU, 32, Color(0.9, 0.7, 1.0, 0.9), 1.8, true)
 
+# Weiche Scheibe: innen 'inner' bis 'solid' (Anteil des Radius), dann
+# Verlauf nach 'outer'. Statt flacher Kreise, die verpixelt wirken.
+static func draw_soft_disc(ci: CanvasItem, r: float, inner: Color, outer: Color, solid: float = 0.0, segments: int = 36) -> void:
+	if r < 1.0:
+		return
+	var pts := PackedVector2Array([Vector2.ZERO])
+	var cols := PackedColorArray([inner])
+	for i in segments + 1:
+		pts.append(Vector2.from_angle(TAU * float(i) / float(segments)) * r * solid)
+		cols.append(inner)
+	for i in segments + 1:
+		pts.append(Vector2.from_angle(TAU * float(i) / float(segments)) * r)
+		cols.append(outer)
+	var idx := PackedInt32Array()
+	for i in segments:
+		idx.append_array([0, i + 1, i + 2])
+		var a0 := i + 1
+		var b0 := segments + 2 + i
+		idx.append_array([a0, b0, b0 + 1, a0, b0 + 1, a0 + 1])
+	RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), idx, pts, cols)
+
 # --- Heilung: aufsteigende grüne Pluszeichen ---
 # Statisch, damit auch die wandernde Heilzone der Level-Modifikatoren sie nutzt.
 
 static func draw_heal(ci: CanvasItem, r: float, t: float, phase: Array[float], offset: Array[float]) -> void:
 	var pulse := 1.0 + sin(t * 3.0) * 0.04
-	ci.draw_circle(Vector2.ZERO, r * pulse, Color(0.25, 0.95, 0.45, 0.10))
-	ci.draw_circle(Vector2.ZERO, r * 0.6 * pulse, Color(0.35, 1.0, 0.55, 0.08))
+	draw_soft_disc(ci, r * pulse, Color(0.35, 1.0, 0.55, 0.2), Color(0.25, 0.95, 0.45, 0.06), 0.15)
 	ci.draw_arc(Vector2.ZERO, r * pulse, 0.0, TAU, 40, Color(0.45, 1.0, 0.6, 0.55), 2.0, true)
 
 	var count := mini(phase.size(), 6 + int(r / 12.0))
@@ -746,15 +766,14 @@ func _draw_steam() -> void:
 				radius * 0.2 - s * radius * 0.9 * rise + cos(t + ph * 5.0) * 3.0 * (1.0 - rise))
 		var r := radius * (0.28 + 0.18 * sin(s * PI)) * grow
 		draw_circle(c, r, Color(0.92, 0.95, 1.0, 0.36 * sin(s * PI) + 0.12))
-	draw_circle(Vector2.ZERO, radius * 0.75 * grow, Color(0.95, 0.97, 1.0, 0.16))
+	draw_soft_disc(self, radius * 0.9 * grow, Color(0.95, 0.97, 1.0, 0.2), Color(0.95, 0.97, 1.0, 0.0), 0.3)
 
 # Blizzard: kalter Schleier, wirbelnde Schneeflocken und Windböen.
 func _draw_blizzard() -> void:
 	var t := _anim_time
 	var grow := clampf(_elapsed / 0.4, 0.2, 1.0)
 	var r := radius * grow
-	draw_circle(Vector2.ZERO, r, Color(0.78, 0.9, 1.0, 0.16))
-	draw_circle(Vector2.ZERO, r * 0.7, Color(0.9, 0.96, 1.0, 0.1))
+	draw_soft_disc(self, r, Color(0.9, 0.96, 1.0, 0.26), Color(0.78, 0.9, 1.0, 0.08), 0.2)
 	draw_arc(Vector2.ZERO, r, t * 0.8, t * 0.8 + TAU * 0.8, 40, Color(0.85, 0.95, 1.0, 0.55), 2.0)
 	# Windböen: Bogenstücke, die um die Mitte kreisen.
 	for i in 5:
