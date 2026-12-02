@@ -707,29 +707,56 @@ func _split_on_bounce() -> void:
 # Prüft die Flugstrecken des letzten Frames aller Host-Projektile paarweise.
 # Die Strecken (nicht nur die Endpunkte) werden verglichen, damit sich
 # schnelle, entgegenfliegende Schüsse nicht durchtunneln.
+# Leistung: Statt alle Paare (bei 160 Kugeln ~12 700 Prüfungen je Physik-Takt)
+# werden die Kugeln nach der linken Kante ihrer Flug-Box sortiert ("Sweep and
+# Prune"). Geprüft werden nur Paare, deren Boxen sich in x und y überlappen;
+# das Ergebnis ist dasselbe, weil sich Strecken mit getrennten Boxen nie
+# näher als ihre Radien kommen.
 func _resolve_projectile_clashes() -> void:
 	var list: Array[Bullet] = []
+	var min_x := PackedFloat32Array()
+	var max_x := PackedFloat32Array()
+	var min_y := PackedFloat32Array()
+	var max_y := PackedFloat32Array()
+	var radius := PackedFloat32Array()
+	var order: Array[Vector2] = []
 	for node in get_tree().get_nodes_in_group("bullet"):
 		var candidate := node as Bullet
 		if candidate == null or candidate.is_replica or candidate.blocked_by_drone \
 				or not candidate._has_moved or candidate.is_queued_for_deletion():
 			continue
+		var r := candidate._clash_radius()
+		var p0 := candidate._prev_pos
+		var p1 := candidate.global_position
+		order.append(Vector2(minf(p0.x, p1.x) - r, list.size()))
 		list.append(candidate)
+		min_x.append(minf(p0.x, p1.x) - r)
+		max_x.append(maxf(p0.x, p1.x) + r)
+		min_y.append(minf(p0.y, p1.y) - r)
+		max_y.append(maxf(p0.y, p1.y) + r)
+		radius.append(r)
 	var count := list.size()
-	for i in range(count):
+	if count < 2:
+		return
+	order.sort()
+	for oi in range(count):
+		var i := int(order[oi].y)
 		var a := list[i]
 		if a.is_queued_for_deletion():
 			continue
-		for j in range(i + 1, count):
+		var a_max_x := max_x[i]
+		for oj in range(oi + 1, count):
+			var j := int(order[oj].y)
+			if min_x[j] > a_max_x:
+				break
+			if min_y[j] > max_y[i] or max_y[j] < min_y[i]:
+				continue
 			var b := list[j]
 			if b.is_queued_for_deletion() or not _is_hostile_pair(a, b):
 				continue
-			var reach := a._clash_radius() + b._clash_radius()
+			var reach := radius[i] + radius[j]
 			var a_move := a.global_position - a._prev_pos
 			var b_move := b.global_position - b._prev_pos
-			# Grobe Vorprüfung, bevor der genaue Streckenabstand gerechnet wird.
-			if a.global_position.distance_to(b.global_position) > reach + a_move.length() + b_move.length():
-				continue
 			var rel_start := a._prev_pos - b._prev_pos
 			var rel_move := a_move - b_move
 			var t := 1.0
