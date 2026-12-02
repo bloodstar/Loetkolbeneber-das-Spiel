@@ -311,7 +311,14 @@ func _scan_fire_floor() -> void:
 		for i in cols:
 			_fire_columns[i] = 0.0
 
+## Sekunden seit dem Entstehen (für die 3D-Optik in der Arena).
+func age() -> float:
+	return _elapsed
+
 func _draw() -> void:
+	# Draufsicht: Feuer und Plasma zeichnet ArenaView3D als Voxel-Flammen.
+	if ArenaMode.active and (kind == Kind.FIRE or kind == Kind.PLASMA):
+		return
 	if ground_z > 0.0 and ArenaMode.active:
 		draw_set_transform(ArenaMode.height_offset(ground_z))
 	match kind:
