@@ -34,6 +34,8 @@ const EFFECT_TEXTURE_RADIUS: float = 8.0
 
 static var _next_net_id: int = 1
 
+# Arena: Bodenhöhe, auf der die Mine liegt (Plateau, Steg). Sonst 0.
+var ground_z: float = 0.0
 var net_id: int = 0
 var is_replica: bool = false
 var owner_player: Player = null
@@ -249,6 +251,7 @@ func get_network_state() -> Dictionary:
 		"team": owner_team,
 		"st": int(state),
 		"r": radius,
+		"gz": ground_z,
 	}
 
 func apply_network_state(data: Dictionary) -> void:
@@ -256,6 +259,7 @@ func apply_network_state(data: Dictionary) -> void:
 	owner_index = int(data.get("owner", owner_index))
 	owner_team = int(data.get("team", owner_team))
 	radius = float(data.get("r", radius))
+	ground_z = float(data.get("gz", ground_z))
 	var new_state := int(data.get("st", int(state)))
 	if new_state == State.TRIGGERED and state != State.TRIGGERED:
 		SoundManager.play_sound("warning", 0.1, 0.0)
@@ -288,6 +292,9 @@ func _draw() -> void:
 	var alpha := _viewer_alpha()
 	if alpha <= 0.0:
 		return
+	# Arena: auf dem Boden an dieser Stelle zeichnen (Plateau, Steg).
+	if ArenaMode.active and ground_z > 0.0:
+		draw_set_transform(ArenaMode.height_offset(ground_z))
 	var body := Color(0.22, 0.24, 0.27, alpha)
 	var rim := Color(0.55, 0.58, 0.62, alpha)
 	var light := Color(0.5, 0.5, 0.5, alpha)

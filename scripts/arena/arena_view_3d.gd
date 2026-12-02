@@ -788,7 +788,7 @@ func _sync_druid_walls() -> void:
 			_druid_walls[wid] = mi
 		var h := DruidWall.ARENA_HEIGHT
 		(mi.mesh as BoxMesh).size = Vector3(w.length, h, w.thickness)
-		mi.position = Vector3(w.global_position.x, h * 0.5, w.global_position.y)
+		mi.position = Vector3(w.global_position.x, w.base_z + h * 0.5, w.global_position.y)
 		mi.rotation = Vector3(0.0, -w.rotation, 0.0)
 		var col := w.base_color()
 		col.a = w.visual_alpha()

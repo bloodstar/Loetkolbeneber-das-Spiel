@@ -16,6 +16,8 @@ var delay: float = 0.8
 var radius: float = 72.0
 var damage: float = 22.0
 var knockback: float = 380.0
+# Arena: Bodenhöhe, auf der das Objekt liegt (Plateau, Steg). Sonst 0.
+var ground_z: float = 0.0
 
 var _age: float = 0.0
 var _ended: bool = false
@@ -40,7 +42,7 @@ func _process(delta: float) -> void:
 	_age += delta
 	if not is_replica and _age >= delay:
 		if is_instance_valid(owner_player):
-			owner_player.ignis_meteor_impact(global_position, radius, damage, knockback)
+			owner_player.ignis_meteor_impact(global_position, radius, damage, knockback, ground_z)
 		finish()
 		return
 	queue_redraw()
@@ -56,17 +58,21 @@ func is_active() -> bool:
 	return not _ended
 
 func get_network_state() -> Dictionary:
-	return {"id": net_id, "k": "meteor", "pos": global_position, "r": radius, "left": maxf(0.0, delay - _age)}
+	return {"id": net_id, "k": "meteor", "pos": global_position, "r": radius, "left": maxf(0.0, delay - _age), "gz": ground_z}
 
 func apply_network_state(data: Dictionary) -> void:
 	global_position = data.get("pos", global_position)
 	radius = float(data.get("r", radius))
+	ground_z = float(data.get("gz", ground_z))
 	delay = _age + float(data.get("left", maxf(0.0, delay - _age)))
 
 func remove_replica() -> void:
 	finish()
 
 func _draw() -> void:
+	# Arena: auf dem Boden an dieser Stelle zeichnen (Plateau, Steg).
+	if ArenaMode.active and ground_z > 0.0:
+		draw_set_transform(ArenaMode.height_offset(ground_z))
 	var t := clampf(_age / maxf(0.01, delay), 0.0, 1.0)
 	var pulse := 0.5 + 0.5 * sin(_age * 18.0)
 	draw_circle(Vector2.ZERO, radius, Color(1.0, 0.35, 0.1, 0.06 + 0.10 * t))
