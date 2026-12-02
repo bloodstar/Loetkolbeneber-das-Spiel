@@ -4,7 +4,7 @@ extends RefCounted
 # Challenge-Runden: Zwischen normalen FFA-/Team-Runden kommt ab und zu eine
 # Runde mit eigenem Ziel (Lobby-Regel "Challenge-Runden"). Wer die Challenge
 # gewinnt (bzw. dessen Team), bekommt die normalen Rundenpunkte, die Verlierer
-# draften wie immer. Kills zählen in jeder Challenge ganz normal.
+# draften wie immer. Kills bringen in jeder Challenge nur 25 % der Kill-Punkte.
 #
 # Felder pro Challenge:
 #   name, goal:  Anzeige (Lobby, Banner, HUD)
@@ -74,7 +74,7 @@ const DEFS: Dictionary = {
 	"wave": {
 		"name": "Hordenwelle",
 		"goal": "Die Horde greift an! Wer die meisten Gegner erlegt, gewinnt.",
-		"short": "75 s gegen die Horde (Draufsicht), wer die meisten Gegner erlegt, gewinnt. Spieler-Kills zählen wie immer.",
+		"short": "75 s gegen die Horde (Draufsicht), wer die meisten Gegner erlegt, gewinnt. Spieler-Kills bringen 25 % der Punkte.",
 		"maps": ["arena_hof", "arena_ruinen", "arena_steppe", "arena_marktplatz"],
 		"time": 75.0,
 		"respawn": 2.0,

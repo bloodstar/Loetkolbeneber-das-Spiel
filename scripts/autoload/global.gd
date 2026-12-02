@@ -2033,8 +2033,18 @@ func award_kill(killer_index: int, victim_index: int = 0) -> void:
 		return
 	if victim_index >= 1 and is_team_mode() and get_team_for_slot(killer_index) == get_team_for_slot(victim_index):
 		return
-	player_scores[killer_index - 1] += kill_points
+	player_scores[killer_index - 1] += current_kill_points()
 	scores_changed.emit(get_scores())
+
+## In Challenge-Runden bringt ein Kill nur einen Bruchteil der Punkte (Jochen
+## 2026-12-02), damit die Challenge selbst entscheidet und kein "Win More" wird.
+const CHALLENGE_KILL_POINTS_MULT := 0.25
+
+## Kill-Punkte für die laufende Runde: normal kill_points, in Challenge-Runden 25 %.
+func current_kill_points() -> int:
+	if kill_points > 0 and ChallengeDirector.is_active():
+		return maxi(1, roundi(kill_points * CHALLENGE_KILL_POINTS_MULT))
+	return kill_points
 
 func award_round(winner_index: int, award_survival: bool = true) -> void:
 	if winner_index < 1 or winner_index > MAX_PLAYERS:
