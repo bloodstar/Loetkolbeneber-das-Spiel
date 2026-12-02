@@ -16,6 +16,8 @@ const TEXT_SHADOW: Color = Color(0.0, 0.0, 0.0, 0.9)
 
 # Symbolart, siehe _draw_symbol().
 var kind: String = ""
+# Eigenes Fähigkeits-Icon (AbilityMedia). Ohne Icon wird das Vektorsymbol gezeichnet.
+var icon: Texture2D = null
 var accent: Color = Color.WHITE
 var key_text: String = ""
 # Abklingzeit: 1 = gerade benutzt, 0 = bereit.
@@ -52,10 +54,14 @@ func _draw() -> void:
 	_draw_round_rect(rect.grow(-2.0), Color(accent.r, accent.g, accent.b, 0.10 if is_ready or is_status else 0.05), corner - 1.0)
 
 	var dim: bool = is_disabled or (not is_status and not is_ready and not is_active)
-	var icon_color: Color = accent
-	if dim:
-		icon_color = Color(accent.r * 0.55, accent.g * 0.55, accent.b * 0.55, 0.85)
-	_draw_symbol(rect.get_center(), size.x * 0.30, icon_color)
+	if icon != null:
+		var inset: float = maxf(2.0, size.x * 0.05)
+		draw_texture_rect(icon, rect.grow(-inset), false, Color(0.5, 0.5, 0.55, 0.9) if dim else Color.WHITE)
+	else:
+		var icon_color: Color = accent
+		if dim:
+			icon_color = Color(accent.r * 0.55, accent.g * 0.55, accent.b * 0.55, 0.85)
+		_draw_symbol(rect.get_center(), size.x * 0.30, icon_color)
 
 	if not is_status and cooldown_ratio > 0.0 and not is_active:
 		_draw_cooldown_fill(rect, cooldown_ratio)

@@ -12,6 +12,7 @@ extends PanelContainer
 ## die Leiste auch auf Clients. Die HUD legt eine Leiste pro lokalem Spieler an.
 
 const SlotScript = preload("res://scripts/ui/ability_bar_slot.gd")
+const AbilityMedia = preload("res://scripts/ui/ability_media.gd")
 
 const SLOT_SIZE: float = 46.0
 const STATUS_SIZE: float = 34.0
@@ -100,6 +101,8 @@ func setup(p: Player, show_name: bool) -> void:
 		var slot: AbilityBarSlot = SlotScript.new(str(entry[0]), SLOT_SIZE, false)
 		slot.accent = entry[1]
 		slot.set_meta("action_suffix", entry[2])
+		if hero != null and entry[0] != "block":
+			slot.icon = AbilityMedia.icon(hero.id, str(entry[0]))
 		_ability_row.add_child(slot)
 		_slots[entry[0]] = slot
 	_refresh_keys()

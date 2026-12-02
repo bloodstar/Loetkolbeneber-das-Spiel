@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 100 100">
+<defs>
+<radialGradient id="bg" cx="50%" cy="35%" r="75%">
+<stop offset="0" stop-color="#692740"/>
+<stop offset="1" stop-color="#280f1d"/>
+</radialGradient>
+<clipPath id="frame"><rect x="2" y="2" width="96" height="96" rx="16"/></clipPath>
+</defs>
+<rect x="2" y="2" width="96" height="96" rx="16" fill="url(#bg)"/>
+<g clip-path="url(#frame)"><path d="M12.0,38.0 L32.8,38.0" fill="none" stroke="#ff4c80" stroke-width="4" stroke-linecap="round" opacity="0.8"/><path d="M12.0,50.0 L38.0,50.0" fill="none" stroke="#ff4c80" stroke-width="4" stroke-linecap="round" opacity="0.8"/><path d="M12.0,62.0 L32.8,62.0" fill="none" stroke="#ff4c80" stroke-width="4" stroke-linecap="round" opacity="0.8"/><polygon points="46.2,54.5 80.0,54.5 88.0,50.0 80.0,45.5 46.2,45.5" fill="#e8eef8" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/><path d="M46.2,61.0 L46.2,39.0" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" /><path d="M30.0,50.0 L46.2,50.0" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" /></g>
+<rect x="2.5" y="2.5" width="95" height="95" rx="16" fill="none" stroke="#dfe6f2" stroke-width="4"/>
+
+</svg>
