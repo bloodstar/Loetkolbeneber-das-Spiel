@@ -74,7 +74,7 @@ func pop() -> void:
 	if _ended:
 		return
 	if not is_replica and is_instance_valid(owner_player):
-		owner_player.spore_shroom_pop(global_position)
+		owner_player.spore_shroom_pop(global_position, arena_z)
 	_end()
 
 # Ohne Wolke verschwinden (Limit erreicht, Ablauf).
@@ -100,17 +100,21 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func get_network_state() -> Dictionary:
-	return {"id": net_id, "k": "shroom", "pos": global_position, "armed": _armed, "b": bounce}
+	return {"id": net_id, "k": "shroom", "pos": global_position, "armed": _armed, "b": bounce, "z": arena_z}
 
 func apply_network_state(data: Dictionary) -> void:
 	global_position = data.get("pos", global_position)
 	_armed = bool(data.get("armed", _armed))
 	bounce = bool(data.get("b", bounce))
+	arena_z = float(data.get("z", arena_z))
 
 func remove_replica() -> void:
 	_end()
 
 func _draw() -> void:
+	# Arena: auf dem Boden an dieser Stelle zeichnen (Plateau, Steg).
+	if ArenaMode.active and arena_z > 0.0:
+		draw_set_transform(ArenaMode.height_offset(arena_z))
 	var pulse := 0.5 + 0.5 * sin(_age * (6.0 if _armed else 2.0))
 	var cap := Color(0.55, 0.9, 0.3, 1.0) if _armed else Color(0.4, 0.6, 0.3, 0.8)
 	if bounce:

@@ -1064,7 +1064,6 @@ var _drop_through_bodies: Array = []
 var _drop_through_timer: float = 0.0
 
 var bullet_scene = preload("res://scenes/player/bullet.tscn")
-const EFFECT_CIRCLE_TEXTURE: Texture2D = preload("res://assets/projectiles/effect_circle.png")
 const PORTAL_SPAWN_EFFECT_SCRIPT = preload("res://scripts/portal_spawn_effect.gd")
 const POISON_BUBBLE_EFFECT_SCRIPT = preload("res://scripts/poison_bubbles.gd")
 const POWERUP_AURA_SCRIPT = preload("res://scripts/powerup_aura.gd")
@@ -2331,12 +2330,32 @@ func _spawn_voxel_ghost() -> void:
 	var unit := VoxelSprite.VIEW_SIZE / float(_ghost_tex.get_width())
 	ghost.scale = sprite.scale * scale * unit
 	ghost.offset = Vector2(0.0, (VoxelSprite.FEET_Y - VoxelSprite.VIEW_CENTER_Y) / unit)
-	ghost.modulate = Color(1.0, 1.0, 1.0, 0.6)
+	ghost.modulate = _dash_ghost_tint()
 	_add_round_effect(ghost)
 	ghost.global_position = sprite.global_position + arena_lift()
 	var tw = ghost.create_tween()
 	tw.tween_property(ghost, "modulate:a", 0.0, 0.2)
 	tw.tween_callback(ghost.queue_free)
+	_spawn_dash_frost()
+
+## Farbe der Dash-Geister: Flocke zieht eisblaue Geister hinter sich her.
+func _dash_ghost_tint() -> Color:
+	if Global.get_player_hero_id(player_index) == FLOCKE_ID:
+		return Color(0.62, 0.9, 1.35, 0.7)
+	return Color(1.0, 1.0, 1.0, 0.6)
+
+const FROST_SHARDS := preload("res://scripts/frost_shards.gd")
+
+## Flocke: bei jedem Dash-Geist stieben Eissplitter nach hinten weg.
+func _spawn_dash_frost() -> void:
+	if Global.get_player_hero_id(player_index) != FLOCKE_ID:
+		return
+	var fx := FROST_SHARDS.new()
+	var back := -signf(velocity.x) if absf(velocity.x) > 1.0 else (1.0 if sprite.flip_h else -1.0)
+	fx.setup(back, 6)
+	fx.z_index = 5
+	_add_round_effect(fx)
+	fx.global_position = global_position + arena_lift() + Vector2(0.0, 6.0)
 
 func _spawn_ghost_trail() -> void:
 	if not is_dashing:
@@ -2356,12 +2375,13 @@ func _spawn_ghost_trail() -> void:
 	ghost.follow_parent_motion = false
 	ghost.scale = sprite.scale * scale
 	ghost.flip_h = sprite.flip_h
-	ghost.modulate = Color(1.0, 1.0, 1.0, 0.6)
+	ghost.modulate = _dash_ghost_tint()
 	_add_round_effect(ghost)
 	ghost.global_position = sprite.global_position + arena_lift()
 	var tw = ghost.create_tween()
 	tw.tween_property(ghost, "modulate:a", 0.0, 0.2)
 	tw.tween_callback(ghost.queue_free)
+	_spawn_dash_frost()
 
 func _apply_pig_appearance() -> void:
 	if sprite == null:
@@ -3234,6 +3254,7 @@ func _spawn_block_mine() -> void:
 	var mine := BlockMine.new()
 	mine.setup(self, block_mine_damage, block_mine_radius, block_mine_instant)
 	mine.position = global_position
+	mine.ground_z = _arena_ground_at(global_position)
 	get_parent().add_child(mine)
 	mine.global_position = global_position
 
@@ -3413,19 +3434,17 @@ func _end_overcharge() -> void:
 			p.apply_freeze(VOLTEVO_RING_FREEZE * ability_duration_mult)
 
 func _spawn_fire_sparks() -> void:
-	var spark = Sprite2D.new()
-	spark.texture = EFFECT_CIRCLE_TEXTURE
-	spark.modulate = Color(1.0, 0.4, 0.1, 0.8)
+	# Kleiner Glutschwall (Brocken + Funken) statt eines verpixelten Kreises.
+	var spark: Node2D = NetFx.FX_BURST.new()
+	var args := NetFx.ring_args(Vector2.ZERO, Color(1.0, 0.45, 0.1, 0.7), 0.6, 2.0, 0.3, 0.3, 0, true)
+	args["m"] = true
+	spark.setup(args)
 	_add_round_effect(spark)
 	spark.global_position = global_position + arena_lift()
-	var tw = spark.create_tween()
-	tw.tween_property(spark, "scale", Vector2(2.0, 2.0), 0.3)
-	tw.parallel().tween_property(spark, "modulate:a", 0.0, 0.3)
-	tw.tween_callback(spark.queue_free)
 
 # Giftwolke von Sporenstoß (Dash) und Giftpilz. Ätzender Nebel wirkt nur bei
 # Pilzwolken, Symbiose nur bei der Dash-Wolke.
-func _spawn_spore_cloud(pos: Vector2, radius: float, duration: float, dps: float, from_shroom := false) -> void:
+func _spawn_spore_cloud(pos: Vector2, radius: float, duration: float, dps: float, from_shroom := false, ground_z := -1.0) -> void:
 	var corrosive := from_shroom and _has_ability_evolution("spore_corrosive")
 	var symbiosis := not from_shroom and _has_ability_evolution("spore_symbiosis")
 	var cloud = Area2D.new()
@@ -3440,7 +3459,10 @@ func _spawn_spore_cloud(pos: Vector2, radius: float, duration: float, dps: float
 	_add_round_effect(cloud)
 	cloud.global_position = pos
 	# Wolken-Optik als Zone, damit sie auch auf Clients erscheint.
-	spawn_effect_zone(EffectZone.Kind.POISON, pos, radius, duration, {"visual_only": true})
+	var cloud_params := {"visual_only": true}
+	if ground_z >= 0.0:
+		cloud_params["gz"] = ground_z
+	spawn_effect_zone(EffectZone.Kind.POISON, pos, radius, duration, cloud_params)
 
 	# Schaden pro Sekunde statt pro Frame, damit er nicht von der Bildrate abhängt.
 	# progress[1] zählt bis zum nächsten Gift-Tick von "Ätzender Nebel".
@@ -3767,6 +3789,7 @@ func _vamp_melee_call_orbs() -> bool:
 		var pos: Vector2 = found[i][1].take()
 		var bolt := BloodBolt.new()
 		bolt.setup(self, VAMP_MELEE_ULT_SPEED, VAMP_MELEE_ULT_HIT_RADIUS)
+		bolt.arena_z = arena_z
 		bolt.position = pos
 		get_parent().add_child(bolt)
 		bolt.global_position = pos
@@ -4078,6 +4101,7 @@ func _start_meteor_shower(target) -> void:
 	for m in _meteor_plan(center):
 		var meteor := IgnisMeteor.new()
 		meteor.setup(self, m["pos"], m["delay"], m["radius"], m["damage"], m["knockback"])
+		meteor.ground_z = _arena_ground_at(m["pos"])
 		get_parent().add_child(meteor)
 		meteor.global_position = m["pos"]
 
@@ -4121,8 +4145,8 @@ func _meteor_ground(pos: Vector2) -> Vector2:
 		return pos
 	return (hit["position"] as Vector2) + Vector2(0.0, -6.0)
 
-func ignis_meteor_impact(pos: Vector2, radius: float, damage: float, knockback: float) -> void:
-	_fx("ring", NetFx.with_sound(NetFx.ring_args(pos, Color(1.0, 0.45, 0.1, 0.95),
+func ignis_meteor_impact(pos: Vector2, radius: float, damage: float, knockback: float, ground_z := 0.0) -> void:
+	_fx("ring", NetFx.with_sound(NetFx.ring_args(pos + ArenaMode.height_offset(ground_z) if ArenaMode.active else pos, Color(1.0, 0.45, 0.1, 0.95),
 		1.0, radius / 8.0, 0.22, 0.3), "explosion", 0.2, -1.0))
 	_fx("sound", {"snd": ["hit", 0.2, -8.0], "shake": clampf(radius / 400.0, 0.12, 0.4)})
 	Seesaw.blast_all(get_tree(), pos, radius, 1.2)
@@ -4141,6 +4165,7 @@ func ignis_meteor_impact(pos: Vector2, radius: float, damage: float, knockback: 
 		"tick_interval": 0.45,
 		"burn_stacks": 2,
 		"burn_damage": burn_damage_per_tick * _ult_power(),
+		"gz": ground_z,
 	})
 
 # --- Spore: Giftpilz (Fähigkeit), Seuchennebel (Ulti) ---
@@ -4160,10 +4185,10 @@ func _throw_shroom() -> void:
 	var shroom := SporeShroom.new()
 	shroom.setup(self, SPORE_SHROOM_LIFETIME, SPORE_SHROOM_ARM, SPORE_SHROOM_TRIGGER, _has_ability_evolution("spore_bounce"))
 	if ArenaMode.active:
-		shroom.arena_z = 0.0
+		shroom.arena_z = _arena_ground_at(point)
 	get_parent().add_child(shroom)
 	shroom.global_position = point
-	_fx("zap", NetFx.with_sound(NetFx.zap_args(muzzle.global_position, point, Color(0.5, 0.95, 0.35, 0.7), 2.0, 0.25, 4, 6.0),
+	_fx("zap", NetFx.with_sound(NetFx.zap_args(muzzle.global_position + arena_lift(), point + arena_ground_lift(point), Color(0.5, 0.95, 0.35, 0.7), 2.0, 0.25, 4, 6.0),
 		"poison", 0.25, -4.0))
 
 # Seitenansicht: Der Pilz fällt auf den Boden unter dem Zielpunkt.
@@ -4177,11 +4202,11 @@ func _shroom_landing(point: Vector2) -> Vector2:
 		return point
 	return (hit["position"] as Vector2) + Vector2(0.0, -7.0)
 
-func spore_shroom_pop(pos: Vector2) -> void:
-	_fx("ring", NetFx.with_sound(NetFx.ring_args(pos, Color(0.5, 1.0, 0.35, 0.85),
-		1.0, 7.0 * ability_radius_mult, 0.2, 0.3), "poison", 0.3, 0.0))
+func spore_shroom_pop(pos: Vector2, ground_z := 0.0) -> void:
+	_fx("ring", NetFx.with_sound(NetFx.ring_args(pos + ArenaMode.height_offset(ground_z) if ArenaMode.active else pos,
+		Color(0.5, 1.0, 0.35, 0.85), 1.0, 7.0 * ability_radius_mult, 0.2, 0.3), "poison", 0.3, 0.0))
 	_spawn_spore_cloud(pos, SPORE_SHROOM_CLOUD_RADIUS * ability_radius_mult,
-		SPORE_SHROOM_CLOUD_DURATION * ability_duration_mult, SPORE_SHROOM_CLOUD_DPS * ability_damage_mult, true)
+		SPORE_SHROOM_CLOUD_DURATION * ability_duration_mult, SPORE_SHROOM_CLOUD_DPS * ability_damage_mult, true, ground_z)
 	# Evolution "Klebsporen": Gegner in der Wolke kleben kurz fest.
 	if _has_ability_evolution("spore_sticky"):
 		for p in _opponents_within(pos, SPORE_SHROOM_CLOUD_RADIUS * ability_radius_mult):
@@ -4201,10 +4226,11 @@ func _start_plague() -> void:
 		active_fog.finish()
 	var fog := PlagueFog.new()
 	fog.setup(self, SPORE_FOG_RADIUS * _ult_size(), SPORE_FOG_DURATION * ult_duration_mult, SPORE_FOG_TICK)
+	fog.ground_z = _arena_ground_at(global_position)
 	get_parent().add_child(fog)
 	fog.global_position = global_position
 	active_fog = fog
-	_fx("ring", NetFx.with_sound(NetFx.ring_args(global_position, Color(0.45, 0.95, 0.3, 0.6),
+	_fx("ring", NetFx.with_sound(NetFx.ring_args(global_position + arena_ground_lift(global_position), Color(0.45, 0.95, 0.3, 0.6),
 		1.0, fog.radius / 8.0, 0.35, 0.4), "poison", 0.2, 2.0))
 
 # Ein Tick des Seuchennebels: vergiftet und bremst, Spore regeneriert.
@@ -4390,10 +4416,11 @@ func _raise_fortress() -> void:
 	var dome := FortressDome.new()
 	dome.setup(self, BASTION_DOME_RADIUS * _ult_size(), HEAL_FIELD_DURATION * ult_duration_mult,
 		HEAL_FIELD_TICK_INTERVAL, _has_ability_evolution("bastion_mobile_dome"))
+	dome.ground_z = _arena_ground_at(global_position)
 	get_parent().add_child(dome)
 	dome.global_position = global_position
 	active_dome = dome
-	_fx("ring", NetFx.with_sound(NetFx.ring_args(global_position, Color(0.35, 0.95, 0.75, 0.7),
+	_fx("ring", NetFx.with_sound(NetFx.ring_args(global_position + arena_ground_lift(global_position), Color(0.35, 0.95, 0.75, 0.7),
 		1.0, dome.radius / 8.0, 0.25, 0.35), "shield", 0.1, 2.0))
 	_fx("sound", {"snd": ["heal", 0.05, 0.0]})
 
@@ -4793,6 +4820,7 @@ func _vampire_fire_missiles() -> void:
 	for i in range(count):
 		var m := BloodMissile.new()
 		m.owner_player = self
+		m.arena_z = arena_z
 		m.owner_index = player_index
 		m.speed = VAMPIRE_MISSILE_SPEED * clampf(ability_range_mult, 0.7, 1.6)
 		m.delay = VAMPIRE_MISSILE_INTERVAL * float(i)
@@ -5204,10 +5232,11 @@ func _place_druid_wall() -> void:
 		wall.heal_per_sec = DRUID_LIFEBARK_HPS * ability_damage_mult
 	wall.position = center
 	wall.rotation = rot
+	wall.base_z = _arena_ground_at(center)
 	get_parent().add_child(wall)
 	wall.global_position = center
 	wall.push_out_players()
-	_fx("ring", NetFx.with_sound(NetFx.ring_args(center, Color(0.45, 0.8, 0.3, 0.8),
+	_fx("ring", NetFx.with_sound(NetFx.ring_args(center + arena_ground_lift(center), Color(0.45, 0.8, 0.3, 0.8),
 		1.0, wall_len / 14.0, 0.2, 0.3), "poison", 0.15, -2.0))
 
 # Lage der Wand für einen Zielpunkt: Die breite Seite zeigt immer zum Druiden,
@@ -5414,6 +5443,10 @@ func _ability_point_blocked(pos: Vector2) -> bool:
 	var query := PhysicsPointQueryParameters2D.new()
 	query.position = pos
 	query.collision_mask = 1
+	# Arena: Gelände zählt erst über dem Boden an dieser Stelle. Auf dem
+	# eigenen Plateau ist dessen Körper (Band 0 und höher) kein Hindernis.
+	if ArenaMode.active:
+		query.collision_mask = ArenaMode.point_band_mask(_arena_ground_at(pos) + ArenaMode.FOOT_CLEAR)
 	query.exclude = [get_rid()]
 	for hit in get_world_2d().direct_space_state.intersect_point(query, 8):
 		var collider = hit.get("collider")
@@ -5433,6 +5466,9 @@ func _druid_wall_blocked(info: Dictionary) -> bool:
 	query.shape = rect
 	query.transform = Transform2D(float(info["rot"]), info["pos"])
 	query.collision_mask = 1
+	if ArenaMode.active:
+		var base := _arena_ground_at(info["pos"])
+		query.collision_mask = ArenaMode.band_mask_range(base + ArenaMode.FOOT_CLEAR, base + DruidWall.ARENA_HEIGHT)
 	query.exclude = [get_rid()]
 	for hit in get_world_2d().direct_space_state.intersect_shape(query, 8):
 		var collider = hit.get("collider")
@@ -5466,7 +5502,7 @@ func _teleport_cast_point(base_distance: float) -> Vector2:
 func tick_ability_aim(can_act: bool) -> Variant:
 	var action := "p1_ability"
 	var can_cast := can_act and ability_timer <= 0.0 and current_health > 0.0
-	var mouse := get_global_mouse_position()
+	var mouse := arena_cursor_point(get_global_mouse_position())
 	if GameSettings.ability_cast_mode == "instant":
 		cancel_ability_aim()
 		if can_cast and Input.is_action_just_pressed(action):
@@ -5500,7 +5536,7 @@ func cancel_ability_aim() -> void:
 func tick_ult_aim(can_act: bool) -> Variant:
 	var action := "p1_ult"
 	var can_cast := can_act and ult_timer <= 0.0 and current_health > 0.0
-	var mouse := get_global_mouse_position()
+	var mouse := arena_cursor_point(get_global_mouse_position())
 	if GameSettings.ability_cast_mode == "instant":
 		cancel_ult_aim()
 		if can_cast and Input.is_action_just_pressed(action):
@@ -6354,7 +6390,9 @@ func spawn_effect_zone(kind: int, pos: Vector2, radius: float, duration: float, 
 	zone.from_ability = bool(params.get("from_ability", false))
 	zone.also_burn = bool(params.get("also_burn", false))
 	zone.no_react = bool(params.get("no_react", false))
-	zone.ground_z = _arena_ground_at(pos)
+	# "gz": Bodenhöhe eines liegenden Objekts (Pilz, Meteor), sonst der Boden
+	# unter dem Zaubernden.
+	zone.ground_z = float(params["gz"]) if params.has("gz") else _arena_ground_at(pos)
 	get_parent().add_child(zone)
 	zone.global_position = pos
 	# Auf Plattformen und Wippen fährt das Feuer mit.
@@ -6389,9 +6427,30 @@ func spawn_effect_zone(kind: int, pos: Vector2, radius: float, duration: float, 
 # Arena: Bodenhöhe an pos, höchstens bis zur eigenen Höhe (Plattform unter
 # dem Eber, nicht ein höheres Plateau daneben). Seitenansicht: 0.
 func _arena_ground_at(pos: Vector2) -> float:
+	return ArenaMode.ground_at(pos, arena_z)
+
+## Arena: Versatz für Optik am Boden unter pos (Ringe, Vorschau). Sonst 0.
+func arena_ground_lift(pos: Vector2) -> Vector2:
+	return ArenaMode.ground_offset(pos, arena_z)
+
+## Arena: Der Mauszeiger liegt auf der 2D-Bodenebene (Höhe 0). Steht der
+## Eber auf einem Plateau, sieht man dort aber dessen Oberfläche, die um die
+## Höhe nach oben versetzt gezeichnet wird. Gesucht ist der Punkt, dessen
+## Boden (bis zur eigenen Höhe) genau unter dem Zeiger erscheint: von der
+## eigenen Höhe abwärts der erste, den der Sichtstrahl trifft.
+const ARENA_CURSOR_STEP: float = 3.0
+
+func arena_cursor_point(screen_point: Vector2) -> Vector2:
 	if not ArenaMode.active or ArenaMode.grid == null:
-		return 0.0
-	return ArenaMode.grid.support_height(pos, maxf(arena_z, 0.0) + 1.0, Vector2(4, 4), 0.5)
+		return screen_point
+	var per_z := -ArenaMode.height_offset(1.0).y
+	var h := maxf(arena_z, 0.0)
+	while h > 0.0:
+		var q := screen_point + Vector2(0.0, h * per_z)
+		if _arena_ground_at(q) >= h - ARENA_CURSOR_STEP:
+			return q
+		h -= ARENA_CURSOR_STEP
+	return screen_point
 
 func spawn_network_zone(data: Dictionary) -> void:
 	var zone := EffectZone.new()

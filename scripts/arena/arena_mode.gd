@@ -46,6 +46,20 @@ static func y_squash() -> float:
 static func height_offset(z: float) -> Vector2:
 	return Vector2(0.0, -z / tan(deg_to_rad(TILT_DEG)))
 
+## Bodenhöhe an pos, höchstens bis zur Höhe cap (+1): die Fläche unter dem
+## Zaubernden bzw. tiefer gelegener Boden, nie ein höheres Plateau daneben.
+## Seitenansicht oder ohne Raster: 0.
+static func ground_at(pos: Vector2, cap: float) -> float:
+	if not active or grid == null:
+		return 0.0
+	return grid.support_height(pos, maxf(cap, 0.0) + 1.0, Vector2(4, 4), 0.5)
+
+## Bildschirmversatz für etwas, das am Boden unter pos liegt (siehe ground_at).
+static func ground_offset(pos: Vector2, cap: float) -> Vector2:
+	if not active:
+		return Vector2.ZERO
+	return height_offset(ground_at(pos, cap))
+
 static func band_bit(band: int) -> int:
 	if band <= 0:
 		return 1

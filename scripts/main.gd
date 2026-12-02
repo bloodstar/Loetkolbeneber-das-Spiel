@@ -1901,6 +1901,7 @@ func _sync_remote_druid_walls(list: Array) -> void:
 			wall.thickness = float(entry.get("th", wall.thickness))
 			wall.position = entry.get("pos", Vector2.ZERO)
 			wall.rotation = float(entry.get("rot", 0.0))
+			wall.base_z = float(entry.get("bz", 0.0))
 			add_child(wall)
 			remote_druid_walls[wall_id] = wall
 		wall.apply_network_state(entry)

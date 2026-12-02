@@ -106,6 +106,8 @@ func _physics_process(delta: float) -> void:
 	# add_child() gesetzt, darum hier statt in _ready().
 	if is_floor_kind(kind) and not _fire_scanned:
 		_scan_fire_floor()
+	elif kind == Kind.ICE and not _fire_scanned:
+		_scan_ice_floor()
 	_follow_carrier()
 
 	if is_replica or visual_only:
@@ -316,8 +318,8 @@ func age() -> float:
 	return _elapsed
 
 func _draw() -> void:
-	# Draufsicht: Feuer und Plasma zeichnet ArenaView3D als Voxel-Flammen.
-	if ArenaMode.active and (kind == Kind.FIRE or kind == Kind.PLASMA):
+	# Draufsicht: Feuer, Plasma und Eis zeichnet ArenaView3D als Voxel.
+	if ArenaMode.active and (kind == Kind.FIRE or kind == Kind.PLASMA or kind == Kind.ICE):
 		return
 	if ground_z > 0.0 and ArenaMode.active:
 		draw_set_transform(ArenaMode.height_offset(ground_z))
@@ -456,7 +458,7 @@ func _jagged_line(from: Vector2, to: Vector2, segments: int, jitter: float) -> P
 	return pts
 
 func _draw_lightning() -> void:
-	draw_circle(Vector2.ZERO, radius, Color(1.0, 0.9, 0.25, 0.07))
+	draw_soft_disc(self, radius, Color(1.0, 0.95, 0.45, 0.16), Color(1.0, 0.85, 0.2, 0.03), 0.1)
 	if _rim.size() > 1:
 		draw_polyline(_rim, Color(1.0, 0.95, 0.45, 0.45), 1.5, true)
 	for bolt in _bolts:
@@ -538,13 +540,33 @@ func _draw_void() -> void:
 	draw_circle(Vector2.ZERO, r * 0.44, Color(0.0, 0.0, 0.0, 1.0))
 	draw_arc(Vector2.ZERO, r * 0.46, 0.0, TAU, 32, Color(0.9, 0.7, 1.0, 0.9), 1.8, true)
 
+# Weiche Scheibe: innen 'inner' bis 'solid' (Anteil des Radius), dann
+# Verlauf nach 'outer'. Statt flacher Kreise, die verpixelt wirken.
+static func draw_soft_disc(ci: CanvasItem, r: float, inner: Color, outer: Color, solid: float = 0.0, segments: int = 36) -> void:
+	if r < 1.0:
+		return
+	var pts := PackedVector2Array([Vector2.ZERO])
+	var cols := PackedColorArray([inner])
+	for i in segments + 1:
+		pts.append(Vector2.from_angle(TAU * float(i) / float(segments)) * r * solid)
+		cols.append(inner)
+	for i in segments + 1:
+		pts.append(Vector2.from_angle(TAU * float(i) / float(segments)) * r)
+		cols.append(outer)
+	var idx := PackedInt32Array()
+	for i in segments:
+		idx.append_array([0, i + 1, i + 2])
+		var a0 := i + 1
+		var b0 := segments + 2 + i
+		idx.append_array([a0, b0, b0 + 1, a0, b0 + 1, a0 + 1])
+	RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), idx, pts, cols)
+
 # --- Heilung: aufsteigende grüne Pluszeichen ---
 # Statisch, damit auch die wandernde Heilzone der Level-Modifikatoren sie nutzt.
 
 static func draw_heal(ci: CanvasItem, r: float, t: float, phase: Array[float], offset: Array[float]) -> void:
 	var pulse := 1.0 + sin(t * 3.0) * 0.04
-	ci.draw_circle(Vector2.ZERO, r * pulse, Color(0.25, 0.95, 0.45, 0.10))
-	ci.draw_circle(Vector2.ZERO, r * 0.6 * pulse, Color(0.35, 1.0, 0.55, 0.08))
+	draw_soft_disc(ci, r * pulse, Color(0.35, 1.0, 0.55, 0.2), Color(0.25, 0.95, 0.45, 0.06), 0.15)
 	ci.draw_arc(Vector2.ZERO, r * pulse, 0.0, TAU, 40, Color(0.45, 1.0, 0.6, 0.55), 2.0, true)
 
 	var count := mini(phase.size(), 6 + int(r / 12.0))
@@ -563,11 +585,169 @@ static func draw_heal(ci: CanvasItem, r: float, t: float, phase: Array[float], o
 		ci.draw_rect(Rect2(x - th * 0.5, y - size, th, size * 2.0), col)
 		ci.draw_rect(Rect2(x - size, y - th * 0.5, size * 2.0, th), col)
 
-# --- Eis: unverändert schlicht ---
+# --- Eis: gefrorene Schicht mit Kristallen, Raureif und Glitzern ---
+# Liegt Boden in der Nähe, friert er zu (Eisplatte, Kristallzacken, kalter
+# Dunst). Mitten in der Luft (Lanzen-Nova über dem Abgrund) wächst ein
+# sechszackiger Eiskristall. Die Trefferfläche bleibt der Kreis (radius).
+
+const ICE_SHEET := Color(0.62, 0.88, 1.0, 0.88)
+const ICE_SHEET_DARK := Color(0.32, 0.62, 0.9, 0.9)
+const ICE_TOP := Color(0.93, 0.99, 1.0, 0.95)
+const ICE_FACE_LIGHT := Color(0.86, 0.97, 1.0, 0.95)
+const ICE_FACE_DARK := Color(0.42, 0.74, 0.97, 0.92)
+const ICE_EDGE := Color(1.0, 1.0, 1.0, 0.9)
+
+# Eis sucht nur Boden in der Nähe (die Zone bleibt, wo sie ist). Jeder
+# Rechner tastet selbst ab: reine Optik, Clients brauchen keine Daten.
+func _scan_ice_floor() -> void:
+	_fire_scanned = true
+	var cols := maxi(4, int(radius / 6.0))
+	_fire_columns.resize(cols)
+	var space: PhysicsDirectSpaceState2D = null if ArenaMode.active else get_world_2d().direct_space_state
+	for i in cols:
+		_fire_columns[i] = NAN
+		if space == null:
+			continue
+		var x := lerpf(-radius, radius, float(i) / float(cols - 1))
+		var from := global_position + Vector2(x, -radius * 0.6)
+		var query := PhysicsRayQueryParameters2D.create(from, global_position + Vector2(x, radius * 0.9), FIRE_FLOOR_MASK)
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			_fire_columns[i] = (hit["position"] as Vector2).y - global_position.y
 
 func _draw_ice() -> void:
-	draw_circle(Vector2.ZERO, radius, Color(0.35, 0.75, 1.0, 0.20))
-	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 32, Color(0.60, 0.90, 1.0, 0.65), 2.0)
+	var grow := clampf(_elapsed / 0.14, 0.0, 1.0)
+	grow = 1.0 - pow(1.0 - grow, 3.0)
+	var any_floor := false
+	for y in _fire_columns:
+		if not is_nan(y):
+			any_floor = true
+			break
+	if any_floor and not ArenaMode.active:
+		_draw_ice_floor(grow)
+	else:
+		_draw_ice_crystal(grow)
+
+func _draw_ice_floor(grow: float) -> void:
+	var t := _anim_time
+	var cols := _fire_columns.size()
+	var col_w := (radius * 2.0) / float(cols - 1)
+	# Eisplatte: dunkle Unterkante, helle Platte, weiße Oberkante.
+	for i in cols:
+		var y := _fire_columns[i]
+		if is_nan(y):
+			continue
+		var x := lerpf(-radius, radius, float(i) / float(cols - 1))
+		var edge := clampf(1.0 - pow(absf(x) / (radius + col_w * 0.5), 3.0), 0.0, 1.0)
+		var th := (2.5 + 4.0 * edge) * grow
+		var r := Rect2(x - col_w * 0.5 - 0.5, y - th, col_w + 1.0, th + 1.5)
+		draw_rect(Rect2(r.position + Vector2(0.0, 1.0), r.size), ICE_SHEET_DARK)
+		draw_rect(r, ICE_SHEET)
+		draw_rect(Rect2(r.position, Vector2(r.size.x, 1.2)), ICE_TOP)
+	# Kristallzacken: zweifarbige Facetten, Mitte höher als der Rand.
+	for i in cols:
+		var y := _fire_columns[i]
+		if is_nan(y):
+			continue
+		var ph: float = _phase[i % _phase.size()]
+		if ph < 0.22:
+			continue
+		var x := lerpf(-radius, radius, float(i) / float(cols - 1)) + _offset[i % _offset.size()] * col_w * 0.35
+		var edge := clampf(1.0 - pow(absf(x) / radius, 2.0), 0.0, 1.0)
+		var h := (7.0 + 17.0 * ph) * (0.35 + 0.65 * edge) * grow * clampf(radius / 26.0, 0.8, 1.6)
+		var w := 4.0 + 4.5 * ph
+		var lean := _offset[(i + 5) % _offset.size()] * 0.35
+		_draw_ice_spike(Vector2(x, y - 2.0), w, h, lean)
+		# Kleiner Nebenzacken schräg daneben.
+		if ph > 0.7:
+			_draw_ice_spike(Vector2(x + w * 0.7, y - 1.5), w * 0.6, h * 0.55, lean + 0.45)
+	# Kalter Dunst, der flach über das Eis zieht.
+	for i in 3:
+		var y0 := _fire_columns[(i * 2 + 1) % cols]
+		if is_nan(y0):
+			continue
+		var s := fposmod(t * 0.25 + _phase[i + 12], 1.0)
+		var cx := lerpf(-radius * 0.8, radius * 0.8, s)
+		var a := 0.16 * sin(s * PI) * grow
+		_draw_wisp(Vector2(cx, y0 - 4.0 - 3.0 * float(i)), radius * 0.5, 1.6, Color(0.82, 0.95, 1.0, a))
+	# Glitzern auf den Spitzen.
+	_draw_ice_glints(t, cols, col_w, grow)
+
+func _draw_ice_spike(base: Vector2, w: float, h: float, lean: float) -> void:
+	if h < 1.5:
+		return
+	var tip := base + Vector2(lean * h, -h)
+	var mid := base + Vector2(lean * h * 0.15 + w * 0.1, 0.0)
+	var l := base + Vector2(-w * 0.5, 0.0)
+	var r := base + Vector2(w * 0.5, 0.0)
+	draw_colored_polygon(PackedVector2Array([l, tip, mid]), ICE_FACE_LIGHT)
+	draw_colored_polygon(PackedVector2Array([mid, tip, r]), ICE_FACE_DARK)
+	draw_line(l, tip, ICE_EDGE, 1.0)
+
+func _draw_ice_glints(t: float, cols: int, col_w: float, grow: float) -> void:
+	var glints := clampi(int(radius / 12.0), 1, 5)
+	for g in glints:
+		var i := int(_phase[(g + 3) % _phase.size()] * float(cols)) % cols
+		var y := _fire_columns[i]
+		if is_nan(y):
+			continue
+		var tw := sin(t * 5.0 + _phase[g + 8] * TAU)
+		if tw < 0.3:
+			continue
+		var x := lerpf(-radius, radius, float(i) / float(cols - 1))
+		_draw_glint(Vector2(x, y - 6.0 - 10.0 * _phase[g + 4]), (tw - 0.3) / 0.7 * 4.5 * grow)
+
+# Vierzackiger Glanzpunkt (Stern aus zwei schmalen Rauten).
+func _draw_glint(p: Vector2, s: float) -> void:
+	if s < 0.5:
+		return
+	var c := Color(1.0, 1.0, 1.0, 0.95)
+	var k := s * 0.22
+	draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(k, 0), p + Vector2(0, s), p + Vector2(-k, 0)]), c)
+	draw_colored_polygon(PackedVector2Array([p + Vector2(-s, 0), p + Vector2(0, -k), p + Vector2(s, 0), p + Vector2(0, k)]), c)
+
+# Flacher Dunststreifen (Linse statt Kreis).
+func _draw_wisp(c: Vector2, half_w: float, half_h: float, col: Color) -> void:
+	if col.a <= 0.01:
+		return
+	var pts := PackedVector2Array()
+	for j in 10:
+		var a := TAU * float(j) / 10.0
+		pts.append(c + Vector2(cos(a) * half_w, sin(a) * half_h * (1.0 + 0.4 * absf(cos(a)))))
+	draw_colored_polygon(pts, col)
+
+# Eiskristall in der Luft: sechs Zacken mit Facetten, langsam drehend.
+func _draw_ice_crystal(grow: float) -> void:
+	var t := _anim_time
+	var r := radius * 0.62 * grow
+	if r < 2.0:
+		return
+	var rot := _phase[0] * TAU + t * 0.4
+	# Raureif-Splitter um den Kristall.
+	for i in 10:
+		var a := _phase[i + 2] * TAU + t * 0.2
+		var d := radius * (0.5 + 0.45 * _phase[i + 12]) * grow
+		var p := Vector2.from_angle(a) * d
+		var dir := Vector2.from_angle(a)
+		var n := dir.orthogonal()
+		var len := 3.0 + 4.0 * _phase[i + 6]
+		draw_colored_polygon(PackedVector2Array([p - dir * len, p + n * 1.3, p + dir * len, p - n * 1.3]),
+				Color(0.85, 0.96, 1.0, 0.75))
+	for k in 6:
+		var a := rot + TAU * float(k) / 6.0
+		var dir := Vector2.from_angle(a)
+		var n := dir.orthogonal()
+		var tip := dir * r
+		var w := r * 0.2
+		draw_colored_polygon(PackedVector2Array([Vector2.ZERO, tip, dir * r * 0.35 + n * w]), ICE_FACE_LIGHT)
+		draw_colored_polygon(PackedVector2Array([Vector2.ZERO, dir * r * 0.35 - n * w, tip]), ICE_FACE_DARK)
+		# Seitenäste.
+		var b := dir * r * 0.6
+		for sgn: float in [-1.0, 1.0]:
+			var bd: Vector2 = dir.rotated(sgn * 0.9)
+			draw_line(b, b + bd * r * 0.28, ICE_EDGE, 1.4)
+		draw_line(Vector2.ZERO, tip, ICE_EDGE, 1.0)
+	_draw_glint(Vector2.ZERO, r * 0.35 * (0.8 + 0.2 * sin(t * 6.0)))
 
 # --- Element-Reaktionen ---
 
@@ -586,15 +766,14 @@ func _draw_steam() -> void:
 				radius * 0.2 - s * radius * 0.9 * rise + cos(t + ph * 5.0) * 3.0 * (1.0 - rise))
 		var r := radius * (0.28 + 0.18 * sin(s * PI)) * grow
 		draw_circle(c, r, Color(0.92, 0.95, 1.0, 0.36 * sin(s * PI) + 0.12))
-	draw_circle(Vector2.ZERO, radius * 0.75 * grow, Color(0.95, 0.97, 1.0, 0.16))
+	draw_soft_disc(self, radius * 0.9 * grow, Color(0.95, 0.97, 1.0, 0.2), Color(0.95, 0.97, 1.0, 0.0), 0.3)
 
 # Blizzard: kalter Schleier, wirbelnde Schneeflocken und Windböen.
 func _draw_blizzard() -> void:
 	var t := _anim_time
 	var grow := clampf(_elapsed / 0.4, 0.2, 1.0)
 	var r := radius * grow
-	draw_circle(Vector2.ZERO, r, Color(0.78, 0.9, 1.0, 0.16))
-	draw_circle(Vector2.ZERO, r * 0.7, Color(0.9, 0.96, 1.0, 0.1))
+	draw_soft_disc(self, r, Color(0.9, 0.96, 1.0, 0.26), Color(0.78, 0.9, 1.0, 0.08), 0.2)
 	draw_arc(Vector2.ZERO, r, t * 0.8, t * 0.8 + TAU * 0.8, 40, Color(0.85, 0.95, 1.0, 0.55), 2.0)
 	# Windböen: Bogenstücke, die um die Mitte kreisen.
 	for i in 5:

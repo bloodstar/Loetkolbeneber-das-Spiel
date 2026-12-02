@@ -8,8 +8,8 @@ extends StaticBody2D
 #
 # Seitenansicht: lokale x-Achse = Länge der Wand, y = Dicke. Zielt man eher
 # waagerecht, steht die Wand senkrecht auf dem Boden.
-# Arena: Grundriss in der 2D-Ebene, Höhe ARENA_HEIGHT (Physik-Bänder 0..2);
-# ArenaView3D zeigt sie als 3D-Block.
+# Arena: Grundriss in der 2D-Ebene, Höhe ARENA_HEIGHT ab base_z (dem Boden
+# an der Stelle, z. B. einem Plateau); ArenaView3D zeigt sie als 3D-Block.
 #
 # Der Host simuliert Lebensdauer, Schaden und Berührungen (Elementarwand,
 # Lebensborke). Clients bekommen Lage und Zustand über den Snapshot
@@ -40,6 +40,8 @@ var hp: float = 150.0
 var elemental: bool = false
 var element_interval: float = 0.6
 var heal_per_sec: float = 0.0
+# Arena: Bodenhöhe, auf der die Wand steht (Plateau, Steg). Sonst 0.
+var base_z: float = 0.0
 
 var _age: float = 0.0
 var _touch_timer: float = 0.0
@@ -61,7 +63,7 @@ func _ready() -> void:
 	if not is_replica:
 		net_id = _next_net_id
 		_next_net_id += 1
-	collision_layer = ArenaMode.band_mask_range(0.0, ARENA_HEIGHT) if ArenaMode.active else 1
+	collision_layer = ArenaMode.band_mask_range(base_z, base_z + ARENA_HEIGHT) if ArenaMode.active else 1
 	collision_mask = 0
 	var col := CollisionShape2D.new()
 	_shape = RectangleShape2D.new()
@@ -140,7 +142,7 @@ func touches(p: Player) -> bool:
 	if cs is CollisionShape2D and is_instance_valid(cs) and cs.shape is RectangleShape2D:
 		center = cs.global_position
 		half = (cs.shape as RectangleShape2D).size * 0.5 * cs.global_scale.abs()
-	if ArenaMode.active and p.arena_z > ARENA_HEIGHT + TOUCH_MARGIN:
+	if not overlaps_height(p):
 		return false
 	var local := to_local(center)
 	# Achsparallele Körperbox auf die Achsen der gedrehten Wand projiziert.
@@ -151,10 +153,19 @@ func touches(p: Player) -> bool:
 	return absf(local.x) <= length * 0.5 + hx and absf(local.y) <= thickness * 0.5 + hy
 
 ## Schiebt Spieler, die beim Aufbau in der Wand stecken, zur nächsten Seite hinaus.
+## Arena: Liegt der Eber in der Höhe der Wand (nicht darüber oder darunter)?
+func overlaps_height(p: Player) -> bool:
+	if not ArenaMode.active:
+		return true
+	return p.arena_z <= base_z + ARENA_HEIGHT + TOUCH_MARGIN \
+		and p.arena_z + ArenaMode.BODY_H >= base_z - TOUCH_MARGIN
+
 func push_out_players() -> void:
 	for node in get_tree().get_nodes_in_group("player"):
 		var p := node as Player
 		if p == null or not is_instance_valid(p) or p.is_dead:
+			continue
+		if not overlaps_height(p):
 			continue
 		var local := to_local(p.global_position)
 		var body_r := 18.0 * maxf(p.scale.x, 0.3) / Player.BASE_CHARACTER_SCALE
@@ -185,7 +196,8 @@ func crumble(destroyed: bool) -> void:
 		return
 	_broken = true
 	if get_parent() != null:
-		NetFx.emit(get_parent(), "ring", NetFx.with_sound(NetFx.ring_args(global_position,
+		var ring_pos := global_position + (ArenaMode.height_offset(base_z) if ArenaMode.active else Vector2.ZERO)
+		NetFx.emit(get_parent(), "ring", NetFx.with_sound(NetFx.ring_args(ring_pos,
 			Color(0.45, 0.75, 0.3, 0.8), 1.0, maxf(length, 40.0) / 16.0, 0.2, 0.35),
 			"hit" if destroyed else "poison", 0.2, -4.0 if destroyed else -10.0))
 	queue_free()
@@ -208,6 +220,7 @@ func get_network_state() -> Dictionary:
 		"el": element_color,
 		"heal": _healing_now,
 		"hv": heal_per_sec > 0.0,
+		"bz": base_z,
 	}
 
 func apply_network_state(data: Dictionary) -> void:

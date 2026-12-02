@@ -258,8 +258,9 @@ func _update_trail_color() -> void:
 
 func _draw() -> void:
 	if ArenaMode.active:
-		# Schatten am Boden, dann die Kugel in Flughöhe (2D-Ebene ist gestaucht).
-		_draw_arena_shadow()
+		# Über der Bodenstelle in Flughöhe zeichnen (2D-Ebene ist gestaucht).
+		var off := ArenaMode.height_offset(maxf(arena_z, 0.0)).rotated(-rotation)
+		draw_set_transform(off / Vector2(maxf(absf(scale.x), 0.01), maxf(absf(scale.y), 0.01)))
 	if _glow_texture == null:
 		_glow_texture = _make_glow_texture()
 	# Grafikstufe ohne Glühen: der große halbtransparente Hof kostet auf
@@ -269,19 +270,6 @@ func _draw() -> void:
 		draw_texture_rect(_glow_texture, Rect2(Vector2(-r, -r), Vector2(r, r) * 2.0), false, Color(1, 1, 1, ORB_GLOW_ALPHA))
 	draw_circle(Vector2.ZERO, ORB_RADIUS, Color(ORB_BODY_BOOST, ORB_BODY_BOOST, ORB_BODY_BOOST, 1.0))
 	draw_circle(Vector2.ZERO, ORB_CORE_RADIUS, Color(ORB_CORE_BOOST, ORB_CORE_BOOST, ORB_CORE_BOOST, 1.0))
-
-# Schatten am Boden unter der Kugel: zeigt Flughöhe und Landepunkt.
-func _draw_arena_shadow() -> void:
-	var floor_z := 0.0
-	if ArenaMode.grid != null:
-		floor_z = ArenaMode.grid.support_height(global_position, maxf(arena_z, 0.0), Vector2(2.0, 2.0), ARENA_GROUND_STEP)
-	var inv := Vector2(maxf(absf(scale.x), 0.01), maxf(absf(scale.y), 0.01))
-	var ground := ArenaMode.height_offset(floor_z).rotated(-rotation) / inv
-	draw_set_transform(Vector2.ZERO)
-	var lift := clampf((arena_z - floor_z) / ArenaMode.BAND_H, 0.0, 1.0)
-	draw_circle(ground, ORB_RADIUS * lerpf(1.1, 0.7, lift), Color(0.0, 0.0, 0.0, lerpf(0.45, 0.2, lift)))
-	var off := ArenaMode.height_offset(maxf(arena_z, 0.0)).rotated(-rotation)
-	draw_set_transform(off / inv)
 
 static func _make_glow_texture() -> GradientTexture2D:
 	var gradient := Gradient.new()
@@ -707,29 +695,56 @@ func _split_on_bounce() -> void:
 # Prüft die Flugstrecken des letzten Frames aller Host-Projektile paarweise.
 # Die Strecken (nicht nur die Endpunkte) werden verglichen, damit sich
 # schnelle, entgegenfliegende Schüsse nicht durchtunneln.
+# Leistung: Statt alle Paare (bei 160 Kugeln ~12 700 Prüfungen je Physik-Takt)
+# werden die Kugeln nach der linken Kante ihrer Flug-Box sortiert ("Sweep and
+# Prune"). Geprüft werden nur Paare, deren Boxen sich in x und y überlappen;
+# das Ergebnis ist dasselbe, weil sich Strecken mit getrennten Boxen nie
+# näher als ihre Radien kommen.
 func _resolve_projectile_clashes() -> void:
 	var list: Array[Bullet] = []
+	var min_x := PackedFloat32Array()
+	var max_x := PackedFloat32Array()
+	var min_y := PackedFloat32Array()
+	var max_y := PackedFloat32Array()
+	var radius := PackedFloat32Array()
+	var order: Array[Vector2] = []
 	for node in get_tree().get_nodes_in_group("bullet"):
 		var candidate := node as Bullet
 		if candidate == null or candidate.is_replica or candidate.blocked_by_drone \
 				or not candidate._has_moved or candidate.is_queued_for_deletion():
 			continue
+		var r := candidate._clash_radius()
+		var p0 := candidate._prev_pos
+		var p1 := candidate.global_position
+		order.append(Vector2(minf(p0.x, p1.x) - r, list.size()))
 		list.append(candidate)
+		min_x.append(minf(p0.x, p1.x) - r)
+		max_x.append(maxf(p0.x, p1.x) + r)
+		min_y.append(minf(p0.y, p1.y) - r)
+		max_y.append(maxf(p0.y, p1.y) + r)
+		radius.append(r)
 	var count := list.size()
-	for i in range(count):
+	if count < 2:
+		return
+	order.sort()
+	for oi in range(count):
+		var i := int(order[oi].y)
 		var a := list[i]
 		if a.is_queued_for_deletion():
 			continue
-		for j in range(i + 1, count):
+		var a_max_x := max_x[i]
+		for oj in range(oi + 1, count):
+			var j := int(order[oj].y)
+			if min_x[j] > a_max_x:
+				break
+			if min_y[j] > max_y[i] or max_y[j] < min_y[i]:
+				continue
 			var b := list[j]
 			if b.is_queued_for_deletion() or not _is_hostile_pair(a, b):
 				continue
-			var reach := a._clash_radius() + b._clash_radius()
+			var reach := radius[i] + radius[j]
 			var a_move := a.global_position - a._prev_pos
 			var b_move := b.global_position - b._prev_pos
-			# Grobe Vorprüfung, bevor der genaue Streckenabstand gerechnet wird.
-			if a.global_position.distance_to(b.global_position) > reach + a_move.length() + b_move.length():
-				continue
 			var rel_start := a._prev_pos - b._prev_pos
 			var rel_move := a_move - b_move
 			var t := 1.0

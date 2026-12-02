@@ -1,7 +1,8 @@
 extends Node3D
 
 # Draufsicht: Feuer- und Plasmaflächen (EffectZone FIRE/PLASMA) als glühende
-# Voxel-Flammen auf dem 3D-Boden. Die 2D-Zone zeichnet in der Arena selbst
+# Voxel-Flammen auf dem 3D-Boden, Eisflächen (ICE) als Eisplatten mit
+# wachsenden Voxel-Kristallen. Die 2D-Zone zeichnet in der Arena selbst
 # nichts mehr (ihre Flammen sind für die Seitenansicht gebaut und lagen in der
 # Draufsicht als flache Reihe quer über dem Boden).
 #
@@ -33,6 +34,15 @@ const RADIUS_STEP: float = 6.0
 const KIND_POOL: float = 0.0
 const KIND_FLAME: float = 1.0
 const KIND_EMBER: float = 2.0
+const KIND_ICE_TILE: float = 3.0
+const KIND_ICE_CRYSTAL: float = 4.0
+const KIND_ICE_GLINT: float = 5.0
+
+# Eis: dunkle Platte, helle Platte, Kristall unten -> Spitze, Glanz.
+const ICE_COLORS: Array[Color] = [
+	Color(0.2, 0.46, 0.78), Color(0.42, 0.7, 0.95), Color(0.3, 0.68, 1.0),
+	Color(0.62, 0.9, 1.0), Color(0.95, 1.0, 1.0), Color(1.0, 1.0, 1.0),
+]
 
 # Farben: Glut, Flammen unten -> oben, Funken.
 const FIRE_COLORS: Array[Color] = [
@@ -79,6 +89,21 @@ void vertex() {
 		off.x = sin(TIME * 5.0 + phase * 13.0) * 0.09 * level;
 		off.z = cos(TIME * 4.3 + phase * 7.0) * 0.06 * level;
 		bright = 0.95 + 0.35 * level / max(extra, 1.0);
+	} else if (kind > 2.5 && kind < 3.5) {
+		// Eisplatte: liegt still, schimmert leicht.
+		s = mix(0.5, 1.0, fade) * grow;
+		bright = 0.95 + 0.08 * sin(TIME * 2.0 + phase * 6.2832);
+	} else if (kind > 3.5 && kind < 4.5) {
+		// Eiskristall: wächst Würfel für Würfel aus dem Boden, schmilzt am Ende.
+		float h = extra * grow * mix(0.0, 1.0, fade);
+		float vis = clamp(h - level, 0.0, 1.0);
+		s = vis;
+		bright = 1.0 + 0.12 * sin(TIME * 3.0 + phase * 6.2832 + level);
+	} else if (kind > 4.5) {
+		// Glanzpunkt: blitzt kurz auf.
+		float tw = sin(TIME * 4.0 + phase * 6.2832);
+		s = clamp((tw - 0.55) / 0.45, 0.0, 1.0) * fade * grow;
+		bright = 1.6;
 	} else {
 		// Funke: steigt auf und wird kleiner.
 		float r = fract(TIME * 0.75 + phase);
@@ -115,7 +140,8 @@ func _ready() -> void:
 	_box.size = Vector3.ONE
 
 static func handles(zone: EffectZone) -> bool:
-	return zone.kind == EffectZone.Kind.FIRE or zone.kind == EffectZone.Kind.PLASMA
+	return zone.kind == EffectZone.Kind.FIRE or zone.kind == EffectZone.Kind.PLASMA \
+			or zone.kind == EffectZone.Kind.ICE
 
 func _effects_level() -> int:
 	return clampi(int(GameSettings.get_graphics_value("effects")), 0, 2)
@@ -168,7 +194,10 @@ func sync() -> void:
 		mmi.visible = true
 		mmi.position = Vector3(z.global_position.x, z.ground_z, z.global_position.y)
 		mmi.set_instance_shader_parameter("fade", z.modulate.a)
-		mmi.set_instance_shader_parameter("grow", clampf(z.age() / 0.2, 0.15, 1.0))
+		var g := clampf(z.age() / 0.2, 0.15, 1.0)
+		if z.kind == EffectZone.Kind.ICE:
+			g = 1.0 - pow(1.0 - clampf(z.age() / 0.18, 0.0, 1.0), 3.0)
+		mmi.set_instance_shader_parameter("grow", g)
 	for id in _zones.keys():
 		if not seen.has(id):
 			(_zones[id] as Node).queue_free()
@@ -185,8 +214,11 @@ func _sync_lights(shown: Array[EffectZone], count: int) -> void:
 		_lights.append(light)
 	var used := 0
 	for z in shown:
-		if used >= count or z.radius < LIGHT_MIN_RADIUS:
+		if used >= count:
 			break
+		# Eis leuchtet nicht.
+		if z.radius < LIGHT_MIN_RADIUS or z.kind == EffectZone.Kind.ICE:
+			continue
 		var light := _lights[used]
 		used += 1
 		light.visible = true
@@ -212,6 +244,8 @@ func _mesh_for(z: EffectZone, level: int) -> MultiMesh:
 func _build_mesh(kind: int, r: float, variant: int, level: int) -> MultiMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7919 * (variant + 1) + int(r)
+	if kind == EffectZone.Kind.ICE:
+		return _to_multimesh(_ice_entries(r, rng, variant))
 	# Würfelgröße wächst mit der Fläche: große Flächen bekommen gröbere
 	# Voxel statt immer mehr Würfel (etwa 12 Kacheln quer, nicht mehr).
 	var v := clampf(r / 6.0, 9.0, 16.0)
@@ -266,6 +300,9 @@ func _build_mesh(kind: int, r: float, variant: int, level: int) -> MultiMesh:
 			Transform3D(Basis.from_scale(Vector3(size, size, size)), Vector3(c.x, lift + v, c.y)),
 			cols[5], Color(rng.randf(), KIND_EMBER, 0.0, rise)])
 
+	return _to_multimesh(entries)
+
+func _to_multimesh(entries: Array) -> MultiMesh:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -278,6 +315,54 @@ func _build_mesh(kind: int, r: float, variant: int, level: int) -> MultiMesh:
 		mm.set_instance_color(i, e[1])
 		mm.set_instance_custom_data(i, e[2])
 	return mm
+
+# Eis: Platten je Bodenzelle, darauf schräg wachsende Kristallsäulen (unten
+# dick und blau, oben schmal und weiß) und ein paar blitzende Glanzwürfel.
+func _ice_entries(r: float, rng: RandomNumberGenerator, variant: int) -> Array:
+	var cols := ICE_COLORS
+	var lift := 0.3 + 0.45 * float(variant)
+	var entries: Array = []
+	var n := int(ceil(r / VOXEL))
+	var tops: Array[Vector3] = []
+	var max_levels := clampf(r / 7.0, 3.0, 7.0)
+	for ix in range(-n, n + 1):
+		for iy in range(-n, n + 1):
+			var c := Vector2(ix, iy) * VOXEL + Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
+			var d := c.length() / r
+			if d > 1.0 - VOXEL * 0.25 / r:
+				continue
+			var phase := rng.randf()
+			var tile_h := VOXEL * 0.3
+			entries.append([
+				Transform3D(Basis.from_scale(Vector3(VOXEL * 0.92, tile_h, VOXEL * 0.92)), Vector3(c.x, lift, c.y)),
+				cols[0].lerp(cols[1], rng.randf()), Color(phase, KIND_ICE_TILE, 0.0, 0.0)])
+			if rng.randf() < (0.8 if d > 0.6 else 0.55):
+				continue
+			var levels := maxi(1, int(round(lerpf(max_levels, 1.0, pow(d, 1.2)) * rng.randf_range(0.55, 1.1))))
+			# Kristalle stehen leicht schräg: jede Stufe rückt ein Stück weiter.
+			var lean := Vector2.from_angle(rng.randf() * TAU) * VOXEL * rng.randf_range(0.12, 0.35)
+			var y := lift + tile_h
+			var pos := c
+			for lv in levels:
+				var k := float(lv) / maxf(float(levels - 1), 1.0)
+				var size := VOXEL * lerpf(0.7, 0.32, k)
+				var col := cols[2].lerp(cols[3], k)
+				if lv == levels - 1:
+					col = cols[4]
+				entries.append([
+					Transform3D(Basis.from_scale(Vector3(size, size * 1.5, size)), Vector3(pos.x, y, pos.y)),
+					col, Color(phase, KIND_ICE_CRYSTAL, float(lv), float(levels))])
+				y += size * 1.45
+				pos += lean
+			tops.append(Vector3(pos.x, y, pos.y))
+	# Glanzwürfel an den Kristallspitzen.
+	var glints := mini(tops.size(), clampi(int(r / 10.0), 1, 6))
+	for i in glints:
+		var p := tops[rng.randi() % tops.size()]
+		entries.append([
+			Transform3D(Basis.from_scale(Vector3.ONE * VOXEL * 0.35), p),
+			cols[5], Color(rng.randf(), KIND_ICE_GLINT, 0.0, 0.0)])
+	return entries
 
 # Farbe der Flammenstufe: unten rot, oben gelb; niedrige Säulen bleiben orange.
 static func _ramp(cols: Array[Color], t: float, levels: int) -> Color:
