@@ -141,65 +141,68 @@ func _build_floor(map_data: Dictionary, grid: ArenaGrid) -> void:
 			i += 1
 	add_child(mmi)
 
-## Level-Grafik "pixel": kleine Voxel-Deko auf freien Bodenzellen (Grasbüschel,
-## Blumen, Pilze, Kiesel, Kakteen, Unkraut). Rein optisch, ohne Kollision.
+## Level-Grafik "pixel": Natur-Deko auf freien Bodenzellen. Grasbüschel mit
+## schräg stehenden Halmen, kleine Blumenbeete in einer Farbe, Kiesel. Gruppiert
+## über ein Rauschfeld und gehäuft am Fuß von Mauern, damit es gewachsen wirkt
+## statt gestreut. Rein optisch, ohne Kollision, eigener Zufall.
 func _build_floor_doodads(map_data: Dictionary, grid: ArenaGrid) -> void:
 	var t := grid.tile
 	var kind := _tex_kind(map_data, "floor_tex", "grass")
 	var floor_col: Color = map_data.get("floor", Color(0.4, 0.6, 0.3))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(map_data.get("name", "")) + kind) + grid.width * 131 + grid.height
-	var cubes: Array = [] # [Vector3 Mitte, Vector3 Größe, Color]
-	var u := t / 10.0 # Deko-Raster
-	var green := Color("3f8a34") if kind == "grass" else Color("5e9a3e")
-	var petals := [Color("ffd84a"), Color("ffffff"), Color("ff8fb8"), Color("b48cff"), Color("ff6b5a")]
+	var noise := FastNoiseLite.new()
+	noise.seed = int(rng.seed & 0x7fffffff)
+	noise.frequency = 0.11
+	var parts: Array = [] # [Transform3D, Color]
+	var u := t / 9.0
+	var density := 1.0 if kind == "grass" else (0.55 if kind == "sand" else 0.3)
 	for y in range(grid.height):
-		if cubes.size() > 9000:
+		if parts.size() > 14000:
 			break
 		for x in range(grid.width):
 			var cell := Vector2i(x, y)
-			if grid.blocks.has(cell) or grid.terrain.has(cell) or grid.ramps.has(cell) or grid.stege.has(cell) or grid.destructible.has(cell) or grid.segment_cells.has(cell):
+			if _cell_occupied(grid, cell):
 				continue
-			var chance := 0.22 if kind == "grass" else 0.14
+			var near := false
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nc: Vector2i = cell + d
+				if grid.blocks.has(nc) or grid.terrain.has(nc) or grid.destructible.has(nc) or grid.segment_cells.has(nc):
+					near = true
+					break
+			var n := noise.get_noise_2d(x, y)
+			var chance := (0.04 + maxf(0.0, n) * 0.7 + (0.4 if near else 0.0)) * density
 			if rng.randf() > chance:
 				continue
-			var p := Vector3((x + rng.randf_range(0.15, 0.85)) * t, 0.0, (y + rng.randf_range(0.15, 0.85)) * t)
-			var r := rng.randf()
-			match kind:
-				"grass":
-					if r < 0.5:
-						for b in range(3):
-							var hgt := u * rng.randf_range(2.0, 4.0)
-							cubes.append([p + Vector3((b - 1) * u, hgt * 0.5, rng.randf_range(-1, 1) * u), Vector3(u, hgt, u), green.lightened(rng.randf_range(0.0, 0.25))])
-					elif r < 0.8:
-						var hgt := u * 3.0
-						cubes.append([p + Vector3(0, hgt * 0.5, 0), Vector3(u * 0.7, hgt, u * 0.7), green.darkened(0.2)])
-						cubes.append([p + Vector3(0, hgt + u * 0.6, 0), Vector3(u * 1.6, u * 1.2, u * 1.6), petals[rng.randi() % petals.size()]])
-					elif r < 0.9:
-						cubes.append([p + Vector3(0, u, 0), Vector3(u, u * 2.0, u), Color("efe3cf")])
-						cubes.append([p + Vector3(0, u * 2.6, 0), Vector3(u * 2.6, u * 1.3, u * 2.6), Color("e0453a")])
-					else:
-						cubes.append([p + Vector3(0, u * 0.5, 0), Vector3(u * 2.0, u, u * 1.6), Color("8d8a84")])
-				"sand":
-					if r < 0.35:
-						cubes.append([p + Vector3(0, u * 3.0, 0), Vector3(u * 1.4, u * 6.0, u * 1.4), Color("4f9a45")])
-						cubes.append([p + Vector3(u * 1.5, u * 3.5, 0), Vector3(u * 1.2, u, u), Color("4f9a45")])
-						cubes.append([p + Vector3(u * 1.9, u * 4.5, 0), Vector3(u, u * 2.0, u), Color("7fc767")])
-					elif r < 0.75:
-						cubes.append([p + Vector3(0, u * 0.5, 0), Vector3(u * 2.2, u, u * 1.6), floor_col.darkened(0.3)])
-					else:
-						for b in range(3):
-							cubes.append([p + Vector3((b - 1) * u, u, 0), Vector3(u * 0.6, u * 2.0, u * 0.6), Color("d9b46a")])
-				_:
-					if r < 0.55:
-						for b in range(2):
-							cubes.append([p + Vector3(b * u, u, 0), Vector3(u * 0.8, u * 2.0, u * 0.8), Color("5e9a3e")])
-					else:
-						cubes.append([p + Vector3(0, u * 0.4, 0), Vector3(u * 1.6, u * 0.8, u * 1.4), floor_col.darkened(0.25)])
-	if cubes.is_empty():
+			var count := 2 if near and rng.randf() < 0.5 else 1
+			for k in range(count):
+				var p := Vector3((x + rng.randf_range(0.1, 0.9)) * t, 0.0, (y + rng.randf_range(0.1, 0.9)) * t)
+				var r := rng.randf()
+				match kind:
+					"grass":
+						if r < 0.8:
+							_doodad_tuft(parts, rng, p, u, floor_col.darkened(0.42), floor_col.darkened(0.12), 6, 9, 1.0)
+						elif r < 0.93 and n > 0.0:
+							_doodad_flowers(parts, rng, p, u, floor_col.darkened(0.4))
+						else:
+							_doodad_pebbles(parts, rng, p, u, Color("7a766e"))
+					"sand":
+						if r < 0.18:
+							_doodad_cactus(parts, rng, p, u)
+						elif r < 0.65:
+							_doodad_tuft(parts, rng, p, u, Color("7d6234"), Color("b39352"), 4, 7, 0.8)
+						else:
+							_doodad_pebbles(parts, rng, p, u, floor_col.darkened(0.32))
+					_:
+						if r < 0.6:
+							_doodad_tuft(parts, rng, p, u, Color("3a6029"), Color("5e8a3c"), 3, 5, 0.6)
+						else:
+							_doodad_pebbles(parts, rng, p, u, floor_col.darkened(0.22))
+	if parts.is_empty():
 		return
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
 	mat.roughness = 1.0
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -207,17 +210,70 @@ func _build_floor_doodads(map_data: Dictionary, grid: ArenaGrid) -> void:
 	var box := BoxMesh.new()
 	box.size = Vector3.ONE
 	mm.mesh = box
-	mm.instance_count = cubes.size()
-	for i in range(cubes.size()):
-		var c: Array = cubes[i]
-		var sz: Vector3 = c[1]
-		mm.set_instance_transform(i, Transform3D(Basis().scaled(sz), c[0]))
-		mm.set_instance_color(i, c[2])
+	mm.instance_count = parts.size()
+	for i in range(parts.size()):
+		mm.set_instance_transform(i, parts[i][0])
+		mm.set_instance_color(i, parts[i][1])
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.material_override = mat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
+
+func _cell_occupied(grid: ArenaGrid, cell: Vector2i) -> bool:
+	return grid.blocks.has(cell) or grid.terrain.has(cell) or grid.ramps.has(cell) or grid.stege.has(cell) or grid.destructible.has(cell) or grid.segment_cells.has(cell)
+
+## Quader mit Fußpunkt base, gedreht um rot, Größe size.
+func _doodad_box(parts: Array, base: Vector3, rot: Basis, size: Vector3, col: Color) -> void:
+	parts.append([Transform3D(rot * Basis().scaled(size), base + rot * Vector3(0.0, size.y * 0.5, 0.0)), col])
+
+## Büschel: Halme fächern vom Fuß aus schräg nach außen.
+func _doodad_tuft(parts: Array, rng: RandomNumberGenerator, p: Vector3, u: float, dark: Color, light: Color, nmin: int, nmax: int, size: float) -> void:
+	var blades := rng.randi_range(nmin, nmax)
+	var yaw0 := rng.randf() * TAU
+	for b in range(blades):
+		var yaw := yaw0 + TAU * float(b) / float(blades) + rng.randf_range(-0.3, 0.3)
+		var tilt := rng.randf_range(0.2, 0.6)
+		var h := u * rng.randf_range(3.0, 5.5) * size
+		var rot := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, tilt)
+		var off := Vector3(cos(yaw), 0.0, sin(yaw)) * u * 0.3
+		_doodad_box(parts, p + off, rot, Vector3(u * 0.55, h, u * 0.45), dark.lerp(light, rng.randf()))
+
+## Kleines Beet: 3-6 Blumen einer Farbe mit Stiel und Blatt.
+func _doodad_flowers(parts: Array, rng: RandomNumberGenerator, p: Vector3, u: float, stem: Color) -> void:
+	var colors := [Color("ffd84a"), Color("ff8fb8"), Color("b48cff"), Color("ff6b5a"), Color("7fb8ff")]
+	var petal: Color = colors[rng.randi() % colors.size()]
+	var center := Color("ff9a3a") if petal == colors[0] else Color("ffe27a")
+	for i in range(rng.randi_range(3, 6)):
+		var q := p + Vector3(rng.randf_range(-3.0, 3.0) * u, 0.0, rng.randf_range(-3.0, 3.0) * u)
+		var h := u * rng.randf_range(2.2, 3.4)
+		var lean := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(0.0, 0.25))
+		_doodad_box(parts, q, lean, Vector3(u * 0.3, h, u * 0.3), stem)
+		_doodad_box(parts, q, lean * Basis(Vector3.FORWARD, 0.9), Vector3(u * 0.3, u * 1.4, u * 0.7), stem.lightened(0.15))
+		var top := q + lean * Vector3(0.0, h, 0.0)
+		var yaw := Basis(Vector3.UP, rng.randf() * TAU)
+		_doodad_box(parts, top, yaw, Vector3(u * 1.5, u * 0.45, u * 0.6), petal)
+		_doodad_box(parts, top, yaw * Basis(Vector3.UP, PI * 0.5), Vector3(u * 1.5, u * 0.45, u * 0.6), petal.darkened(0.08))
+		_doodad_box(parts, top + Vector3(0.0, u * 0.2, 0.0), yaw, Vector3(u * 0.5, u * 0.35, u * 0.5), center)
+
+## 1-3 flache Kiesel.
+func _doodad_pebbles(parts: Array, rng: RandomNumberGenerator, p: Vector3, u: float, col: Color) -> void:
+	for i in range(rng.randi_range(1, 3)):
+		var q := p + Vector3(rng.randf_range(-1.5, 1.5) * u, 0.0, rng.randf_range(-1.5, 1.5) * u)
+		var s := rng.randf_range(1.0, 2.0)
+		var rot := Basis(Vector3.UP, rng.randf() * TAU)
+		_doodad_box(parts, q, rot, Vector3(u * 1.4 * s, u * 0.6 * s, u * 1.0 * s), col.lightened(rng.randf_range(-0.08, 0.12)))
+
+## Kleiner Kaktus mit ein bis zwei Armen.
+func _doodad_cactus(parts: Array, rng: RandomNumberGenerator, p: Vector3, u: float) -> void:
+	var green := Color("3b7a36")
+	var h := u * rng.randf_range(4.5, 7.0)
+	var rot := Basis(Vector3.UP, rng.randf() * TAU)
+	_doodad_box(parts, p, rot, Vector3(u * 1.4, h, u * 1.4), green)
+	for side in ([-1.0, 1.0] if rng.randf() < 0.5 else [1.0]):
+		var ay := h * rng.randf_range(0.35, 0.6)
+		_doodad_box(parts, p + rot * Vector3(side * u * 1.1, ay - u * 0.4, 0.0), rot, Vector3(u * 1.0, u * 0.8, u * 0.9), green)
+		_doodad_box(parts, p + rot * Vector3(side * u * 1.5, ay, 0.0), rot, Vector3(u * 0.9, u * 2.2, u * 0.9), green.lightened(0.12))
 
 func _build_blocks(map_data: Dictionary, grid: ArenaGrid) -> void:
 	var t := grid.tile
