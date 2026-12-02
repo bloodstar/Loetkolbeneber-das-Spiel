@@ -77,8 +77,12 @@ func _physics_process(delta: float) -> void:
 	# Ziel wählen: der nächstgelegene lebende Gegner (FFA-tauglich).
 	# Unsichtbare Gegner (Powerup, Phantom) werden nicht anvisiert, außer sie
 	# haben einen Köder stehen: auf den fällt der Bot herein.
-	if not target or not is_instance_valid(target) or target.current_health <= 0.0 or _is_hidden(target):
+	if not target or not is_instance_valid(target) or target.current_health <= 0.0 or _is_hidden(target) \
+			or (_in_bush(target) and _find_nearest_opponent(false, false) != null):
 		target = _find_nearest_opponent()
+		# Niemand zu sehen: zum Gebüsch laufen, in dem sich jemand versteckt.
+		if not target:
+			target = _find_nearest_opponent(true)
 
 	if not target or not is_instance_valid(target):
 		return
@@ -93,6 +97,11 @@ func _physics_process(delta: float) -> void:
 func _is_hidden(p: Player) -> bool:
 	return p.is_invisible() and p.get_lure_target() == p
 
+# Im Gebüsch versteckt und der Bot steht nicht nah genug, um hineinzusehen.
+const BUSH_SENSE_DIST: float = 110.0
+func _in_bush(p: Player) -> bool:
+	return p.is_concealed_from(player) and player.global_position.distance_to(p.global_position) > BUSH_SENSE_DIST
+
 # Wohin der Bot zielt und läuft: der Köder des Ziels, falls einer steht.
 func target_pos() -> Vector2:
 	return target.get_lure_target().global_position
@@ -103,11 +112,15 @@ func nav_pos() -> Vector2:
 	var goal := ChallengeDirector.bot_goal(player)
 	return goal if goal != Vector2.INF else target_pos()
 
-func _find_nearest_opponent() -> Player:
+## include_bush: auch Gegner im Gebüsch (der Bot sucht dort, schießt aber
+## erst, wenn er nah dran ist). set_opponent false = nur nachsehen.
+func _find_nearest_opponent(include_bush: bool = false, set_opponent: bool = true) -> Player:
 	var best: Player = null
 	var best_dist := INF
 	for p in get_tree().get_nodes_in_group("player"):
 		if p == player or not is_instance_valid(p) or p.current_health <= 0.0 or _is_hidden(p):
+			continue
+		if not include_bush and _in_bush(p):
 			continue
 		if p.team_id == player.team_id:
 			continue
@@ -115,7 +128,7 @@ func _find_nearest_opponent() -> Player:
 		if d < best_dist:
 			best_dist = d
 			best = p
-	if best:
+	if best and set_opponent:
 		player.opponent = best
 	return best
 
@@ -588,7 +601,9 @@ func _handle_combat(_delta: float) -> void:
 		elif _switch_aim != Vector2.INF:
 			shot_dist = player.global_position.distance_to(_switch_aim)
 		var line_clear := not ArenaMode.active or _devil_aim != Vector2.INF or ArenaBot.has_line_of_sight(player, target)
-		if shot_dist < 650.0 and line_clear and not _devil_in_line_of_fire():
+		# Gegner im Gebüsch: erst schießen, wenn der Bot nah genug ist.
+		var bush_blind := _in_bush(target) and _devil_aim == Vector2.INF and _switch_aim == Vector2.INF
+		if shot_dist < 650.0 and line_clear and not bush_blind and not _devil_in_line_of_fire():
 			player.attack()
 	
 	# Dash: Fernkämpfer weichen aus, Nahkämpfer schließen damit die Lücke.

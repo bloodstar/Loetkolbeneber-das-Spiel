@@ -1539,22 +1539,22 @@ führt <em>Zum Seitenansicht-Editor</em> zu den klassischen Leveln. Jedes
 Level lässt sich laden und ändern: Plattformen, Einweg-Stege,
 Kistenblöcke und Gruben waagrecht ziehen, Wände als Rechteck, Stacheln,
 Sprungfedern und Mystery-Blöcke anklicken, Röhrenpaare mit zwei Klicks.
-Mit <em>Objekt setzen</em> kommen Wippen, Kettenplattformen,
-Fahrplattformen, Drehbalken, Häuser, Pyramiden, Treppen, Kistenketten,
-Gitterzäune, Schrägen, Kugel-Objekte sowie Schalter, Türen/Falltüren,
-Laser und Orbitalschläge dazu (verbunden über die Kanalnummer; die
-gespiegelte Seite bekommt Kanal + 100). Ein ausgewähltes Objekt zeigt
-unter <em>Eigenschaften</em> alle Werte (z. B. Kettenlänge,
-Wippenbreite, Drehtempo und Stil, Kistengrößen); Verschieben per Ziehen,
-Löschen per Rechtsklick oder Entf. Gespiegelte Level zeigen die
-automatische Spiegelung blass. <em>Speichern</em> legt eine geänderte
-Fassung an, die das Spiel statt des eingebauten Bauplans nutzt;
-<em>Original</em> stellt ihn wieder her. <em>Als neues Level</em> legt
-ein eigenes Level an, das im Levels-Tab der Lobby erscheint.
-<em>Zufällige Extras</em> schaltet die zufälligen Zusatzplattformen,
-Kistenhaufen und Eisflächen des Levels ab. Gespeichert wird unter
-<code>user://side_levels/</code>, online schickt der Host den Bauplan
-vor jeder Runde an alle.</p></li>
+Mit <em>Objekt setzen</em> kommen Gebüsch/Rauch (Stil auto, bush oder
+smoke), Wippen, Kettenplattformen, Fahrplattformen, Drehbalken, Häuser,
+Pyramiden, Treppen, Kistenketten, Gitterzäune, Schrägen, Kugel-Objekte
+sowie Schalter, Türen/Falltüren, Laser und Orbitalschläge dazu
+(verbunden über die Kanalnummer; die gespiegelte Seite bekommt Kanal +
+100). Ein ausgewähltes Objekt zeigt unter <em>Eigenschaften</em> alle
+Werte (z. B. Kettenlänge, Wippenbreite, Drehtempo und Stil,
+Kistengrößen); Verschieben per Ziehen, Löschen per Rechtsklick oder
+Entf. Gespiegelte Level zeigen die automatische Spiegelung blass.
+<em>Speichern</em> legt eine geänderte Fassung an, die das Spiel statt
+des eingebauten Bauplans nutzt; <em>Original</em> stellt ihn wieder her.
+<em>Als neues Level</em> legt ein eigenes Level an, das im Levels-Tab
+der Lobby erscheint. <em>Zufällige Extras</em> schaltet die zufälligen
+Zusatzplattformen, Kistenhaufen und Eisflächen des Levels ab.
+Gespeichert wird unter <code>user://side_levels/</code>, online schickt
+der Host den Bauplan vor jeder Runde an alle.</p></li>
 <li><p><strong>Runden-Modifier:</strong> nur Sturmwind, Mondgravitation,
 Schwerewelt, Mini-Chaos, Schadensrausch, Turboschweine, Luftakrobatik,
 Regeneration, Startschild und Zone. Die übrigen sind in der Arena
@@ -3077,27 +3077,41 @@ leichtes Wegstoßen. Manche Schranken sind normal an und werden per
 Schalter abgeschaltet</td>
 </tr>
 <tr class="odd">
+<td style="text-align: left;"><strong>Gebüsch / Rauch</strong></td>
+<td style="text-align: left;">Sichtschutz wie das hohe Gras in MOBAs:
+Wer drinsteht, sieht nach draußen ganz normal, Gegner draußen sehen ihn
+samt Lebensleiste nicht. Mitspieler und Gegner im selben Gebüsch sehen
+einander. Schießen, Schlagen oder eine Fähigkeit verraten dich für 1 s.
+Man selbst sieht sich halb durchsichtig, die Vorderseite des Buschs wird
+durchscheinend. Am geteilten Bildschirm bleibt gegen menschliche Gegner
+nur ein Hauch übrig (wie beim Unsichtbar-Powerup). Bots sehen nur aus
+der Nähe hinein, laufen aber zum Gebüsch, wenn sonst niemand zu sehen
+ist. Schüsse fliegen durch. Im Neon- und Platinen-Look ist es eine
+Rauchwolke. Auf Grasarena, Weite Wiese, Wüstenruine, Eisgrotte und
+Neonfabrik</td>
+</tr>
+<tr class="even">
 <td style="text-align: left;"><strong>Orbitalschlag</strong></td>
 <td style="text-align: left;">Per Schalter: derselbe Strahl wie beim
 Modifier Orbitallaser entlang einer festen Bahn (Peilmarken in
 Schalterfarbe), 1,8 s Warnung</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Fass</strong></td>
 <td style="text-align: left;">Rollt und fliegt bei Treffern weg,
 fallende Fässer machen Schaden</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>TNT-Fass</strong></td>
 <td style="text-align: left;">Blinkt 3 s nach einem Treffer, dann
 Explosion mit Kettenreaktion</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Holzkisten</strong></td>
 <td style="text-align: left;">Stapelbar, kippen um. Fallende oder
 geschleuderte Kisten machen Schaden (bis 38)</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Rollende Kugeln</strong></td>
 <td style="text-align: left;">0,5, 1 oder 2 Kacheln groß, aus Gummi,
 Holz oder Eisen. Rollen Schrägen hinab und verletzen, wen sie treffen:
@@ -3111,13 +3125,13 @@ viel aus und treffen schwächer. Wer draufsteht, rollt sie weg, wer
 dagegenläuft, schiebt sie an. Wer obendrauf steht oder dagegen läuft,
 nimmt keinen Schaden</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Kettensperre</strong></td>
 <td style="text-align: left;">Hält Kugeln auf einer Schräge zurück,
 blinkt rot kurz bevor sie reißt. Reißt nach Treffern oder nach Ablauf
 der Zeit</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Powerups</strong></td>
 <td style="text-align: left;">Heilung (35 HP), Schutz (3 s
 Unverwundbarkeit), Schaden (6 s +65 %), Dauerfeuer (5 s), Auto-Angriff
