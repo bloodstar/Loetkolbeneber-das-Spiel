@@ -93,6 +93,12 @@ var graphics: Dictionary = (GRAPHICS_PRESET_VALUES["high"] as Dictionary).duplic
 var max_fps: int = 0
 var vsync: bool = true
 var show_fps: bool = false
+# Level-Grafik der Seitenansicht: "pixel" = verspielte Pixel-Kacheln mit Deko
+# und Parallax-Hintergrund, "classic" = die alten Kacheln. Nur Optik, gilt
+# nur auf diesem Rechner und greift ab der nächsten Runde.
+const LEVEL_STYLES: Array[String] = ["pixel", "classic"]
+const LEVEL_STYLE_LABELS: Dictionary = {"pixel": "Neu (Pixel, verspielt)", "classic": "Klassisch"}
+var level_style: String = "pixel"
 var _fps_layer: CanvasLayer = null
 var _fps_label: Label = null
 var volumes: Dictionary = DEFAULT_VOLUMES.duplicate()
@@ -163,6 +169,7 @@ func save_settings() -> void:
 	cfg.set_value("graphics", "max_fps", max_fps)
 	cfg.set_value("graphics", "vsync", vsync)
 	cfg.set_value("graphics", "show_fps", show_fps)
+	cfg.set_value("graphics", "level_style", level_style)
 	for key in VOLUME_KEYS:
 		cfg.set_value("audio", key, volumes[key])
 	cfg.set_value("audio", "sound_set", sound_pack)
@@ -228,6 +235,8 @@ func _load_graphics(cfg: ConfigFile) -> void:
 	max_fps = fps if FPS_LIMITS.has(fps) else 0
 	vsync = bool(cfg.get_value("graphics", "vsync", vsync))
 	show_fps = bool(cfg.get_value("graphics", "show_fps", show_fps))
+	var style := str(cfg.get_value("graphics", "level_style", level_style))
+	level_style = style if LEVEL_STYLES.has(style) else "pixel"
 
 ## Erster Start: Auf Grafik im Prozessor (z. B. Intel Iris Xe) mit "Mittel"
 ## beginnen, auf einer eigenen Grafikkarte mit "Hoch".
@@ -305,6 +314,13 @@ func set_max_fps(fps: int) -> void:
 func set_vsync(enabled: bool) -> void:
 	vsync = enabled
 	apply_graphics()
+	save_settings()
+	settings_changed.emit()
+
+func set_level_style(style: String) -> void:
+	if not LEVEL_STYLES.has(style):
+		return
+	level_style = style
 	save_settings()
 	settings_changed.emit()
 

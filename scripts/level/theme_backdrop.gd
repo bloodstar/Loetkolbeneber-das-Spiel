@@ -14,6 +14,9 @@ var accent: Color = Color.WHITE
 # Farbe des Himmels auf Höhe des Horizonts. LevelDepth blendet die nach
 # hinten laufenden Seitenflächen dorthin aus (Luftperspektive).
 var horizon_color: Color = Color(0.1, 0.14, 0.2)
+# Level-Grafik "pixel": Biom für den Parallax-Hintergrund (PixelParallax).
+# Leer = klassische, gezeichnete Landschaft. Vor configure() setzen.
+var pixel_biome: String = ""
 
 var _canvas_size: Vector2 = Vector2.ZERO
 var _map_size: Vector2 = Vector2.ZERO
@@ -43,6 +46,11 @@ func configure(p_theme_id: String, p_variant: String, p_accent: Color, map_size:
 		_build_circuit(seed_value)
 	if variant == "space":
 		_build_space(seed_value)
+	if not pixel_biome.is_empty():
+		var parallax := PixelParallax.new()
+		parallax.name = "PixelParallax"
+		add_child(parallax)
+		parallax.setup(pixel_biome, horizon_color, _canvas_size, _map_rect)
 	set_process(true)
 
 func _build_gradient() -> void:
@@ -188,6 +196,8 @@ func _draw_storybook() -> void:
 	for i in range(5):
 		draw_circle(sun, 48.0 + float(i) * 24.0, Color(warm.r, warm.g, warm.b, 0.035 - float(i) * 0.005))
 	draw_circle(sun, 42.0, Color(warm.r, warm.g, warm.b, 0.22))
+	if not pixel_biome.is_empty():
+		return
 
 	if variant == "desert":
 		# Dünen und Ruinenbögen.
@@ -357,6 +367,8 @@ func _draw_platine() -> void:
 			travel -= seg
 
 func _draw_wool() -> void:
+	if not pixel_biome.is_empty():
+		return
 	var cloud := Color(1.0, 0.96, 0.98, 0.34)
 	var cloud_shadow := Color(0.67, 0.53, 0.67, 0.12)
 	var clusters := [
@@ -405,6 +417,8 @@ func _draw_frost() -> void:
 			var y := top + 32.0 + float(band) * 40.0 + sin(t * 7.0 + float(band)) * 30.0
 			points.append(Vector2(x, y))
 		draw_polyline(points, aurora_a if band % 2 == 0 else aurora_b, 18.0 - float(band) * 3.0, true)
+	if not pixel_biome.is_empty():
+		return
 
 	# Höhlenbögen an den Seiten und oben (am oberen Kartenrand verankert).
 	var cave := Color(0.015, 0.05, 0.08, 0.55)

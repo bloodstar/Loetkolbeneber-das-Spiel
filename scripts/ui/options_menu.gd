@@ -246,6 +246,20 @@ func _build_graphics_tab() -> Control:
 	preset_row.add_child(_preset_option)
 	list.add_child(_hint("Niedrig ist für Laptops mit Grafik im Prozessor (z. B. Intel Iris Xe) gedacht. Einzelwerte darunter ändern die Stufe auf „Eigene“."))
 
+	var style_row := _row(list, "Level-Grafik")
+	var style_option := OptionButton.new()
+	style_option.custom_minimum_size = Vector2(340, 44)
+	style_option.add_theme_font_size_override("font_size", UiTheme.FS_L)
+	for i in range(GameSettings.LEVEL_STYLES.size()):
+		style_option.add_item(str(GameSettings.LEVEL_STYLE_LABELS[GameSettings.LEVEL_STYLES[i]]), i)
+	style_option.item_selected.connect(func(index: int):
+		SoundManager.play_sound("click")
+		GameSettings.set_level_style(GameSettings.LEVEL_STYLES[index])
+	)
+	style_row.add_child(style_option)
+	_graphics_refreshers.append(func(): style_option.select(maxi(0, GameSettings.LEVEL_STYLES.find(GameSettings.level_style))))
+	list.add_child(_hint("Seitenansicht: neue Pixel-Kacheln mit Deko und Parallax-Hintergrund oder die alten Kacheln. Gilt ab der nächsten Runde."))
+
 	list.add_child(_section_header("Einzelwerte"))
 	var scale_labels: Array[String] = []
 	for v in GameSettings.RENDER_SCALES:
