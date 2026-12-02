@@ -8,7 +8,7 @@ extends Node2D
 #
 # Wertung: pro Team (in FFA ist jeder Slot sein eigenes Team, siehe
 # Global.get_team_for_slot). Wer die Challenge gewinnt, bekommt über
-# Main.challenge_finished() die normalen Rundenpunkte. Kills zählen wie immer.
+# Main.challenge_finished() die normalen Rundenpunkte. Kills bringen nur 25 % (Global.current_kill_points).
 
 const SLOT_COLORS: Array[Color] = [
 	Color(1.0, 0.42, 0.42), Color(0.42, 0.7, 1.0), Color(0.5, 0.95, 0.5),
