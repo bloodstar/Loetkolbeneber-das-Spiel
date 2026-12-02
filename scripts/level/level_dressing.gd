@@ -14,6 +14,9 @@ const T: float = 2.0 # Pixelgröße eines Texels (36 px Kachel / 18 Texel)
 # Doodads pro Biom. Zeichen -> Farbe über _colors(); "." = leer.
 const DOODADS: Dictionary = {
 	"grass": [
+		["..GG..", ".GgGG.", "GgGgGg", ".gGgd.", "..b...", "..b...", "..b..."],
+		["...gGg....", ".gGGgGGg..", "gGggGggGgd", "dgdgdgdgdD"],
+		["G.G..G.G", "gGg.GgGg", "dgdgdgdd"],
 		["G....G", ".G..G.", "gG.Gg.", ".gGgdg", "dgdgdd"],
 		[".rr.", "rYYr", "rYYr", ".rr.", ".g..", ".gG.", "Gg..", ".g.."],
 		[".pp...", "pYYp..", ".pp.rr", ".g.rYr", ".gG.r.", "Gg.Gg.", ".g..g."],
@@ -123,6 +126,8 @@ func setup(biome: String, solid: Dictionary, blocked: Dictionary, map_w: int, ma
 				_lip(x0, y0, -1, cap, rng)
 			if right_free:
 				_lip(x0 + tile, y0, 1, cap, rng)
+			if group != "foundry" and group != "circuit" and not left_free and not right_free and rng.randf() < 0.3:
+				_hillock(x0, y0, cap, rng)
 			_fringe(group, x0, y0, cap, rng)
 			# Doodads auf der Oberseite.
 			if not sprites.is_empty() and not blocked.has(cell) and not blocked.has(cell + Vector2i(0, -1)):
@@ -139,6 +144,7 @@ func setup(biome: String, solid: Dictionary, blocked: Dictionary, map_w: int, ma
 			shadow_strips.append(Rect2(x0 + (6.0 if left_free else 0.0), y0 + tile, tile - (6.0 if left_free else 0.0) - (6.0 if right_free else 0.0), tile * 0.55))
 			if not solid_at.call(cell.x, cell.y + 2) and rng.randf() < 0.6:
 				_hang(group, x0 + float(rng.randi_range(3, 14)) * T, y0 + tile - T, rng, cap, body)
+	_bulges(group, solid, solid_at, map_h, tile, rng, body)
 	_shadow = _ShadowLayer.new()
 	_shadow.z_index = -54
 	_shadow.z_as_relative = false
@@ -171,6 +177,64 @@ func _lip(edge_x: float, y0: float, side: int, cap: Array, rng: RandomNumberGene
 	var drip := 1 + rng.randi() % 3
 	_px(drip_x, y0 + 3.0 * T, cap[0], 1.0, float(drip))
 	_px(drip_x, y0 + (3.0 + float(drip)) * T, outline)
+
+## Unter schwebenden Plattformen hängt ein unregelmäßiger Brocken aus dem
+## Körpermaterial (wie bei einer schwebenden Insel), damit die Unterseite
+## nicht wie mit dem Lineal gezogen aussieht. Nur ein paar Texel tief, damit
+## man darunter noch sieht, wo die Kollision endet.
+func _bulges(group: String, solid: Dictionary, solid_at: Callable, map_h: int, tile: float, rng: RandomNumberGenerator, body: Array) -> void:
+	if group == "foundry" or group == "circuit":
+		return
+	var seen := {}
+	for raw in solid.keys():
+		var cell: Vector2i = raw
+		if seen.has(cell) or cell.y >= map_h - 1 or solid_at.call(cell.x, cell.y + 1):
+			continue
+		# Lauf nach links bis zum Anfang, dann nach rechts sammeln.
+		var start := cell
+		while solid.has(start + Vector2i(-1, 0)) and not solid_at.call(start.x - 1, start.y + 1):
+			start += Vector2i(-1, 0)
+		var run: Array[Vector2i] = []
+		var c := start
+		while solid.has(c) and not solid_at.call(c.x, c.y + 1):
+			run.append(c)
+			seen[c] = true
+			c += Vector2i(1, 0)
+		var texels := run.size() * 18
+		if texels < 18:
+			continue
+		var x0 := float(start.x) * tile
+		var y0 := float(start.y + 1) * tile
+		var max_d := 2.0 + minf(5.0, float(run.size()) * 1.2)
+		var outline := (body[0] as Color).darkened(0.5)
+		var phase := rng.randf() * TAU
+		for i in range(3, texels - 3):
+			var t := float(i) / float(texels)
+			var d := int(round(pow(sin(t * PI), 0.6) * max_d + sin(float(i) * 0.45 + phase) * 1.2))
+			if d <= 0:
+				continue
+			var x := x0 + float(i) * T
+			for k in range(d):
+				var col: Color = body[0] if k < d - 1 else (body[0] as Color).darkened(0.25)
+				if group == "frost":
+					col = Color("dff4ff") if k < d - 1 else Color("a9dcf2")
+				elif group == "wool":
+					col = (body[1] as Color) if k < d - 1 else (body[0] as Color)
+				_px(x, y0 + float(k) * T, col)
+			_px(x, y0 + float(d) * T, outline)
+			if d > 2 and rng.randf() < 0.08:
+				_px(x, y0 + float(d / 2) * T, Color("8d8a84"))
+
+## Kleine Hügel auf langen Oberseiten: Die Kante wird uneben.
+func _hillock(x0: float, y0: float, cap: Array, rng: RandomNumberGenerator) -> void:
+	var w := rng.randi_range(4, 9)
+	var start := rng.randi_range(0, 18 - w)
+	var h := 1 if w < 6 else 2
+	for i in range(w):
+		var edge := mini(i, w - 1 - i)
+		var hh := mini(h, edge + 1)
+		for k in range(hh):
+			_px(x0 + float(start + i) * T, y0 - float(k + 1) * T, cap[3] if k == hh - 1 else cap[2])
 
 ## Halme, Schneekissen oder Flusen direkt über der Oberkante, damit die
 ## Kante nicht wie mit dem Lineal gezogen aussieht.

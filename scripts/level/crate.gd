@@ -66,6 +66,17 @@ func _build_visual() -> void:
 	var wood_dark := Color(0.35, 0.20, 0.09, 1.0)
 	var wood_light := Color(0.86, 0.62, 0.32, 1.0)
 
+	if PixelProps.enabled():
+		# Level-Grafik "pixel": Pixel-Kiste statt Vektor-Kiste.
+		var tex := PixelProps.crate()
+		var sp := Sprite2D.new()
+		sp.texture = tex
+		sp.scale = Vector2.ONE * (_size_px / float(tex.get_width()))
+		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		add_child(sp)
+		LevelDepth.attach(self, PackedVector2Array([Vector2(-half, -half), Vector2(half, -half), Vector2(half, half), Vector2(-half, half)]), wood.darkened(0.12), wood_light.darkened(0.1))
+		return
+
 	var body := Polygon2D.new()
 	body.polygon = PackedVector2Array([
 		Vector2(-half, -half), Vector2(half, -half),
