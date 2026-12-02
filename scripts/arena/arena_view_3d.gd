@@ -30,6 +30,8 @@ var _contact_mat: StandardMaterial3D
 var _env: Environment = null
 var _sun: DirectionalLight3D = null
 var _contact_shadows: Array[Node3D] = []
+# Feuer-/Plasmaflächen als Voxel-Flammen (siehe arena_fire_voxels.gd).
+var _fire_voxels: Node3D = null
 var _rng := RandomNumberGenerator.new()
 
 func setup(map_data: Dictionary, grid: ArenaGrid, cam2d: Camera2D) -> void:
@@ -41,6 +43,8 @@ func setup(map_data: Dictionary, grid: ArenaGrid, cam2d: Camera2D) -> void:
 	if ArenaTextures.pixel_mode():
 		_build_floor_doodads(map_data, grid)
 	_build_border(map_data, grid)
+	_fire_voxels = preload("res://scripts/arena/arena_fire_voxels.gd").new()
+	add_child(_fire_voxels)
 	cam = Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.keep_aspect = Camera3D.KEEP_HEIGHT
@@ -609,6 +613,8 @@ func _process(delta: float) -> void:
 	_sync_druid_walls()
 	_sync_horde(delta)
 	_sync_balls(delta)
+	if _fire_voxels != null:
+		_fire_voxels.sync()
 
 # Rollende Kugeln (Challenge Bällebad) als 3D-Kugeln mit Bodenschatten. Die
 # Drehung folgt der Rollbewegung (Achse quer zur Bewegungsrichtung).
