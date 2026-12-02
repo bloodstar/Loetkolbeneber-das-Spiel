@@ -51,8 +51,8 @@ const BULLET_SCENE_PATH: String = "res://scenes/player/bullet.tscn"
 # Arena (Draufsicht): Kugeln fliegen einen flachen Bogen und landen am Boden.
 # Die Flugzeit hängt nur von Schwerkraft und Gewicht ab, die Reichweite also
 # vom Tempo: schnellere Kugeln fliegen weiter. Standardschuss (650 px/s,
-# Größe 1, Mündung 24 px) landet nach ca. 1,4 s, also nach ca. 900 px.
-const ARENA_BULLET_GRAVITY: float = 80.0
+# Größe 1, Mündung 24 px) landet nach ca. 0,93 s, also nach ca. 600 px.
+const ARENA_BULLET_GRAVITY: float = 180.0
 # Kurzer Anstieg nach dem Abschuss, damit eine sichtbare Bahn entsteht. Bleibt
 # in der Höhen-Schicht der Mündung, damit Deckung weiter Deckung bleibt.
 const ARENA_LAUNCH_RISE: float = 10.0
@@ -258,9 +258,8 @@ func _update_trail_color() -> void:
 
 func _draw() -> void:
 	if ArenaMode.active:
-		# Über der Bodenstelle in Flughöhe zeichnen (2D-Ebene ist gestaucht).
-		var off := ArenaMode.height_offset(maxf(arena_z, 0.0)).rotated(-rotation)
-		draw_set_transform(off / Vector2(maxf(absf(scale.x), 0.01), maxf(absf(scale.y), 0.01)))
+		# Schatten am Boden, dann die Kugel in Flughöhe (2D-Ebene ist gestaucht).
+		_draw_arena_shadow()
 	if _glow_texture == null:
 		_glow_texture = _make_glow_texture()
 	# Grafikstufe ohne Glühen: der große halbtransparente Hof kostet auf
@@ -270,6 +269,19 @@ func _draw() -> void:
 		draw_texture_rect(_glow_texture, Rect2(Vector2(-r, -r), Vector2(r, r) * 2.0), false, Color(1, 1, 1, ORB_GLOW_ALPHA))
 	draw_circle(Vector2.ZERO, ORB_RADIUS, Color(ORB_BODY_BOOST, ORB_BODY_BOOST, ORB_BODY_BOOST, 1.0))
 	draw_circle(Vector2.ZERO, ORB_CORE_RADIUS, Color(ORB_CORE_BOOST, ORB_CORE_BOOST, ORB_CORE_BOOST, 1.0))
+
+# Schatten am Boden unter der Kugel: zeigt Flughöhe und Landepunkt.
+func _draw_arena_shadow() -> void:
+	var floor_z := 0.0
+	if ArenaMode.grid != null:
+		floor_z = ArenaMode.grid.support_height(global_position, maxf(arena_z, 0.0), Vector2(2.0, 2.0), ARENA_GROUND_STEP)
+	var inv := Vector2(maxf(absf(scale.x), 0.01), maxf(absf(scale.y), 0.01))
+	var ground := ArenaMode.height_offset(floor_z).rotated(-rotation) / inv
+	draw_set_transform(Vector2.ZERO)
+	var lift := clampf((arena_z - floor_z) / ArenaMode.BAND_H, 0.0, 1.0)
+	draw_circle(ground, ORB_RADIUS * lerpf(1.1, 0.7, lift), Color(0.0, 0.0, 0.0, lerpf(0.45, 0.2, lift)))
+	var off := ArenaMode.height_offset(maxf(arena_z, 0.0)).rotated(-rotation)
+	draw_set_transform(off / inv)
 
 static func _make_glow_texture() -> GradientTexture2D:
 	var gradient := Gradient.new()
@@ -336,6 +348,7 @@ func apply_network_state(data: Dictionary) -> void:
 	velocity = data.get("vel", Vector2.ZERO)
 	if data.has("z"):
 		arena_z = float(data["z"])
+		queue_redraw()
 	var s := float(data.get("scale", 1.0))
 	scale = Vector2(s, s)
 	if bool(data.get("lt", false)):
@@ -424,6 +437,7 @@ func _arena_fly(delta: float) -> void:
 	arena_vz -= g * delta
 	arena_z += arena_vz * delta
 	_update_arena_band_mask()
+	queue_redraw()
 
 # Kollisions-Schicht folgt der Flughöhe, sonst träfe eine fallende Kugel nur
 # Dinge in der Abschusshöhe.
