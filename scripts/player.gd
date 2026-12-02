@@ -2331,12 +2331,32 @@ func _spawn_voxel_ghost() -> void:
 	var unit := VoxelSprite.VIEW_SIZE / float(_ghost_tex.get_width())
 	ghost.scale = sprite.scale * scale * unit
 	ghost.offset = Vector2(0.0, (VoxelSprite.FEET_Y - VoxelSprite.VIEW_CENTER_Y) / unit)
-	ghost.modulate = Color(1.0, 1.0, 1.0, 0.6)
+	ghost.modulate = _dash_ghost_tint()
 	_add_round_effect(ghost)
 	ghost.global_position = sprite.global_position + arena_lift()
 	var tw = ghost.create_tween()
 	tw.tween_property(ghost, "modulate:a", 0.0, 0.2)
 	tw.tween_callback(ghost.queue_free)
+	_spawn_dash_frost()
+
+## Farbe der Dash-Geister: Flocke zieht eisblaue Geister hinter sich her.
+func _dash_ghost_tint() -> Color:
+	if Global.get_player_hero_id(player_index) == FLOCKE_ID:
+		return Color(0.62, 0.9, 1.35, 0.7)
+	return Color(1.0, 1.0, 1.0, 0.6)
+
+const FROST_SHARDS := preload("res://scripts/frost_shards.gd")
+
+## Flocke: bei jedem Dash-Geist stieben Eissplitter nach hinten weg.
+func _spawn_dash_frost() -> void:
+	if Global.get_player_hero_id(player_index) != FLOCKE_ID:
+		return
+	var fx := FROST_SHARDS.new()
+	var back := -signf(velocity.x) if absf(velocity.x) > 1.0 else (1.0 if sprite.flip_h else -1.0)
+	fx.setup(back, 6)
+	fx.z_index = 5
+	_add_round_effect(fx)
+	fx.global_position = global_position + arena_lift() + Vector2(0.0, 6.0)
 
 func _spawn_ghost_trail() -> void:
 	if not is_dashing:
@@ -2356,12 +2376,13 @@ func _spawn_ghost_trail() -> void:
 	ghost.follow_parent_motion = false
 	ghost.scale = sprite.scale * scale
 	ghost.flip_h = sprite.flip_h
-	ghost.modulate = Color(1.0, 1.0, 1.0, 0.6)
+	ghost.modulate = _dash_ghost_tint()
 	_add_round_effect(ghost)
 	ghost.global_position = sprite.global_position + arena_lift()
 	var tw = ghost.create_tween()
 	tw.tween_property(ghost, "modulate:a", 0.0, 0.2)
 	tw.tween_callback(ghost.queue_free)
+	_spawn_dash_frost()
 
 func _apply_pig_appearance() -> void:
 	if sprite == null:

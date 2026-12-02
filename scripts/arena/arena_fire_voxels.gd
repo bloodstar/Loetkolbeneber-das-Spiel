@@ -1,7 +1,8 @@
 extends Node3D
 
 # Draufsicht: Feuer- und Plasmaflächen (EffectZone FIRE/PLASMA) als glühende
-# Voxel-Flammen auf dem 3D-Boden. Die 2D-Zone zeichnet in der Arena selbst
+# Voxel-Flammen auf dem 3D-Boden, Eisflächen (ICE) als Eisplatten mit
+# wachsenden Voxel-Kristallen. Die 2D-Zone zeichnet in der Arena selbst
 # nichts mehr (ihre Flammen sind für die Seitenansicht gebaut und lagen in der
 # Draufsicht als flache Reihe quer über dem Boden).
 #
@@ -19,6 +20,15 @@ const LIGHT_MIN_RADIUS: float = 40.0
 const KIND_POOL: float = 0.0
 const KIND_FLAME: float = 1.0
 const KIND_EMBER: float = 2.0
+const KIND_ICE_TILE: float = 3.0
+const KIND_ICE_CRYSTAL: float = 4.0
+const KIND_ICE_GLINT: float = 5.0
+
+# Eis: dunkle Platte, helle Platte, Kristall unten -> Spitze, Glanz.
+const ICE_COLORS: Array[Color] = [
+	Color(0.2, 0.46, 0.78), Color(0.42, 0.7, 0.95), Color(0.3, 0.68, 1.0),
+	Color(0.62, 0.9, 1.0), Color(0.95, 1.0, 1.0), Color(1.0, 1.0, 1.0),
+]
 
 # Farben: Glut, Flammen unten -> oben, Funken.
 const FIRE_COLORS: Array[Color] = [
@@ -64,6 +74,21 @@ void vertex() {
 		off.x = sin(TIME * 5.0 + phase * 13.0) * 0.09 * level;
 		off.z = cos(TIME * 4.3 + phase * 7.0) * 0.06 * level;
 		bright = 0.95 + 0.35 * level / max(extra, 1.0);
+	} else if (kind > 2.5 && kind < 3.5) {
+		// Eisplatte: liegt still, schimmert leicht.
+		s = mix(0.5, 1.0, fade) * grow;
+		bright = 0.95 + 0.08 * sin(TIME * 2.0 + phase * 6.2832);
+	} else if (kind > 3.5 && kind < 4.5) {
+		// Eiskristall: wächst Würfel für Würfel aus dem Boden, schmilzt am Ende.
+		float h = extra * grow * mix(0.0, 1.0, fade);
+		float vis = clamp(h - level, 0.0, 1.0);
+		s = vis;
+		bright = 1.0 + 0.12 * sin(TIME * 3.0 + phase * 6.2832 + level);
+	} else if (kind > 4.5) {
+		// Glanzpunkt: blitzt kurz auf.
+		float tw = sin(TIME * 4.0 + phase * 6.2832);
+		s = clamp((tw - 0.55) / 0.45, 0.0, 1.0) * fade * grow;
+		bright = 1.6;
 	} else {
 		// Funke: steigt auf und wird kleiner.
 		float r = fract(TIME * 0.75 + phase);
@@ -95,7 +120,8 @@ func _ready() -> void:
 	_box.size = Vector3.ONE
 
 static func handles(zone: EffectZone) -> bool:
-	return zone.kind == EffectZone.Kind.FIRE or zone.kind == EffectZone.Kind.PLASMA
+	return zone.kind == EffectZone.Kind.FIRE or zone.kind == EffectZone.Kind.PLASMA \
+			or zone.kind == EffectZone.Kind.ICE
 
 func sync() -> void:
 	if _zones.is_empty() and get_tree().get_first_node_in_group("effect_zone") == null:
@@ -116,7 +142,10 @@ func sync() -> void:
 		mmi.position = Vector3(z.global_position.x, z.ground_z, z.global_position.y)
 		var mat := mmi.material_override as ShaderMaterial
 		mat.set_shader_parameter("fade", fade)
-		mat.set_shader_parameter("grow", clampf(z.age() / 0.2, 0.15, 1.0))
+		var g := clampf(z.age() / 0.2, 0.15, 1.0)
+		if z.kind == EffectZone.Kind.ICE:
+			g = 1.0 - pow(1.0 - clampf(z.age() / 0.18, 0.0, 1.0), 3.0)
+		mat.set_shader_parameter("grow", g)
 		var light := mmi.get_node_or_null("Glow") as OmniLight3D
 		if light != null:
 			light.visible = lights < MAX_LIGHTS
@@ -132,6 +161,8 @@ func sync() -> void:
 func _build(z: EffectZone) -> MultiMeshInstance3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = z.get_instance_id()
+	if z.kind == EffectZone.Kind.ICE:
+		return _finish(z, _ice_entries(z, rng), ICE_COLORS)
 	var cols: Array[Color] = PLASMA_COLORS if z.kind == EffectZone.Kind.PLASMA else FIRE_COLORS
 	var r := maxf(z.radius, VOXEL)
 	# Mitte höher als der Rand; große Flächen (Napalm) lodern höher.
@@ -181,7 +212,58 @@ func _build(z: EffectZone) -> MultiMeshInstance3D:
 		entries.append([
 			Transform3D(Basis.from_scale(Vector3(size, size, size)), Vector3(c.x, lift + VOXEL, c.y)),
 			cols[5], Color(rng.randf(), KIND_EMBER, 0.0, rise)])
+	return _finish(z, entries, cols)
 
+# Eis: Platten je Bodenzelle, darauf schräg wachsende Kristallsäulen (unten
+# dick und blau, oben schmal und weiß) und ein paar blitzende Glanzwürfel.
+func _ice_entries(z: EffectZone, rng: RandomNumberGenerator) -> Array:
+	var cols := ICE_COLORS
+	var r := maxf(z.radius, VOXEL)
+	var lift := rng.randf_range(0.2, 1.4)
+	var entries: Array = []
+	var n := int(ceil(r / VOXEL))
+	var tops: Array[Vector3] = []
+	var max_levels := clampf(r / 7.0, 3.0, 7.0)
+	for ix in range(-n, n + 1):
+		for iy in range(-n, n + 1):
+			var c := Vector2(ix, iy) * VOXEL + Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
+			var d := c.length() / r
+			if d > 1.0 - VOXEL * 0.25 / r:
+				continue
+			var phase := rng.randf()
+			var tile_h := VOXEL * 0.3
+			entries.append([
+				Transform3D(Basis.from_scale(Vector3(VOXEL * 0.92, tile_h, VOXEL * 0.92)), Vector3(c.x, lift, c.y)),
+				cols[0].lerp(cols[1], rng.randf()), Color(phase, KIND_ICE_TILE, 0.0, 0.0)])
+			if rng.randf() < (0.8 if d > 0.6 else 0.55):
+				continue
+			var levels := maxi(1, int(round(lerpf(max_levels, 1.0, pow(d, 1.2)) * rng.randf_range(0.55, 1.1))))
+			# Kristalle stehen leicht schräg: jede Stufe rückt ein Stück weiter.
+			var lean := Vector2.from_angle(rng.randf() * TAU) * VOXEL * rng.randf_range(0.12, 0.35)
+			var y := lift + tile_h
+			var pos := c
+			for lv in levels:
+				var k := float(lv) / maxf(float(levels - 1), 1.0)
+				var size := VOXEL * lerpf(0.7, 0.32, k)
+				var col := cols[2].lerp(cols[3], k)
+				if lv == levels - 1:
+					col = cols[4]
+				entries.append([
+					Transform3D(Basis.from_scale(Vector3(size, size * 1.5, size)), Vector3(pos.x, y, pos.y)),
+					col, Color(phase, KIND_ICE_CRYSTAL, float(lv), float(levels))])
+				y += size * 1.45
+				pos += lean
+			tops.append(Vector3(pos.x, y, pos.y))
+	# Glanzwürfel an den Kristallspitzen.
+	var glints := mini(tops.size(), clampi(int(r / 10.0), 1, 6))
+	for i in glints:
+		var p := tops[rng.randi() % tops.size()]
+		entries.append([
+			Transform3D(Basis.from_scale(Vector3.ONE * VOXEL * 0.35), p),
+			cols[5], Color(rng.randf(), KIND_ICE_GLINT, 0.0, 0.0)])
+	return entries
+
+func _finish(z: EffectZone, entries: Array, cols: Array[Color]) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -199,8 +281,8 @@ func _build(z: EffectZone) -> MultiMeshInstance3D:
 	var mat := ShaderMaterial.new()
 	mat.shader = _shader
 	mmi.material_override = mat
-	# Große Brandflächen werfen warmes Licht auf Boden und Eber.
-	if z.radius >= LIGHT_MIN_RADIUS:
+	# Große Brandflächen werfen warmes Licht auf Boden und Eber (Eis nicht).
+	if z.radius >= LIGHT_MIN_RADIUS and z.kind != EffectZone.Kind.ICE:
 		var light := OmniLight3D.new()
 		light.name = "Glow"
 		light.light_color = cols[2]
