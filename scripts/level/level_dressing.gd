@@ -9,7 +9,13 @@ extends Node2D
 ## Rein optisch: keine Kollision, kein Zugriff auf den Karten-Zufall. Die
 ## Schicht wird einmal gezeichnet und danach nur noch vom Canvas gecacht.
 
-const T: float = 2.0 # Pixelgröße eines Texels (36 px Kachel / 18 Texel)
+const T_PIXEL: float = 2.0 # Pixelgröße eines Texels (36 px Kachel / 18 Texel)
+# Level-Grafik "voxel": Deko aus kleinen Würfeln (3 px, 12 je Kachel), jeder
+# mit heller Oberkante und dunkler Unterkante. Vor setup() setzen.
+const T_VOXEL: float = 3.0
+var voxel: bool = false
+var T: float = T_PIXEL
+var _n: int = 18 # Texel je Kachel
 
 # Doodads pro Biom. Zeichen -> Farbe über _colors(); "." = leer.
 const DOODADS: Dictionary = {
@@ -98,6 +104,8 @@ func _colors(biome: String, rng: RandomNumberGenerator) -> Dictionary:
 ## Doodads), `oneway`: Einwegplattformen (bekommen keine Deko).
 func setup(biome: String, solid: Dictionary, blocked: Dictionary, map_w: int, map_h: int, tile: float, seed_value: int) -> void:
 	z_index = -1
+	T = T_VOXEL if voxel else T_PIXEL
+	_n = int(round(tile / T))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value ^ 0x5EED
 	var group := _group(biome)
@@ -138,12 +146,12 @@ func setup(biome: String, solid: Dictionary, blocked: Dictionary, map_w: int, ma
 					var spr: Array = sprites[rng.randi() % sprites.size()]
 					var cols := _colors(biome, rng)
 					var w := (spr[0] as String).length()
-					var tx := rng.randi_range(0, maxi(0, 18 - w))
+					var tx := rng.randi_range(0, maxi(0, _n - w))
 					_stamp(spr, x0 + float(tx) * T, y0 + T, cols)
 		if bottom_free and cell.y < map_h - 1:
 			shadow_strips.append(Rect2(x0 + (6.0 if left_free else 0.0), y0 + tile, tile - (6.0 if left_free else 0.0) - (6.0 if right_free else 0.0), tile * 0.55))
 			if not solid_at.call(cell.x, cell.y + 2) and rng.randf() < 0.6:
-				_hang(group, x0 + float(rng.randi_range(3, 14)) * T, y0 + tile - T, rng, cap, body)
+				_hang(group, x0 + float(rng.randi_range(3, _n - 4)) * T, y0 + tile - T, rng, cap, body)
 	_bulges(group, solid, solid_at, map_h, tile, rng, body)
 	_shadow = _ShadowLayer.new()
 	_shadow.z_index = -54
@@ -200,8 +208,8 @@ func _bulges(group: String, solid: Dictionary, solid_at: Callable, map_h: int, t
 			run.append(c)
 			seen[c] = true
 			c += Vector2i(1, 0)
-		var texels := run.size() * 18
-		if texels < 18:
+		var texels := run.size() * _n
+		if texels < _n:
 			continue
 		var x0 := float(start.x) * tile
 		var y0 := float(start.y + 1) * tile
@@ -228,7 +236,7 @@ func _bulges(group: String, solid: Dictionary, solid_at: Callable, map_h: int, t
 ## Kleine Hügel auf langen Oberseiten: Die Kante wird uneben.
 func _hillock(x0: float, y0: float, cap: Array, rng: RandomNumberGenerator) -> void:
 	var w := rng.randi_range(4, 9)
-	var start := rng.randi_range(0, 18 - w)
+	var start := rng.randi_range(0, _n - w)
 	var h := 1 if w < 6 else 2
 	for i in range(w):
 		var edge := mini(i, w - 1 - i)
@@ -241,21 +249,21 @@ func _hillock(x0: float, y0: float, cap: Array, rng: RandomNumberGenerator) -> v
 func _fringe(group: String, x0: float, y0: float, cap: Array, rng: RandomNumberGenerator) -> void:
 	match group:
 		"grass", "wool":
-			for i in range(18):
+			for i in range(_n):
 				var r := rng.randf()
 				if r < 0.32:
 					var h := 1 + (1 if r < 0.12 else 0)
 					_px(x0 + float(i) * T, y0 - float(h) * T, cap[3] if r < 0.16 else cap[2], 1.0, float(h))
 		"frost":
 			var i := rng.randi_range(0, 6)
-			while i < 16:
+			while i < _n - 2:
 				var w := rng.randi_range(3, 6)
-				_px(x0 + float(i) * T, y0 - T, cap[3], float(mini(w, 18 - i)), 1.0)
+				_px(x0 + float(i) * T, y0 - T, cap[3], float(mini(w, _n - i)), 1.0)
 				if w > 3:
-					_px(x0 + float(i + 1) * T, y0 - 2.0 * T, cap[3], float(mini(w - 2, 17 - i)), 1.0)
+					_px(x0 + float(i + 1) * T, y0 - 2.0 * T, cap[3], float(mini(w - 2, _n - 1 - i)), 1.0)
 				i += w + rng.randi_range(2, 6)
 		"desert":
-			for i in range(18):
+			for i in range(_n):
 				if rng.randf() < 0.12:
 					_px(x0 + float(i) * T, y0 - T, cap[2])
 
@@ -301,5 +309,35 @@ func _hang(group: String, x: float, y: float, rng: RandomNumberGenerator, cap: A
 				_px(x + float(i) * 3.0 * T, y, Color("b38f30"), 1.0, 3.0)
 
 func _draw() -> void:
+	if not voxel:
+		for r in _rects:
+			draw_rect(r[0], r[1])
+		return
+	# Würfel: erst alle belegten Zellen sammeln, dann je Zelle mit Fase
+	# zeichnen (Oberkante hell, wenn darüber frei; Unterkante dunkel).
+	var cells := {}
+	var order: Array = []
 	for r in _rects:
-		draw_rect(r[0], r[1])
+		var rect: Rect2 = r[0]
+		var cw := maxi(1, int(round(rect.size.x / T)))
+		var ch := maxi(1, int(round(rect.size.y / T)))
+		for j in range(ch):
+			for i in range(cw):
+				var key := Vector2i(int(round(rect.position.x / T)) + i, int(round(rect.position.y / T)) + j)
+				if not cells.has(key):
+					order.append(key)
+				cells[key] = r[1]
+	var line := 1.0
+	for raw in order:
+		var k: Vector2i = raw
+		var c: Color = cells[k]
+		var j := (PixelTiles.hash01(k.x, k.y, 3) - 0.5) * 0.1
+		c = c.lightened(j) if j > 0.0 else c.darkened(-j)
+		var pos := Vector2(float(k.x) * T, float(k.y) * T)
+		draw_rect(Rect2(pos, Vector2(T, T)), c)
+		if not cells.has(k + Vector2i(0, -1)):
+			draw_rect(Rect2(pos, Vector2(T, line)), c.lightened(0.28))
+		if not cells.has(k + Vector2i(0, 1)):
+			draw_rect(Rect2(pos + Vector2(0.0, T - line), Vector2(T, line)), c.darkened(0.3))
+		if not cells.has(k + Vector2i(1, 0)):
+			draw_rect(Rect2(pos + Vector2(T - line, 0.0), Vector2(line, T)), c.darkened(0.18))

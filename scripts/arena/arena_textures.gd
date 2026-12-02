@@ -23,7 +23,7 @@ static func span_tiles(kind: String) -> int:
 ## Level-Grafik "pixel": in der Draufsicht mehr Natur (zwei Bodenvarianten
 ## weich gemischt, Deko in ArenaView3D), aber ohne Pixel-Filter.
 static func pixel_mode() -> bool:
-	return GameSettings.level_style == "pixel"
+	return GameSettings.textured_levels()
 
 static func get_texture(kind: String, base: Color, variant: int = 0) -> Texture2D:
 	var key := "%s_%s_%d" % [kind, base.to_html(), variant]

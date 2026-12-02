@@ -47,7 +47,85 @@ void fragment() {
 }
 """
 
+## Level-Grafik "voxel": Seitenflächen in Würfel-Reihen (Kantenlänge VOXEL
+## entlang der Kante, VOXEL_LAYERS Lagen nach hinten), mit Fugen und leichter
+## Helligkeitsschwankung je Würfel. Der Generator setzt das Flag vor dem Bau.
+const VOXEL: float = 6.0
+const VOXEL_LAYERS: float = 5.0
+# Diorama-Blick: Der Fluchtpunkt liegt um diesen Anteil der Bildhöhe über der
+# Bildmitte. So schaut man von leicht oben auf das Level und sieht die
+# Oberseiten aller Plattformen (wie ein Modell auf dem Tisch).
+const VOXEL_LIFT: float = 0.6
+const VOXEL_FAR_SCALE: float = 0.91
+const VOXEL_SHADER_CODE: String = """
+shader_type canvas_item;
+render_mode unshaded;
+uniform vec2 center = vec2(0.0);
+uniform float far_scale = 0.94;
+uniform float vox = 6.0;
+uniform float layers = 5.0;
+uniform float max_depth = 60.0;
+varying vec2 front;
+varying float face;
+void vertex() {
+	vec2 world = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
+	front = VERTEX;
+	face = UV.y;
+	// Tiefe wie im Guckkasten, aber gedeckelt: kleine Objekte (Kisten,
+	// Fässer) bleiben Würfel statt langer Balken.
+	vec2 to_c = center - world;
+	float dist = max(length(to_c), 0.001);
+	vec2 back = world + to_c * min(1.0 - far_scale, max_depth / dist);
+	float depth = UV.x;
+	if (UV.y < 50.0) {
+		vec2 n = mat2(MODEL_MATRIX[0].xy, MODEL_MATRIX[1].xy) * vec2(cos(UV.y), sin(UV.y));
+		if (dot(n, center - world) <= 0.0) {
+			depth = 0.0;
+		}
+	}
+	world = mix(world, back, depth);
+	VERTEX = (inverse(MODEL_MATRIX) * vec4(world, 0.0, 1.0)).xy;
+}
+void fragment() {
+	vec4 col = COLOR;
+	if (face < 50.0) {
+		vec2 n = vec2(cos(face), sin(face));
+		float along = abs(n.y) > abs(n.x) ? front.x : front.y;
+		float a = along / vox;
+		float d = UV.x * layers;
+		vec2 cell = vec2(floor(a + 0.001), floor(d));
+		vec2 f = vec2(a - floor(a + 0.001), fract(d));
+		float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+		col.rgb *= 0.93 + 0.14 * h + step(0.93, h) * 0.12;
+		// Fugen: zwischen Würfeln entlang der Kante und zwischen den Lagen.
+		float ea = min(f.x, 1.0 - f.x) / max(fwidth(a), 0.0001);
+		float ed = (1.0 - f.y) / max(fwidth(d), 0.0001);
+		float eb = f.y / max(fwidth(d), 0.0001);
+		col.rgb *= mix(0.78, 1.0, clamp(ea - 0.4, 0.0, 1.0));
+		col.rgb *= mix(0.84, 1.0, clamp(ed - 0.4, 0.0, 1.0));
+		col.rgb *= mix(1.12, 1.0, clamp(eb - 0.8, 0.0, 1.0));
+	}
+	COLOR = col;
+}
+"""
+
+# Größte Tiefe in Pixeln: Level-Blöcke und einzelne Objekte.
+const VOXEL_MAX_DEPTH: float = 58.0
+const VOXEL_OBJECT_DEPTH: float = 26.0
+
+static var voxel: bool = false
 static var _material: ShaderMaterial = null
+static var _voxel_material: ShaderMaterial = null
+static var _voxel_object_material: ShaderMaterial = null
+
+## Material für einzeln angehängte Objekte (im Voxel-Modus flacher).
+static func object_material() -> ShaderMaterial:
+	if not voxel:
+		return shared_material()
+	if _voxel_object_material == null:
+		_voxel_object_material = shared_material().duplicate() as ShaderMaterial
+		_voxel_object_material.set_shader_parameter("max_depth", VOXEL_OBJECT_DEPTH)
+	return _voxel_object_material
 static var _avg_cache: Dictionary = {}
 
 var _st_vertices := PackedVector2Array()
@@ -63,6 +141,17 @@ var _backdrop_limit: Vector2 = Vector2.ZERO
 static var fog: Color = Color(0.05, 0.07, 0.12)
 
 static func shared_material() -> ShaderMaterial:
+	if voxel:
+		if _voxel_material == null:
+			var vshader := Shader.new()
+			vshader.code = VOXEL_SHADER_CODE
+			_voxel_material = ShaderMaterial.new()
+			_voxel_material.shader = vshader
+			_voxel_material.set_shader_parameter("far_scale", VOXEL_FAR_SCALE)
+			_voxel_material.set_shader_parameter("vox", VOXEL)
+			_voxel_material.set_shader_parameter("layers", VOXEL_LAYERS)
+			_voxel_material.set_shader_parameter("max_depth", VOXEL_MAX_DEPTH)
+		return _voxel_material
 	if _material == null:
 		var shader := Shader.new()
 		shader.code = SHADER_CODE
@@ -192,7 +281,7 @@ static func attach(parent: CanvasItem, points: PackedVector2Array, base: Color, 
 	var mi := MeshInstance2D.new()
 	mi.name = "Depth"
 	mi.mesh = _make_mesh(verts, colors, uvs)
-	mi.material = shared_material()
+	mi.material = object_material()
 	mi.z_index = Z_DEPTH + 1
 	mi.z_as_relative = false
 	parent.add_child(mi)
@@ -209,7 +298,13 @@ func _process(_delta: float) -> void:
 	if cam == null:
 		return
 	var center := cam.get_screen_center_position()
-	shared_material().set_shader_parameter("center", center)
+	if _material != null:
+		_material.set_shader_parameter("center", center)
+	if _voxel_material != null:
+		var lift := get_viewport().get_visible_rect().size.y / maxf(0.01, cam.zoom.y) * VOXEL_LIFT
+		_voxel_material.set_shader_parameter("center", center - Vector2(0.0, lift))
+		if _voxel_object_material != null:
+			_voxel_object_material.set_shader_parameter("center", center - Vector2(0.0, lift))
 	if _backdrop != null and is_instance_valid(_backdrop):
 		var shift := (center - _map_center) * BACKDROP_FOLLOW
 		shift.x = clampf(shift.x, -_backdrop_limit.x, _backdrop_limit.x)

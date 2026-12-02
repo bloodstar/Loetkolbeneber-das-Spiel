@@ -1,5 +1,6 @@
 class_name PixelParallax
 extends Node2D
+const VoxelBake := preload("res://scripts/level/voxel_bake.gd")
 
 ## Pixeliger Parallax-Hintergrund für die Seitenansicht (Level-Grafik "pixel").
 ## Drei Ebenen je Biom (fern, mitte, nah), zur Laufzeit als Pixelbilder
@@ -22,6 +23,8 @@ class Layer:
 	var home: Vector2
 
 var _layers: Array = []
+# Level-Grafik "voxel": Ebenen aus Würfeln (2 x 2 Texel je Würfel, gefast).
+var voxel: bool = false
 var _map_center: Vector2 = Vector2.ZERO
 
 ## Ebenen je Biom: [Art, Höhe in Texeln, Mitlauf, Nebel 0..1].
@@ -57,7 +60,7 @@ func setup(biome: String, horizon: Color, canvas_size: Vector2, map_rect: Rect2)
 	for spec in specs:
 		var kind: String = spec[0]
 		var h: int = spec[1]
-		var tex := _texture(biome, kind, h, horizon, float(spec[3]))
+		var tex := _texture(biome, kind, h, horizon, float(spec[3]), voxel)
 		var sp := Sprite2D.new()
 		sp.texture = tex
 		sp.centered = false
@@ -97,8 +100,8 @@ func _process(_delta: float) -> void:
 static func _fogged(c: Color, horizon: Color, fog: float) -> Color:
 	return c.lerp(horizon, fog)
 
-static func _texture(biome: String, kind: String, h: int, horizon: Color, fog: float) -> Texture2D:
-	var key := "%s|%s|%s" % [biome, kind, horizon.to_html()]
+static func _texture(biome: String, kind: String, h: int, horizon: Color, fog: float, vox: bool = false) -> Texture2D:
+	var key := "%s|%s|%s|%s" % [biome, kind, horizon.to_html(), vox]
 	if _cache.has(key):
 		return _cache[key]
 	var cols: Array = COLORS.get(biome, COLORS["forest"]).get(kind, ["444444", "666666", "222222"])
@@ -109,7 +112,15 @@ static func _texture(biome: String, kind: String, h: int, horizon: Color, fog: f
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(biome + kind)
 	_paint(img, kind, h, c0, c1, c2, rng)
-	img.resize(W * PX, h * PX, Image.INTERPOLATE_NEAREST)
+	if vox:
+		# Würfel aus 2 x 2 Texeln, in der Ferne flacher gefast (Nebel).
+		var grid := VoxelBake.downsample(img, 2)
+		var baked := VoxelBake.bake(grid, PX * 2, {"open_bottom": false, "open_left": false, "open_right": false, "edge": 1.0 - fog * 0.8, "jitter": 0.03, "inner": 0.0, "seed": hash(kind) % 1000})
+		# Unten ggf. auf die Pixelhöhe beschneiden/auffüllen (ungerade Höhen).
+		img = Image.create(W * PX, h * PX, false, Image.FORMAT_RGBA8)
+		img.blit_rect(baked, Rect2i(0, 0, mini(baked.get_width(), W * PX), mini(baked.get_height(), h * PX)), Vector2i.ZERO)
+	else:
+		img.resize(W * PX, h * PX, Image.INTERPOLATE_NEAREST)
 	var tex := ImageTexture.create_from_image(img)
 	_cache[key] = tex
 	return tex
