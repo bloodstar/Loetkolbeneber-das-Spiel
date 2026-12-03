@@ -1675,6 +1675,11 @@ func _physics_process(delta: float) -> void:
 					_fx("sound", {"snd": ["bounce", 0.3, 3.0]})
 	
 	# Gravity & Movement
+	# Seitenansicht: Bodenhaftung über kleine Hügel-Rampen hinweg (bergab nicht
+	# abheben). Beim Springen greift sie nicht (Godot schnappt nur ohne
+	# Aufwärtsbewegung). Draufsicht/Schwerelos: Standard.
+	floor_snap_length = 1.0 if ArenaMode.active or LevelGenerator.zero_g else 8.0
+	# Gravity & Movement
 	if ArenaMode.active:
 		ArenaMotion.vertical_step(self, delta)
 	elif LevelGenerator.zero_g:
