@@ -646,8 +646,8 @@ Der Host wählt die Map unter **Regeln → Spielfeld**. **Zufällig** zieht pro 
 | Map | Art | Besonderheiten |
 | :--- | :--- | :--- |
 | **Grasarena** | Arena | Luftige Balken, zentrale Wippe, Kisten, Ranken. Der Mittelbalken hat eine Falltür über den Stacheln, Hebel unter den Seitenbalken öffnen sie für 4 s |
-| **Wüstenruine** | Arena | Offene Sandinseln, Kettenplattformen, TNT. Felsvorhänge trennen die Spawns vom Boden der Mitte, unter der Ruine hängt ein Felsbrocken, der auf die Plattform darunter stürzt |
-| **Eisgrotte** | Arena | Glatte Eisflächen, schwebende Wippe, Kistenstapel. Felsvorhänge am Boden, Felszapfen unter den oberen Plattformen |
+| **Wüstenruine** | Arena | Offene Sandinseln, Kettenplattformen, TNT. Zerklüftete Felsbuckel am Boden sperren den Weg zur Mitte, unter der Ruine hängt ein Felszapfen, der auf die Plattform darunter stürzt |
+| **Eisgrotte** | Arena | Glatte Eisflächen, Kistenstapel. Ein zerklüfteter Eisberg füllt die Mitte: drüberklettern, durchschießen oder unten durch die Röhre. Seine Form wechselt jede Runde |
 | **Neonfabrik** | Arena | Technik-Balken, Ketten, Kisten, Powerups. Hebel unter den Einweg-Stegen schalten 4 s lang einen senkrechten Laser durch die Mitte |
 | **Weite Wiese** | Arena | Wenige Plattformen, viel Platz für Duelle |
 | **Wolkeninsel** | Arena | Kleine Wolkeninseln, weite Sprünge, Wolkenfähre |
@@ -708,7 +708,7 @@ Auf Autoscroll-Maps (Seitenansicht und die Arena-Karte *Rennstrecke*) fährt ein
 | Objekt | Verhalten |
 | :--- | :--- |
 | **Zerstörbare Blöcke** | Halten 3 Treffer, dann weg. TNT-Explosionen beschädigen sie auch |
-| **Felsen** | Zerstörbare Felswände und -brocken, je Kachel 3 Treffer; angeschlagene Kacheln werden dunkler. Wegschießen öffnet neue Wege. **Einsturz:** Was aus zerstörbaren Kacheln keinen Kontakt mehr zu festem Gelände hat (Boden, Plattform, Steg, Kartenrand), wackelt kurz und fällt, bis es aufliegt. Wer darunter steht, nimmt 30 Schaden, wird weggeschubst und der Brocken zerschellt an ihm. Gilt auch für normale zerstörbare Blöcke. Der Host entscheidet, online fällt alles bei allen gleich |
+| **Felsen** | Zerstörbare, natürlich geformte Felsmassive (Berge, Buckel, Überhänge, Zapfen) mit Gesteinsschichten, je Kachel 3 Treffer; angeschlagene Kacheln werden dunkler. Wegschießen öffnet neue Wege. **Einsturz:** Was aus zerstörbaren Kacheln keinen Kontakt mehr zu festem Gelände hat (Boden, Plattform, Steg, Kartenrand), wackelt kurz und fällt, bis es aufliegt. Wer darunter steht, nimmt 30 Schaden, wird weggeschubst und der Brocken zerschellt an ihm. Gilt auch für normale zerstörbare Blöcke. Der Host entscheidet, online fällt alles bei allen gleich |
 | **Starke Ranken** | Brechen nur durch Beschuss, wachsen nach 8 s nach |
 | **Schwache Ranken** | Brechen beim Drüberlaufen, wachsen nach 4,5 s nach |
 | **Eisflächen** | Rutschig, wenig Reibung |
