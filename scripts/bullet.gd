@@ -500,6 +500,10 @@ func _handle_collision(collision: KinematicCollision2D) -> void:
 		return
 
 	# Treffer auf zerstörbare Tiles und Ranken
+	if collider.has_method("hit_tile_at"):
+		collider.hit_tile_at(damage, collision.get_position())
+		_explode_and_destroy()
+		return
 	if collider.has_method("hit_tile"):
 		collider.hit_tile(damage)
 		_explode_and_destroy()
@@ -826,7 +830,9 @@ static func _is_destructible_body(node: Node) -> bool:
 
 # Löst den Treffer an einem durchschossenen Hindernis aus.
 func _hit_pierced_body(node: Node, hit_pos: Vector2, hit_velocity: Vector2) -> void:
-	if node.has_method("hit_tile"):
+	if node.has_method("hit_tile_at"):
+		node.hit_tile_at(damage, hit_pos)
+	elif node.has_method("hit_tile"):
 		node.hit_tile(damage)
 	elif node.has_method("hit_crate"):
 		node.hit_crate(self)
