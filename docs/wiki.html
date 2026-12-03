@@ -2674,14 +2674,16 @@ den Seitenbalken öffnen sie für 4 s</td>
 <tr class="even">
 <td style="text-align: left;"><strong>Wüstenruine</strong></td>
 <td style="text-align: left;">Arena</td>
-<td style="text-align: left;">Offene Sandinseln, Kettenplattformen,
-TNT</td>
+<td style="text-align: left;">Offene Sandinseln, Kettenplattformen, TNT.
+Felsvorhänge trennen die Spawns vom Boden der Mitte, unter der Ruine
+hängt ein Felsbrocken, der auf die Plattform darunter stürzt</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong>Eisgrotte</strong></td>
 <td style="text-align: left;">Arena</td>
 <td style="text-align: left;">Glatte Eisflächen, schwebende Wippe,
-Kistenstapel</td>
+Kistenstapel. Felsvorhänge am Boden, Felszapfen unter den oberen
+Plattformen</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;"><strong>Neonfabrik</strong></td>
@@ -2959,55 +2961,67 @@ weg.</li>
 <tbody>
 <tr class="odd">
 <td style="text-align: left;"><strong>Zerstörbare Blöcke</strong></td>
-<td style="text-align: left;">Halten 3 Treffer, dann weg</td>
+<td style="text-align: left;">Halten 3 Treffer, dann weg.
+TNT-Explosionen beschädigen sie auch</td>
 </tr>
 <tr class="even">
+<td style="text-align: left;"><strong>Felsen</strong></td>
+<td style="text-align: left;">Zerstörbare Felswände und -brocken, je
+Kachel 3 Treffer; angeschlagene Kacheln werden dunkler. Wegschießen
+öffnet neue Wege. <strong>Einsturz:</strong> Was aus zerstörbaren
+Kacheln keinen Kontakt mehr zu festem Gelände hat (Boden, Plattform,
+Steg, Kartenrand), wackelt kurz und fällt, bis es aufliegt. Wer darunter
+steht, nimmt 30 Schaden, wird weggeschubst und der Brocken zerschellt an
+ihm. Gilt auch für normale zerstörbare Blöcke. Der Host entscheidet,
+online fällt alles bei allen gleich</td>
+</tr>
+<tr class="odd">
 <td style="text-align: left;"><strong>Starke Ranken</strong></td>
 <td style="text-align: left;">Brechen nur durch Beschuss, wachsen nach 8
 s nach</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Schwache Ranken</strong></td>
 <td style="text-align: left;">Brechen beim Drüberlaufen, wachsen nach
 4,5 s nach</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Eisflächen</strong></td>
 <td style="text-align: left;">Rutschig, wenig Reibung</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Sprungfedern</strong></td>
 <td style="text-align: left;">Katapultieren hoch in die Luft</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Portale</strong></td>
 <td style="text-align: left;">Teleportieren, danach 10 s weg</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Herz-Blöcke</strong></td>
 <td style="text-align: left;">Von unten anspringen oder anschießen: +30
 HP</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Stacheln</strong></td>
 <td style="text-align: left;">Schaden und Wegschleudern</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Wippe</strong></td>
 <td style="text-align: left;">Kippt unter Gewicht, Schüssen und
 Explosionen, federt zurück</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Kettenplattform</strong></td>
 <td style="text-align: left;">Hängt an Ketten und schwingt</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Einweg-Steg</strong></td>
 <td style="text-align: left;">Dünner Steg mit kleinen Pfeilen darunter:
 von unten durchspringen, oben landen. Mit <code>S</code> /
 <code>↓</code> fällst du hindurch. Schüsse von unten fliegen durch</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Kistenkette</strong></td>
 <td style="text-align: left;">Kisten verschiedener Größe an Ketten,
 gespannt zwischen Plattformen oder vom Kartenrand, oder frei hängend.
@@ -3017,37 +3031,37 @@ die Kette dort und die Teile fallen. Explosionen und Kugeln schubsen
 Glieder nur, sie reißen sie nicht. Beim Spawn schwingt die Kette
 gedämpft in ihre Ruhelage</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Kettengitter</strong></td>
 <td style="text-align: left;">Netz aus Ketten mit Kisten an den
 Kreuzungen (Gitterzaun). Jedes Kettenstück reißt einzeln, eine zerstörte
 Kreuzungskiste löst die angrenzenden Stücke</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Pyramide</strong></td>
 <td style="text-align: left;">Großes hohles Dreieck: Die Schrägen sind
 begehbar, unten ist sie offen. Innen führen Einweg-Stege bis unter die
 Spitze</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Haus</strong></td>
 <td style="text-align: left;">Vier Räume: unten Türen, oben Fenster,
 Einweg-Luken in der Zwischendecke über kleinen Plattformen. Außen führen
 Leisten zum Fenster und aufs Satteldach</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Aufzug / Fähre</strong></td>
 <td style="text-align: left;">Fährt zwischen zwei Punkten und nimmt dich
 mit</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Drehbalken</strong></td>
 <td style="text-align: left;">Dreht sich gleichmäßig um seine Nabe
 (Uhrzeiger, Rührbalken, Windmühlen-Kreuz). Man fährt darauf mit, bis er
 zu steil wird. Kugeln, Kisten und Fässer schiebt und schleudert er weg.
 Schüsse prallen ab wie an einer Wand</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Schalter</strong></td>
 <td style="text-align: left;"><strong>Hebel</strong> (Kasten mit Hebel)
 werden angeschossen, geschlagen oder von Explosionen umgelegt; Spieler
@@ -3063,21 +3077,21 @@ Schalter und Ziel tragen dieselbe Farbe. Bots schießen Hebel, wenn es
 dem Gegner schadet (Falltür unter ihm, Laser auf ihm) oder eine Tür im
 Weg ist, laufen zu lohnenden Platten und weichen aktiven Lasern aus</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Tür / Falltür</strong></td>
 <td style="text-align: left;">Gesteuert von Schaltern: Türen fahren nach
 oben auf, Falltüren klappen nach unten weg. Manche sind normal offen und
 schließen per Schalter. Sie schließen nie auf jemandem: Steht etwas im
 Rahmen, warten sie und blinken rot</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Laserschranke</strong></td>
 <td style="text-align: left;">Zwischen zwei Emittern. Beim Einschalten
 erst 0,6 s rote Warnlinie, dann der Strahl: 70 Schaden pro Sekunde und
 leichtes Wegstoßen. Manche Schranken sind normal an und werden per
 Schalter abgeschaltet</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Gebüsch / Rauch</strong></td>
 <td style="text-align: left;">Sichtschutz wie das hohe Gras in MOBAs:
 Wer drinsteht, sieht nach draußen ganz normal, Gegner draußen sehen ihn
@@ -3091,28 +3105,28 @@ ist. Schüsse fliegen durch. Im Neon- und Platinen-Look ist es eine
 Rauchwolke. Auf Grasarena, Weite Wiese, Wüstenruine, Eisgrotte und
 Neonfabrik</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Orbitalschlag</strong></td>
 <td style="text-align: left;">Per Schalter: derselbe Strahl wie beim
 Modifier Orbitallaser entlang einer festen Bahn (Peilmarken in
 Schalterfarbe), 1,8 s Warnung</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Fass</strong></td>
 <td style="text-align: left;">Rollt und fliegt bei Treffern weg,
 fallende Fässer machen Schaden</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>TNT-Fass</strong></td>
 <td style="text-align: left;">Blinkt 3 s nach einem Treffer, dann
 Explosion mit Kettenreaktion</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Holzkisten</strong></td>
 <td style="text-align: left;">Stapelbar, kippen um. Fallende oder
 geschleuderte Kisten machen Schaden (bis 38)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Rollende Kugeln</strong></td>
 <td style="text-align: left;">0,5, 1 oder 2 Kacheln groß, aus Gummi,
 Holz oder Eisen. Rollen Schrägen hinab und verletzen, wen sie treffen:
@@ -3126,13 +3140,13 @@ viel aus und treffen schwächer. Wer draufsteht, rollt sie weg, wer
 dagegenläuft, schiebt sie an. Wer obendrauf steht oder dagegen läuft,
 nimmt keinen Schaden</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><strong>Kettensperre</strong></td>
 <td style="text-align: left;">Hält Kugeln auf einer Schräge zurück,
 blinkt rot kurz bevor sie reißt. Reißt nach Treffern oder nach Ablauf
 der Zeit</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><strong>Powerups</strong></td>
 <td style="text-align: left;">Heilung (35 HP), Schutz (3 s
 Unverwundbarkeit), Schaden (6 s +65 %), Dauerfeuer (5 s), Auto-Angriff

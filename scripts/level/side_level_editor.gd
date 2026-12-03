@@ -24,6 +24,7 @@ const DRAW_TOOLS := [
 	["oneway", "Einweg-Steg", Color(0.85, 0.75, 0.35), "row"],
 	["blocks", "Kistenblöcke", Color(0.80, 0.52, 0.25), "row"],
 	["walls", "Wand", Color(0.42, 0.45, 0.52), "rect"],
+	["rocks", "Fels (zerstörbar)", Color(0.62, 0.42, 0.30), "rect"],
 	["spikes", "Stacheln", Color(0.90, 0.30, 0.30), "cell"],
 	["pads", "Sprungfeder", Color(0.30, 0.85, 0.45), "cell"],
 	["mystery", "Mystery-Block", Color(0.98, 0.80, 0.20), "cell"],
@@ -56,7 +57,7 @@ const OTHER_KINDS := {
 # Welche Felder eines Eintrags x- bzw. y-Koordinaten (in Kacheln) sind.
 const COORDS := {
 	"platforms": [[0, 1], [2]], "oneway": [[0, 1], [2]], "blocks": [[0, 1], [2]],
-	"walls": [[0, 1], [2, 3]], "reserve": [[0, 1], [2, 3]], "bushes": [[0, 1], [2, 3]],
+	"walls": [[0, 1], [2, 3]], "rocks": [[0, 1], [2, 3]], "reserve": [[0, 1], [2, 3]], "bushes": [[0, 1], [2, 3]],
 	"spikes": [[0], [1]], "pads": [[0], [1]], "mystery": [[0], [1]],
 	"pipes": [[0, 2], [1, 3]], "ground_gaps": [[0, 1], []],
 	"houses": [[0, 1], [2]], "pyramids": [[0], [1, 2]], "stairs": [[0, 1], []],
@@ -79,6 +80,7 @@ const FIELDS := {
 	"oneway": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1], [2, "Reihe", "i", -2, 200, 1]],
 	"blocks": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1], [2, "Reihe", "i", -2, 200, 1]],
 	"walls": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1], [2, "Reihe oben", "i", -2, 200, 1], [3, "Reihe unten", "i", -2, 200, 1]],
+	"rocks": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1], [2, "Reihe oben", "i", -2, 200, 1], [3, "Reihe unten", "i", -2, 200, 1]],
 	"reserve": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1], [2, "Reihe oben", "i", -2, 200, 1], [3, "Reihe unten", "i", -2, 200, 1]],
 	"bushes": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1], [2, "Reihe oben", "i", -2, 200, 1], [3, "Reihe unten", "i", -2, 200, 1], [4, "Stil", "s", 0, 0, 0]],
 	"spikes": [[0, "x", "i", -2, 200, 1], [1, "Reihe", "i", -2, 200, 1]],
@@ -304,7 +306,7 @@ func _rects(kind: String, e: Array) -> Array:
 			return [Rect2(float(e[0]), y, float(e[1]) - float(e[0]) + 1.0, 1.0)]
 		"oneway":
 			return [Rect2(float(e[0]), float(e[2]), float(e[1]) - float(e[0]) + 1.0, 0.35)]
-		"walls", "reserve", "bushes":
+		"walls", "rocks", "reserve", "bushes":
 			return [Rect2(float(e[0]), float(e[2]), float(e[1]) - float(e[0]) + 1.0, float(e[3]) - float(e[2]) + 1.0)]
 		"spikes", "pads", "mystery":
 			return [Rect2(float(e[0]), float(e[1]), 1.0, 1.0)]
@@ -422,7 +424,7 @@ func _validate() -> void:
 		for k in range(1, 9):
 			var cell := Vector2(float(e[0]) + 0.5, float(e[1]) - k + 0.5)
 			var hit := _hit(cell)
-			if not hit.is_empty() and hit[0] in ["platforms", "walls", "blocks"]:
+			if not hit.is_empty() and hit[0] in ["platforms", "walls", "blocks", "rocks"]:
 				blocked += 1
 				break
 	if blocked > 0:

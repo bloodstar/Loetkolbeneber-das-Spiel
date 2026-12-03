@@ -31,6 +31,9 @@ const SPAWN_SPREAD_KEEP: float = 0.7
 
 signal tile_broken(tile_id: int)
 signal tile_regrown(tile_id: int)
+## Host: Lose Kacheln ohne Halt fallen. old_ids = bisherige tile_ids, drops =
+## Fallhöhe in Kacheln je Eintrag (-1 = fällt aus der Karte).
+signal tiles_fell(old_ids: PackedInt32Array, drops: PackedInt32Array)
 
 @export var jump_pad_scene: PackedScene = preload("res://scenes/level/jump_pad.tscn")
 @export var warp_pipe_scene: PackedScene = preload("res://scenes/level/warp_pipe.tscn")
@@ -1729,8 +1732,15 @@ const LAYOUTS: Dictionary = {
 		"spikes": [[21, 22]],
 		"pipes": [[1, 22, 42, 22]],
 		"chains": [[6.0, 1, 7, 4]],
-		# Dürre Sträucher am Boden und mitten auf der großen Ruine.
-		"bushes": [[11, 14, 21, 22], [20, 23, 18, 19]],
+		# Felsen: ein Vorhang unter dem Einweg-Steg trennt den Spawn vom Boden
+		# der Mitte (unten freischießen öffnet einen Tunnel, der Rest hängt
+		# weiter am Steg). Unter der mittleren Ruine hängt ein 4 x 3 Brocken:
+		# die obere Reihe wegschießen, dann kracht er auf die
+		# Plattform darunter.
+		"rocks": [[11, 12, 18, 22], [20, 21, 15, 17]],
+		# Dürre Sträucher am Boden und am Rand der großen Ruine (die Mitte
+		# bleibt frei: dort landet der Felsbrocken).
+		"bushes": [[13, 14, 21, 22], [17, 18, 18, 19]],
 	},
 	"eisgrotte": {
 		"mirror": true,
@@ -1742,7 +1752,10 @@ const LAYOUTS: Dictionary = {
 		"pipes": [[1, 22, 42, 22]],
 		"seesaws": [[22.0, 14, 6]],
 		"chains": [[22.0, 0, 6, 4]],
-		"bushes": [[9, 12, 21, 22], [13, 15, 12, 13]],
+		# Eisfels: Vorhang unter dem Steg (Reihe 17) bis zum Boden und ein
+		# Eiszapfen unter der oberen Plattform, der auf die mittlere fällt.
+		"rocks": [[10, 11, 18, 22], [14, 15, 9, 11]],
+		"bushes": [[12, 14, 21, 22], [12, 13, 12, 13]],
 	},
 	"neonfabrik": {
 		"mirror": true,
@@ -2224,6 +2237,9 @@ func _build_layout(layout: Dictionary) -> void:
 			var mx := _layout_mirror_x(tx)
 			if mirror and mx != tx and not _special_cells.has(Vector2i(mx, int(entry[2]))):
 				_spawn_special_tile(mx, int(entry[2]), SpecialTile.Kind.DESTRUCTIBLE)
+	for entry in layout.get("rocks", []):
+		_build_rock_rect(int(entry[0]), int(entry[1]), int(entry[2]), int(entry[3]), mirror)
+	_refresh_rock_looks()
 	for entry in layout.get("mystery", []):
 		_for_mirrored(int(entry[0]), mirror, func(x: int) -> void: _spawn_mystery_block(x, int(entry[1])))
 	for entry in layout.get("pads", []):
@@ -3403,11 +3419,12 @@ func _apply_pixel_style(level_seed: int) -> void:
 	add_child(dressing)
 	dressing.setup(pixel_biome, _tile_sprites, blocked, map_w, map_h, TILE_SIZE, level_seed if level_seed != 0 else 1)
 
-func _spawn_special_tile(tx: int, ty: int, kind: int) -> void:
+func _spawn_special_tile(tx: int, ty: int, kind: int, rock: bool = false) -> void:
 	var tile_id := ty * map_w + tx
 	var tile: SpecialTile = special_tile_scene.instantiate()
 	tile.tile_id = tile_id
 	tile.kind = kind
+	tile.rock = rock and kind == SpecialTile.Kind.DESTRUCTIBLE
 	match kind:
 		SpecialTile.Kind.STRONG_VINE:
 			tile.regrow_time = 8.0
@@ -3428,6 +3445,9 @@ func _spawn_special_tile(tx: int, ty: int, kind: int) -> void:
 				tile.tile_texture = PixelProps.vine(false, pv)
 			_:
 				tile.tile_texture = PixelProps.destructible(pixel_biome, pv)
+	if tile.rock:
+		# Vorläufig rundum offen; _refresh_rock_looks() setzt die Kanten.
+		tile.tile_texture = PixelProps.rock(pixel_biome, 15, _rock_variant(tx, ty))
 	tile.position = Vector2((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE)
 	add_child(tile)
 	tile.add_depth(LevelDepth.average_color(tile.tile_texture), LevelDepth.average_color(tile.tile_texture, true))
@@ -3438,6 +3458,7 @@ func _spawn_special_tile(tx: int, ty: int, kind: int) -> void:
 
 func _on_special_tile_broken(tile_id: int) -> void:
 	tile_broken.emit(tile_id)
+	_after_tile_change(tile_id)
 
 func _on_special_tile_regrown(tile_id: int) -> void:
 	tile_regrown.emit(tile_id)
@@ -3446,6 +3467,7 @@ func apply_network_tile_broken(tile_id: int) -> void:
 	var tile := _special_tiles.get(tile_id, null) as SpecialTile
 	if tile and is_instance_valid(tile):
 		tile.apply_network_break()
+		_after_tile_change(tile_id)
 
 func apply_network_tile_regrown(tile_id: int) -> void:
 	var tile := _special_tiles.get(tile_id, null) as SpecialTile
@@ -4769,3 +4791,214 @@ func get_ball_count() -> int:
 		if is_instance_valid(node) and not node.is_queued_for_deletion():
 			count += 1
 	return count
+
+
+# --- Felsen und Einsturz --------------------------------------------------------
+
+## Layout-Key "rocks": [x0, x1, y0, y1] Rechteck aus zerstörbarem Fels.
+## Felsen sind normale zerstörbare Kacheln (SpecialTile, rock = true) mit
+## Felsoptik. Wird eine Kachel zerstört, fallen alle zerstörbaren Kacheln, die
+## über ihre Nachbarn keinen Kontakt mehr zu festem Gelände haben.
+func _build_rock_rect(x0: int, x1: int, y0: int, y1: int, mirror: bool) -> void:
+	for ty in range(mini(y0, y1), maxi(y0, y1) + 1):
+		for tx in range(mini(x0, x1), maxi(x0, x1) + 1):
+			_spawn_rock_cell(tx, ty)
+			if mirror:
+				_spawn_rock_cell(_layout_mirror_x(tx), ty)
+
+func _spawn_rock_cell(tx: int, ty: int) -> void:
+	var cell := Vector2i(tx, ty)
+	if tx < 0 or ty < 0 or tx >= map_w or ty >= map_h:
+		return
+	if _special_cells.has(cell) or _solid_cells.has(cell) or _object_cells.has(cell):
+		return
+	_spawn_special_tile(tx, ty, SpecialTile.Kind.DESTRUCTIBLE, true)
+
+func _rock_variant(tx: int, ty: int) -> int:
+	return int(PixelTiles.hash01(tx, ty, 61) * 4.0)
+
+func _intact_rock_at(cell: Vector2i) -> bool:
+	if cell.x < 0 or cell.y < 0 or cell.x >= map_w or cell.y >= map_h:
+		return false
+	var tile := _special_tiles.get(cell.y * map_w + cell.x, null) as SpecialTile
+	return tile != null and is_instance_valid(tile) and tile.rock and not tile.is_broken
+
+## Kanten der Felskacheln neu setzen: Nur Seiten ohne Fels daneben bekommen
+## Kante und runde Ecken. cells = nur diese Zellen und ihre Nachbarn (leer =
+## alle Felsen).
+func _refresh_rock_looks(cells: Array = []) -> void:
+	var todo: Dictionary = {}
+	if cells.is_empty():
+		for raw in _special_tiles.values():
+			var t := raw as SpecialTile
+			if t != null and is_instance_valid(t) and t.rock:
+				todo[_tile_cell(t.tile_id)] = true
+	else:
+		for raw_cell in cells:
+			var c: Vector2i = raw_cell
+			for d in [Vector2i.ZERO, Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+				todo[c + d] = true
+	for raw_cell in todo.keys():
+		var cell: Vector2i = raw_cell
+		if not _intact_rock_at(cell):
+			continue
+		var mask := 0
+		if not _intact_rock_at(cell + Vector2i.UP):
+			mask |= PixelTiles.TOP
+		if not _intact_rock_at(cell + Vector2i.DOWN):
+			mask |= PixelTiles.BOTTOM
+		if not _intact_rock_at(cell + Vector2i.LEFT):
+			mask |= PixelTiles.LEFT
+		if not _intact_rock_at(cell + Vector2i.RIGHT):
+			mask |= PixelTiles.RIGHT
+		var tile := _special_tiles[cell.y * map_w + cell.x] as SpecialTile
+		if tile.sprite:
+			tile.sprite.texture = PixelProps.rock(pixel_biome, mask, _rock_variant(cell.x, cell.y))
+
+func _tile_cell(tile_id: int) -> Vector2i:
+	return Vector2i(tile_id % map_w, tile_id / map_w)
+
+func _after_tile_change(tile_id: int) -> void:
+	_refresh_rock_looks([_tile_cell(tile_id)])
+	if Global.network_mode and not Global.is_local_host():
+		return
+	if not _collapse_queued:
+		_collapse_queued = true
+		call_deferred("_run_collapse")
+
+var _collapse_queued: bool = false
+
+## Hält diese Zelle zerstörbare Kacheln fest? Festes Gelände, Einweg-Stege,
+## Schrägen, feste Objekte und der linke/rechte Kartenrand.
+func _is_static_support(cell: Vector2i) -> bool:
+	if cell.x < 0 or cell.x >= map_w:
+		return cell.y >= 0
+	if cell.y < 0 or cell.y >= map_h:
+		return false
+	return _solid_cells.has(cell) or _object_cells.has(cell)
+
+## Host: Zusammenhängende zerstörbare Kacheln (4er-Nachbarschaft) ohne Kontakt
+## zu festem Gelände fallen, bis sie aufliegen. Untere Gruppen zuerst, damit
+## obere auf ihnen landen können. Ergebnis geht per tiles_fell an die Clients.
+func _run_collapse() -> void:
+	_collapse_queued = false
+	if ArenaMode.active or map_w <= 0:
+		return
+	var intact: Dictionary = {}    # Zelle -> SpecialTile (zerstörbar, ganz)
+	var blocking: Dictionary = {}  # Ranken (auch gebrochene: sie wachsen nach)
+	for raw in _special_tiles.values():
+		var t := raw as SpecialTile
+		if t == null or not is_instance_valid(t):
+			continue
+		var cell := _tile_cell(t.tile_id)
+		if t.kind == SpecialTile.Kind.DESTRUCTIBLE:
+			if not t.is_broken:
+				intact[cell] = t
+		else:
+			blocking[cell] = true
+	var seen: Dictionary = {}
+	var loose: Array = []  # [unterste Reihe, Zellen]
+	for raw_cell in intact.keys():
+		if seen.has(raw_cell):
+			continue
+		var comp: Array[Vector2i] = []
+		var supported := false
+		var stack: Array[Vector2i] = [raw_cell]
+		seen[raw_cell] = true
+		while not stack.is_empty():
+			var c: Vector2i = stack.pop_back()
+			comp.append(c)
+			for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+				var nb: Vector2i = c + d
+				if intact.has(nb):
+					if not seen.has(nb):
+						seen[nb] = true
+						stack.append(nb)
+				elif not supported and _is_static_support(nb):
+					supported = true
+		if not supported:
+			var bottom := -1
+			for c in comp:
+				bottom = maxi(bottom, c.y)
+			loose.append([bottom, comp])
+	if loose.is_empty():
+		return
+	loose.sort_custom(func(a, b): return int(a[0]) > int(b[0]))
+	var old_ids := PackedInt32Array()
+	var drops := PackedInt32Array()
+	for entry in loose:
+		var comp: Array[Vector2i] = entry[1]
+		var own: Dictionary = {}
+		for c in comp:
+			own[c] = true
+		var drop := 0
+		var out := false
+		while true:
+			var next := drop + 1
+			var blocked := false
+			for c in comp:
+				var t := c + Vector2i(0, next)
+				if t.y >= map_h:
+					continue
+				if own.has(t):
+					continue
+				if intact.has(t) or blocking.has(t) or _is_static_support(t):
+					blocked = true
+					break
+			if blocked:
+				break
+			drop = next
+			if _top_row_after(comp, drop) >= map_h + 1:
+				out = true
+				break
+		if drop == 0:
+			continue
+		for c in comp:
+			intact.erase(c)
+		for c in comp:
+			old_ids.append(c.y * map_w + c.x)
+			drops.append(-1 if out else drop)
+			if not out:
+				intact[c + Vector2i(0, drop)] = true
+	if old_ids.is_empty():
+		return
+	_apply_tile_fall(old_ids, drops, true)
+	tiles_fell.emit(old_ids, drops)
+
+func _top_row_after(comp: Array[Vector2i], drop: int) -> int:
+	var top := map_h * 4
+	for c in comp:
+		top = mini(top, c.y + drop)
+	return top
+
+## Host und Client: Kacheln umziehen lassen und die Fall-Animation starten.
+func _apply_tile_fall(old_ids: PackedInt32Array, drops: PackedInt32Array, authority: bool) -> void:
+	var moving: Array = []
+	var changed: Array = []
+	for i in range(old_ids.size()):
+		var old_id := old_ids[i]
+		var tile := _special_tiles.get(old_id, null) as SpecialTile
+		if tile == null or not is_instance_valid(tile) or tile.is_broken:
+			continue
+		_special_tiles.erase(old_id)
+		var old_cell := _tile_cell(old_id)
+		_special_cells.erase(old_cell)
+		changed.append(old_cell)
+		moving.append([tile, old_cell, drops[i]])
+	for m in moving:
+		var tile := m[0] as SpecialTile
+		var old_cell: Vector2i = m[1]
+		var drop: int = m[2]
+		if drop < 0:
+			tile.fall_to(tile.position + Vector2(0.0, float(map_h + 2 - old_cell.y) * TILE_SIZE), authority, true)
+			continue
+		var cell := old_cell + Vector2i(0, drop)
+		tile.tile_id = cell.y * map_w + cell.x
+		_special_tiles[tile.tile_id] = tile
+		_special_cells[cell] = true
+		changed.append(cell)
+		tile.fall_to(Vector2((cell.x + 0.5) * TILE_SIZE, (cell.y + 0.5) * TILE_SIZE), authority)
+	_refresh_rock_looks(changed)
+
+func apply_network_tiles_fell(old_ids: PackedInt32Array, drops: PackedInt32Array) -> void:
+	_apply_tile_fall(old_ids, drops, false)

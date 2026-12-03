@@ -240,11 +240,12 @@ func _apply_explosion_damage(blast_pos: Vector2, source: Node = null) -> void:
 		player.call("take_damage", explosion_damage * falloff, direction * (480.0 + 320.0 * falloff), source)
 
 func _damage_nearby_crates(blast_pos: Vector2, source: Node = null) -> void:
-	# Kettenglieder (Gruppe "chain_link") werden nur weggeschubst, Kisten und
-	# Kugeln beschädigt.
+	# Kettenglieder (Gruppe "chain_link") werden nur weggeschubst, Kisten,
+	# Kugeln, zerstörbare Blöcke und Felsen beschädigt.
 	for crate in get_tree().get_nodes_in_group("crate") + get_tree().get_nodes_in_group("chain_link") \
 			+ get_tree().get_nodes_in_group("rolling_ball") + get_tree().get_nodes_in_group("ball_gate") \
-			+ get_tree().get_nodes_in_group("space_hazard"):
+			+ get_tree().get_nodes_in_group("space_hazard") \
+			+ get_tree().get_nodes_in_group("destructible_tile"):
 		if not is_instance_valid(crate) or not crate.has_method("apply_blast"):
 			continue
 		if blast_pos.distance_to(crate.global_position) <= explosion_radius * 1.2:
