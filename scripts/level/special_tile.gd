@@ -57,6 +57,15 @@ func add_depth(base: Color, top: Color = Color(0, 0, 0, 0)) -> void:
 	else:
 		LevelDepth.attach_box(sprite, size, base, Vector2.ZERO, top)
 
+## Felsbild setzen (RockVoxels): Skalierung auf 36 px, Tiefe hängt am Sprite.
+func set_rock_texture(tex: Texture2D) -> void:
+	if sprite == null:
+		return
+	sprite.texture = tex
+	_base_sprite_scale = Vector2.ONE * (36.0 / maxf(1.0, float(tex.get_width())))
+	sprite.scale = _base_sprite_scale
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
 func _ready() -> void:
 	add_to_group("net_fx_static")
 	if tile_texture:

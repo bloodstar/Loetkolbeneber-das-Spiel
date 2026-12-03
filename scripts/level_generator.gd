@@ -29,6 +29,7 @@ const SPAWN_EDGE_MARGIN: int = 2
 # mindestens erreichen muss (1.0 = immer der entfernteste Platz).
 const SPAWN_SPREAD_KEEP: float = 0.7
 
+const RockVoxels := preload("res://scripts/level/rock_voxels.gd")
 signal tile_broken(tile_id: int)
 signal tile_regrown(tile_id: int)
 ## Host: Lose Kacheln ohne Halt fallen. old_ids = bisherige tile_ids, drops =
@@ -1247,6 +1248,7 @@ func generate_level(level_seed: int = 0, map_id: String = "", modifiers: Array[S
 	else:
 		_rng.seed = level_seed
 	_rock_seed = int(_rng.seed)
+	RockVoxels.setup(_rock_seed)
 
 	var resolved_map := map_id
 	SideLevels.clear_cache()
@@ -3596,12 +3598,11 @@ func _spawn_special_tile(tx: int, ty: int, kind: int, rock: bool = false) -> voi
 				tile.tile_texture = PixelProps.vine(false, pv)
 			_:
 				tile.tile_texture = PixelProps.destructible(pixel_biome, pv)
-	if tile.rock:
-		# Vorläufig rundum offen; _refresh_rock_looks() setzt die Kanten.
-		tile.tile_texture = PixelProps.rock(pixel_biome, 15, _rock_variant(tx, ty), ty)
 	tile.position = Vector2((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE)
 	add_child(tile)
-	tile.add_depth(LevelDepth.average_color(tile.tile_texture), LevelDepth.average_color(tile.tile_texture, true))
+	# Felsen: Bild und Tiefe kommen aus RockVoxels (_refresh_rock_looks).
+	if not tile.rock:
+		tile.add_depth(LevelDepth.average_color(tile.tile_texture), LevelDepth.average_color(tile.tile_texture, true))
 	tile.broken.connect(_on_special_tile_broken)
 	tile.regrown.connect(_on_special_tile_regrown)
 	_special_tiles[tile_id] = tile
@@ -4965,8 +4966,11 @@ func _spawn_rock_cell(tx: int, ty: int) -> void:
 		return
 	_spawn_special_tile(tx, ty, SpecialTile.Kind.DESTRUCTIBLE, true)
 
-func _rock_variant(tx: int, ty: int) -> int:
-	return int(PixelTiles.hash01(tx, ty, 61) * 4.0)
+## Für RockVoxels: intakter Fels bzw. Fels oder festes Gelände (dort bleibt
+## der Umriss gerade, der Fels sitzt bündig auf).
+func _rock_closed(c: Vector2i) -> bool:
+	return _intact_rock_at(c) or _solid_cells.has(c) or (_object_cells.has(c) and not _reserved_cells.has(c)) \
+		or c.x < 0 or c.x >= map_w or c.y >= map_h
 
 func _intact_rock_at(cell: Vector2i) -> bool:
 	if cell.x < 0 or cell.y < 0 or cell.x >= map_w or cell.y >= map_h:
@@ -4993,18 +4997,9 @@ func _refresh_rock_looks(cells: Array = []) -> void:
 		var cell: Vector2i = raw_cell
 		if not _intact_rock_at(cell):
 			continue
-		var mask := 0
-		if not _intact_rock_at(cell + Vector2i.UP):
-			mask |= PixelTiles.TOP
-		if not _intact_rock_at(cell + Vector2i.DOWN):
-			mask |= PixelTiles.BOTTOM
-		if not _intact_rock_at(cell + Vector2i.LEFT):
-			mask |= PixelTiles.LEFT
-		if not _intact_rock_at(cell + Vector2i.RIGHT):
-			mask |= PixelTiles.RIGHT
 		var tile := _special_tiles[cell.y * map_w + cell.x] as SpecialTile
 		if tile.sprite:
-			tile.sprite.texture = PixelProps.rock(pixel_biome, mask, _rock_variant(cell.x, cell.y), cell.y)
+			RockVoxels.apply(tile, cell, pixel_biome, _intact_rock_at, _rock_closed)
 
 func _tile_cell(tile_id: int) -> Vector2i:
 	return Vector2i(tile_id % map_w, tile_id / map_w)
