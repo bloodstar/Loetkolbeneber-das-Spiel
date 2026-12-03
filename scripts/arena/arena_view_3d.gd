@@ -768,41 +768,60 @@ func _sync_druid_walls() -> void:
 			continue
 		var wid := w.get_instance_id()
 		seen[wid] = true
-		var mi: MeshInstance3D = _druid_walls.get(wid, null)
-		if mi == null:
-			mi = MeshInstance3D.new()
-			mi.mesh = BoxMesh.new()
+		var n := w.seg_hp.size()
+		var holder: Node3D = _druid_walls.get(wid, null)
+		if holder == null or holder.get_child_count() != n:
+			if holder != null:
+				holder.queue_free()
+			# Je Segment ein Block mit Moos-Deckel; zerstörte Segmente verschwinden.
+			holder = Node3D.new()
 			var mat := StandardMaterial3D.new()
 			mat.roughness = 0.95
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mi.material_override = mat
-			var moss := MeshInstance3D.new()
-			moss.name = "Moss"
-			moss.mesh = BoxMesh.new()
 			var moss_mat := StandardMaterial3D.new()
 			moss_mat.roughness = 1.0
 			moss_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			moss.material_override = moss_mat
-			mi.add_child(moss)
-			add_child(mi)
-			_druid_walls[wid] = mi
+			for k in range(n):
+				var mi := MeshInstance3D.new()
+				mi.mesh = BoxMesh.new()
+				mi.material_override = mat
+				var moss := MeshInstance3D.new()
+				moss.name = "Moss"
+				moss.mesh = BoxMesh.new()
+				moss.material_override = moss_mat
+				mi.add_child(moss)
+				holder.add_child(mi)
+			add_child(holder)
+			_druid_walls[wid] = holder
 		var h := DruidWall.ARENA_HEIGHT
-		(mi.mesh as BoxMesh).size = Vector3(w.length, h, w.thickness)
-		mi.position = Vector3(w.global_position.x, w.base_z + h * 0.5, w.global_position.y)
-		mi.rotation = Vector3(0.0, -w.rotation, 0.0)
+		var sl := w.segment_len()
+		holder.position = Vector3(w.global_position.x, w.base_z, w.global_position.y)
+		holder.rotation = Vector3(0.0, -w.rotation, 0.0)
 		var col := w.base_color()
 		col.a = w.visual_alpha()
-		(mi.material_override as StandardMaterial3D).albedo_color = col
-		var moss_node := mi.get_node("Moss") as MeshInstance3D
-		(moss_node.mesh as BoxMesh).size = Vector3(w.length + 2.0, 6.0, w.thickness + 2.0)
-		moss_node.position = Vector3(0.0, h * 0.5, 0.0)
 		var moss_col := Color(0.36, 0.7, 0.26)
 		if w.element_color.a > 0.0:
 			moss_col = moss_col.lerp(Color(w.element_color.r, w.element_color.g, w.element_color.b), 0.5)
 		elif w.heal_per_sec > 0.0:
 			moss_col = Color(0.5, 0.95, 0.55)
 		moss_col.a = col.a
-		(moss_node.material_override as StandardMaterial3D).albedo_color = moss_col
+		var g := w.grow_fraction()
+		for k in range(n):
+			var mi := holder.get_child(k) as MeshInstance3D
+			mi.visible = w.segment_alive(k)
+			var f := w.segment_fraction(k)
+			# Wachsen: Segmente steigen vom Startpunkt aus nacheinander auf.
+			var cx := -w.length * 0.5 + (float(k) + 0.5) * sl
+			var reach := absf(cx - w.grow_origin) / maxf(1.0, w.length)
+			var rise := clampf(g * 1.6 - reach, 0.05, 1.0)
+			var seg_h := h * rise * (0.75 + 0.25 * f)
+			(mi.mesh as BoxMesh).size = Vector3(sl - 1.5, seg_h, w.thickness * (0.85 + 0.15 * f))
+			mi.position = Vector3(cx, seg_h * 0.5, 0.0)
+			(mi.material_override as StandardMaterial3D).albedo_color = col
+			var moss_node := mi.get_node("Moss") as MeshInstance3D
+			(moss_node.mesh as BoxMesh).size = Vector3(sl + 1.0, 6.0, w.thickness + 2.0)
+			moss_node.position = Vector3(0.0, seg_h * 0.5, 0.0)
+			(moss_node.material_override as StandardMaterial3D).albedo_color = moss_col
 	for wid in _druid_walls.keys():
 		if not seen.has(wid):
 			(_druid_walls[wid] as Node).queue_free()

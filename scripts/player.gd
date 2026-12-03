@@ -2934,7 +2934,11 @@ func _melee_hit_objects(dir: Vector2, damage: float, knockback: float) -> void:
 		if not (obj.has_method("hit_tile") or obj.has_method("hit_crate") or obj.has_method("hit_barrel") \
 				or obj.has_method("hit_block") or obj.has_method("take_tower_damage")):
 			continue
-		var to_obj: Vector2 = obj.global_position - global_position
+		var obj_pos: Vector2 = obj.global_position
+		if obj is DruidWall:
+			# Lange Rankenwand: zählt der nächste Punkt der Wand, nicht ihre Mitte.
+			obj_pos = (obj as DruidWall).closest_point(global_position)
+		var to_obj: Vector2 = obj_pos - global_position
 		if thrust:
 			var along := to_obj.dot(dir)
 			if along < -MELEE_OBJECT_SLACK or along > reach + MELEE_OBJECT_SLACK \
@@ -2949,12 +2953,15 @@ func _melee_hit_objects(dir: Vector2, damage: float, knockback: float) -> void:
 					continue
 		# Nur das vorderste Objekt: Was hinter einer Wand oder einem anderen
 		# Block liegt, wird nicht getroffen.
-		var ray := PhysicsRayQueryParameters2D.create(global_position, obj.global_position, 1)
+		var ray := PhysicsRayQueryParameters2D.create(global_position, obj_pos, 1)
 		ray.exclude = [get_rid(), obj.get_rid()]
 		if not space.intersect_ray(ray).is_empty():
 			continue
 		done.append(obj)
-		if obj.has_method("hit_tile"):
+		if obj.has_method("hit_tile_at"):
+			# Rankenwand: das Segment, das dem Schlag am nächsten liegt.
+			obj.hit_tile_at(damage, obj_pos)
+		elif obj.has_method("hit_tile"):
 			obj.hit_tile(damage)
 		elif obj.has_method("hit_crate"):
 			obj.hit_crate(proxy)
@@ -2969,7 +2976,7 @@ func _melee_hit_objects(dir: Vector2, damage: float, knockback: float) -> void:
 			obj.hit_block(self)
 		elif obj.has_method("take_tower_damage"):
 			obj.take_tower_damage(damage, self)
-		_spawn_blade_hit_spark(obj.global_position)
+		_spawn_blade_hit_spark(obj_pos)
 	proxy.free()
 
 # Reichweite des Schlags ab dem eigenen Mittelpunkt (ohne Zielradius).

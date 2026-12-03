@@ -279,6 +279,8 @@ func _smash_obstacles() -> void:
 		_smash_cooldowns[key] = SMASH_COOLDOWN
 		if other.has_method("hit_crate"):
 			other.hit_crate(self)
+		elif other.has_method("hit_tile_at"):
+			other.hit_tile_at(20.0, global_position)
 		else:
 			other.hit_tile(20.0)
 

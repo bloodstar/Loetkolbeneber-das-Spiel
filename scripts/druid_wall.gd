@@ -24,6 +24,12 @@ const ARENA_HEIGHT: float = 108.0
 const HIT_FLASH_TIME: float = 0.12
 # Wachsen: Die Ranken schießen in dieser Zeit vom Zielpunkt zu den Enden.
 const GROW_TIME: float = 0.28
+# Zerstörbare Segmente: Länge eines Segments (ungefähr) und Leben je Segment
+# als Anteil des Wand-Lebens. Ein zerstörtes Segment reißt eine Lücke, durch
+# die man laufen und schießen kann. Die Wand verschwindet, wenn alle
+# Segmente zerstört sind oder die Dauer abläuft.
+const SEGMENT_LEN: float = 18.0
+const SEGMENT_HP_SHARE: float = 0.45
 
 static var _next_net_id: int = 1
 
@@ -57,6 +63,11 @@ var _hit_flash: float = 0.0
 var _anim_time: float = 0.0
 var _healing_now: bool = false
 var _shape: RectangleShape2D = null
+# Segmente: Leben je Segment (Host absolut, Client 0..1) und ihre Formen.
+var seg_hp: PackedFloat32Array = PackedFloat32Array()
+var seg_max: float = 1.0
+var _seg_shapes: Array[CollisionShape2D] = []
+var _seg_flash: PackedFloat32Array = PackedFloat32Array()
 # Farbe des Elements (aus den Waffeneffekten des Besitzers) für die Optik.
 var element_color: Color = Color(0, 0, 0, 0)
 # Nur Optik (Clients): verbleibende Sekunden laut Host.
@@ -71,13 +82,63 @@ func _ready() -> void:
 		_next_net_id += 1
 	collision_layer = ArenaMode.band_mask_range(base_z, base_z + ARENA_HEIGHT) if ArenaMode.active else 1
 	collision_mask = 0
-	var col := CollisionShape2D.new()
-	_shape = RectangleShape2D.new()
-	_shape.size = Vector2(length, thickness)
-	col.shape = _shape
-	add_child(col)
+	_build_segments()
 	z_index = 1
 	queue_redraw()
+
+## Teilt die Wand in Segmente und legt je Segment eine Kollisionsform an.
+func segment_count() -> int:
+	return maxi(2, int(round(length / SEGMENT_LEN)))
+
+func segment_len() -> float:
+	return length / float(segment_count())
+
+func _build_segments() -> void:
+	for c in _seg_shapes:
+		if is_instance_valid(c):
+			c.queue_free()
+	_seg_shapes.clear()
+	var n := segment_count()
+	var sl := segment_len()
+	if seg_hp.size() != n:
+		seg_hp.resize(n)
+		seg_max = maxf(1.0, max_hp * SEGMENT_HP_SHARE) if not is_replica else 1.0
+		for i in range(n):
+			seg_hp[i] = seg_max
+	_seg_flash.resize(n)
+	_shape = RectangleShape2D.new()
+	_shape.size = Vector2(sl + 0.5, thickness)
+	for i in range(n):
+		var col := CollisionShape2D.new()
+		col.shape = _shape
+		col.position = Vector2(-length * 0.5 + (float(i) + 0.5) * sl, 0.0)
+		col.disabled = seg_hp[i] <= 0.0
+		add_child(col)
+		_seg_shapes.append(col)
+
+func segment_alive(i: int) -> bool:
+	return i >= 0 and i < seg_hp.size() and seg_hp[i] > 0.0
+
+## Segment unter einem Punkt (Weltkoordinaten), geklemmt auf die Wand.
+func segment_at(world_pos: Vector2) -> int:
+	var lx := to_local(world_pos).x
+	return clampi(int(floor((lx + length * 0.5) / segment_len())), 0, seg_hp.size() - 1)
+
+## Nächster Punkt auf der Mittellinie eines lebenden Segments (für Nahkampf).
+func closest_point(world_pos: Vector2) -> Vector2:
+	var lx := clampf(to_local(world_pos).x, -length * 0.5, length * 0.5)
+	var i := clampi(int(floor((lx + length * 0.5) / segment_len())), 0, seg_hp.size() - 1)
+	if not segment_alive(i):
+		for d in range(1, seg_hp.size()):
+			if segment_alive(i - d):
+				i -= d
+				break
+			if segment_alive(i + d):
+				i += d
+				break
+		var sl := segment_len()
+		lx = clampf(lx, -length * 0.5 + float(i) * sl, -length * 0.5 + float(i + 1) * sl)
+	return to_global(Vector2(lx, 0.0))
 
 func setup(owner: Player, wall_length: float, wall_thickness: float, wall_duration: float, wall_hp: float) -> void:
 	owner_player = owner
@@ -109,6 +170,8 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	_anim_time += delta
 	_hit_flash = maxf(0.0, _hit_flash - delta)
+	for i in range(_seg_flash.size()):
+		_seg_flash[i] = maxf(0.0, _seg_flash[i] - delta)
 	if is_replica:
 		_age += delta
 		_left = maxf(0.0, _left - delta)
@@ -151,6 +214,8 @@ func touches(p: Player) -> bool:
 	if not overlaps_height(p):
 		return false
 	var local := to_local(center)
+	if not segment_alive(clampi(int(floor((local.x + length * 0.5) / segment_len())), 0, seg_hp.size() - 1)):
+		return false
 	# Achsparallele Körperbox auf die Achsen der gedrehten Wand projiziert.
 	var c := absf(cos(rotation))
 	var sn := absf(sin(rotation))
@@ -187,14 +252,61 @@ func push_out_players() -> void:
 
 # --- Schaden ---
 
-# Wird von Kugeln (Bullet._handle_collision) und Nahkampf aufgerufen.
+# Ohne Trefferpunkt (alte Aufrufer): trifft das lebende Segment, das der
+# Wandmitte am nächsten liegt.
 func hit_tile(amount: float = 0.0) -> void:
+	var best := -1
+	var best_d := INF
+	var mid := (seg_hp.size() - 1) * 0.5
+	for i in range(seg_hp.size()):
+		if seg_hp[i] > 0.0 and absf(float(i) - mid) < best_d:
+			best_d = absf(float(i) - mid)
+			best = i
+	if best >= 0:
+		_damage_segment(best, amount)
+
+# Kugeln, Nahkampf, Kugellawine: trifft das Segment am Trefferpunkt (oder
+# das nächste noch stehende).
+func hit_tile_at(amount: float, world_pos: Vector2) -> void:
+	var i := segment_at(world_pos)
+	if not segment_alive(i):
+		var best := -1
+		for d in range(1, seg_hp.size()):
+			for j in [i - d, i + d]:
+				if segment_alive(j):
+					best = j
+					break
+			if best >= 0:
+				break
+		i = best
+	if i >= 0:
+		_damage_segment(i, amount)
+
+func _damage_segment(i: int, amount: float) -> void:
 	if is_replica or _broken:
 		return
-	hp -= maxf(amount, 0.0)
+	seg_hp[i] = seg_hp[i] - maxf(amount, 0.0)
+	_seg_flash[i] = HIT_FLASH_TIME
 	_hit_flash = HIT_FLASH_TIME
-	if hp <= 0.0:
+	if seg_hp[i] <= 0.0:
+		seg_hp[i] = 0.0
+		_break_segment(i)
+	var total := 0.0
+	for v in seg_hp:
+		total += v
+	hp = total / maxf(1.0, seg_max * float(seg_hp.size())) * max_hp
+	if total <= 0.0:
 		crumble(true)
+
+func _break_segment(i: int) -> void:
+	if i < _seg_shapes.size() and is_instance_valid(_seg_shapes[i]):
+		_seg_shapes[i].set_deferred("disabled", true)
+	if not is_replica and get_parent() != null:
+		var p := to_global(Vector2(-length * 0.5 + (float(i) + 0.5) * segment_len(), 0.0))
+		if ArenaMode.active:
+			p += ArenaMode.height_offset(base_z)
+		NetFx.emit(get_parent(), "ring", NetFx.with_sound(NetFx.ring_args(p,
+			Color(0.45, 0.75, 0.3, 0.8), 1.0, 1.4, 0.15, 0.25), "hit", 0.2, -8.0))
 
 ## Wand zerfällt. destroyed = durch Schaden (lauter), sonst Zeitablauf.
 func crumble(destroyed: bool) -> void:
@@ -229,7 +341,15 @@ func get_network_state() -> Dictionary:
 		"bz": base_z,
 		"web": web,
 		"go": grow_origin,
+		"segs": _seg_fractions(),
 	}
+
+func _seg_fractions() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(seg_hp.size())
+	for i in range(seg_hp.size()):
+		out[i] = clampf(seg_hp[i] / maxf(seg_max, 0.001), 0.0, 1.0)
+	return out
 
 func apply_network_state(data: Dictionary) -> void:
 	global_position = data.get("pos", global_position)
@@ -239,8 +359,9 @@ func apply_network_state(data: Dictionary) -> void:
 	if not is_equal_approx(new_len, length) or not is_equal_approx(new_th, thickness):
 		length = new_len
 		thickness = new_th
-		if _shape != null:
-			_shape.size = Vector2(length, thickness)
+		seg_hp = PackedFloat32Array()
+		if is_inside_tree():
+			_build_segments()
 	var new_hp := float(data.get("hp", 1.0))
 	if new_hp < hp / maxf(max_hp, 1.0) - 0.001:
 		_hit_flash = HIT_FLASH_TIME
@@ -252,6 +373,15 @@ func apply_network_state(data: Dictionary) -> void:
 		element_color = el
 	_healing_now = bool(data.get("heal", false))
 	heal_per_sec = 1.0 if bool(data.get("hv", false)) else 0.0
+	var segs = data.get("segs", null)
+	if (segs is PackedFloat32Array or segs is Array) and segs.size() == seg_hp.size():
+		for i in range(seg_hp.size()):
+			var v := float(segs[i])
+			if v < seg_hp[i] - 0.001:
+				_seg_flash[i] = HIT_FLASH_TIME
+			if v <= 0.0 and seg_hp[i] > 0.0 and i < _seg_shapes.size():
+				_seg_shapes[i].set_deferred("disabled", true)
+			seg_hp[i] = v
 	web = bool(data.get("web", web))
 	grow_origin = float(data.get("go", grow_origin))
 
@@ -286,124 +416,184 @@ func grow_fraction() -> float:
 	var t := clampf(_age / GROW_TIME, 0.0, 1.0)
 	return 1.0 - pow(1.0 - t, 3.0)
 
+## Anteil Leben eines Segments (0..1), für Host und Client gleich.
+func segment_fraction(i: int) -> float:
+	if i < 0 or i >= seg_hp.size():
+		return 0.0
+	return clampf(seg_hp[i] / maxf(seg_max, 0.001), 0.0, 1.0)
+
 ## Rankenwand, prozedural: drei verflochtene Stränge von Ende zu Ende,
 ## dazwischen Querfäden wie bei einem Netz, ein Knoten am Startpunkt mit
 ## Speichen, an den Enden fächern Haftwurzeln auf die Fläche. Alles wächst
-## vom Startpunkt (grow_origin) aus. Form hängt nur von Länge/Lage ab, also
-## sehen Host und Clients dasselbe.
+## vom Startpunkt (grow_origin) aus. Die Wand besteht aus Segmenten: Zerstörte
+## Segmente reißen eine Lücke mit herabhängenden Rankenenden. Die Form hängt
+## nur von Länge/Lage ab, also sehen Host und Clients dasselbe.
 func _draw() -> void:
-	# In der Arena zeigt ArenaView3D den Block; die 2D-Ebene liegt auf dem Boden.
+	# In der Arena zeigt ArenaView3D die Segmente als Blöcke.
 	if ArenaMode.active:
+		return
+	var n := seg_hp.size()
+	if n == 0:
 		return
 	var alpha := visual_alpha()
 	var half := Vector2(length, thickness) * 0.5
+	var sl := segment_len()
 	var g := grow_fraction()
 	var o := clampf(grow_origin, -half.x, half.x)
-	var x0 := lerpf(o, -half.x, g)
-	var x1 := lerpf(o, half.x, g)
-	var frac := hp_fraction()
+	var gx0 := lerpf(o, -half.x, g)
+	var gx1 := lerpf(o, half.x, g)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(length * 13.0) * 7919 + int(absf(rotation) * 1000.0)
 	var bark := base_color()
 	var vine_cols: Array[Color] = [bark, Color(0.26, 0.55, 0.2), Color(0.33, 0.66, 0.24)]
 	var widths := [4.0, 3.0, 2.4]
 	var freq := TAU / maxf(46.0, thickness * 2.6)
-	var strands: Array[PackedVector2Array] = []
-	var steps := maxi(8, int((x1 - x0) / 5.0))
+	var phases: Array[float] = []
 	for k in range(3):
-		var phase := float(k) * TAU / 3.0 + rng.randf() * 0.4
-		var pts := PackedVector2Array()
-		for i in range(steps + 1):
-			var x := lerpf(x0, x1, float(i) / float(steps))
-			var y := sin(x * freq + phase + _anim_time * 0.6 * float(k - 1)) * half.y * 0.62
-			pts.append(Vector2(x, y))
-		strands.append(pts)
-	# Leuchten unter den Strängen: Elementarwand / Lebensborke.
+		phases.append(float(k) * TAU / 3.0 + rng.randf() * 0.4)
+	var strand_y := func(k: int, x: float) -> float:
+		return sin(x * freq + phases[k] + _anim_time * 0.6 * float(k - 1)) * half.y * 0.62
 	var glow := Color(0, 0, 0, 0)
 	if element_color.a > 0.0:
 		glow = Color(element_color.r, element_color.g, element_color.b, alpha * (0.35 + 0.2 * sin(_anim_time * 5.0)))
 	elif heal_per_sec > 0.0:
 		glow = Color(0.5, 1.0, 0.55, alpha * (0.18 + 0.12 * sin(_anim_time * 3.0) + (0.25 if _healing_now else 0.0)))
-	if glow.a > 0.0:
-		for pts in strands:
-			if pts.size() > 1:
-				draw_polyline(pts, glow, 8.0, true)
-	# Dichtes Blattwerk als halbdurchsichtiges Band: Die Wand liest sich als
-	# Hindernis, die Stränge bleiben sichtbar.
-	if x1 - x0 > 2.0:
-		var fill := Color(0.2, 0.42, 0.16, alpha * (0.32 + 0.2 * frac))
-		draw_rect(Rect2(Vector2(x0, -half.y * 0.8), Vector2(x1 - x0, half.y * 1.6)), fill, true)
-	# Querfäden (Netz): zickzack zwischen oberstem und unterstem Strang.
 	var web_col := Color(0.62, 0.85, 0.45, alpha * 0.9)
-	var rung := 9.0
-	var xr := ceilf(x0 / rung) * rung
-	var flip := false
-	while xr < x1 - 2.0:
-		var ya := -half.y * 0.85
-		var yb := half.y * 0.85
-		var xa := xr
-		var xb := minf(xr + rung * 0.5, x1)
-		if flip:
-			draw_line(Vector2(xa, yb), Vector2(xb, ya), web_col, 1.2, true)
-		else:
-			draw_line(Vector2(xa, ya), Vector2(xb, yb), web_col, 1.2, true)
-		flip = not flip
-		xr += rung
-	# Hauptstränge.
-	for k in range(3):
-		var pts := strands[k]
-		if pts.size() < 2:
+	# Zusammenhängende Läufe lebender Segmente, jeweils auf den gewachsenen
+	# Bereich beschnitten.
+	var runs: Array = []
+	var i := 0
+	while i < n:
+		if not segment_alive(i):
+			i += 1
 			continue
-		var c := vine_cols[k]
-		c.a = alpha
-		draw_polyline(pts, c.darkened(0.45), widths[k] + 1.6, true)
-		draw_polyline(pts, c, widths[k], true)
-	# Haftwurzeln an den Enden, sobald die Ranken dort angekommen sind.
+		var j := i
+		while j + 1 < n and segment_alive(j + 1):
+			j += 1
+		var rx0 := maxf(-half.x + float(i) * sl, gx0)
+		var rx1 := minf(-half.x + float(j + 1) * sl, gx1)
+		if rx1 > rx0 + 0.5:
+			runs.append([rx0, rx1, i, j])
+		i = j + 1
+	for run in runs:
+		var x0: float = run[0]
+		var x1: float = run[1]
+		var steps := maxi(3, int((x1 - x0) / 5.0))
+		var strands: Array[PackedVector2Array] = []
+		for k in range(3):
+			var pts := PackedVector2Array()
+			for st in range(steps + 1):
+				var x := lerpf(x0, x1, float(st) / float(steps))
+				pts.append(Vector2(x, strand_y.call(k, x)))
+			strands.append(pts)
+		if glow.a > 0.0:
+			for pts in strands:
+				draw_polyline(pts, glow, 8.0, true)
+		# Blattwerk-Band je Segment, mit Treffer-Aufblitzen und Welke.
+		for si in range(int(run[2]), int(run[3]) + 1):
+			var sx0 := maxf(-half.x + float(si) * sl, x0)
+			var sx1 := minf(-half.x + float(si + 1) * sl, x1)
+			if sx1 <= sx0:
+				continue
+			var f := segment_fraction(si)
+			var fill := Color(0.2, 0.42, 0.16).lerp(Color(0.42, 0.34, 0.16), 1.0 - f)
+			if _seg_flash.size() > si and _seg_flash[si] > 0.0:
+				fill = fill.lerp(Color.WHITE, 0.6 * _seg_flash[si] / HIT_FLASH_TIME)
+			fill.a = alpha * (0.3 + 0.25 * f)
+			draw_rect(Rect2(Vector2(sx0, -half.y * 0.8), Vector2(sx1 - sx0, half.y * 1.6)), fill, true)
+		# Netz-Querfäden.
+		var rung := 9.0
+		var xr := ceilf(x0 / rung) * rung
+		var flip := (int(xr / rung) % 2) == 0
+		while xr < x1 - 2.0:
+			var xb := minf(xr + rung * 0.5, x1)
+			var ya := -half.y * 0.85
+			var yb := half.y * 0.85
+			if flip:
+				draw_line(Vector2(xr, yb), Vector2(xb, ya), web_col, 1.2, true)
+			else:
+				draw_line(Vector2(xr, ya), Vector2(xb, yb), web_col, 1.2, true)
+			flip = not flip
+			xr += rung
+		for k in range(3):
+			var c := vine_cols[k]
+			c.a = alpha
+			draw_polyline(strands[k], c.darkened(0.45), widths[k] + 1.6, true)
+			draw_polyline(strands[k], c, widths[k], true)
+	# Lücken: abgerissene Rankenenden hängen schlaff herab.
+	if g > 0.95:
+		var torn := Color(0.3, 0.5, 0.2, alpha)
+		# Schwerkraft im lokalen Raum der Wand (in der Arena gibt es kein Unten).
+		var down := Vector2.DOWN.rotated(-rotation)
+		for si in range(n):
+			if segment_alive(si):
+				continue
+			for side in [-1, 1]:
+				var nb: int = si + side
+				if not segment_alive(nb):
+					continue
+				var ex := -half.x + float(si if side < 0 else si + 1) * sl
+				for k in range(3):
+					var y0: float = strand_y.call(k, ex)
+					var a := Vector2(ex, y0)
+					var droop := a + down * (7.0 + float(k) * 2.5) + Vector2(-float(side) * 3.0, 0.0)
+					var c := vine_cols[k].darkened(0.1)
+					c.a = alpha
+					draw_line(a, droop, c, widths[k] * 0.7, true)
+				draw_line(Vector2(ex, 0.0), Vector2(ex, 0.0) + down * 12.0 + Vector2(-float(side) * 2.0, 0.0), torn, 1.0, true)
+	# Haftwurzeln an intakten Enden, sobald die Ranken dort angekommen sind.
 	if g > 0.95:
 		var root := bark.darkened(0.15)
 		root.a = alpha
 		for side in [-1.0, 1.0]:
+			if not segment_alive(0 if side < 0.0 else n - 1):
+				continue
 			var ex: float = half.x * side
 			for r in range(5):
 				var spread := (float(r) - 2.0) / 2.0
 				var a := Vector2(ex - side * 10.0, spread * half.y * 0.5)
 				var b := Vector2(ex + side * (2.0 + rng.randf() * 3.0), spread * half.y * (1.3 + rng.randf() * 0.5))
 				draw_line(a, b, root, 1.8, true)
-	# Knoten am Startpunkt mit Speichen (Netzmitte).
-	var hub := Vector2(o, 0.0)
-	var spoke := Color(0.4, 0.7, 0.3, alpha)
-	for i in range(7):
-		var ang := TAU * float(i) / 7.0 + rng.randf() * 0.3
-		draw_line(hub, hub + Vector2.RIGHT.rotated(ang) * thickness * 0.75 * minf(1.0, g * 2.0), spoke, 1.4, true)
-	draw_circle(hub, 4.5, Color(bark.darkened(0.2).r, bark.darkened(0.2).g, bark.darkened(0.2).b, alpha))
-	draw_circle(hub, 2.5, Color(0.42, 0.82, 0.3, alpha))
-	# Blätter und ein paar Blüten entlang der Stränge; bei wenig Leben welker.
+	# Knoten am Startpunkt mit Speichen (solange sein Segment steht).
+	var hub_seg := clampi(int(floor((o + half.x) / sl)), 0, n - 1)
+	if segment_alive(hub_seg):
+		var hub := Vector2(o, 0.0)
+		var spoke := Color(0.4, 0.7, 0.3, alpha)
+		for h in range(7):
+			var ang := TAU * float(h) / 7.0 + rng.randf() * 0.3
+			draw_line(hub, hub + Vector2.RIGHT.rotated(ang) * thickness * 0.75 * minf(1.0, g * 2.0), spoke, 1.4, true)
+		var knot := bark.darkened(0.2)
+		knot.a = alpha
+		draw_circle(hub, 4.5, knot)
+		draw_circle(hub, 2.5, Color(0.42, 0.82, 0.3, alpha))
+	# Blätter und Blüten; welken je Segment bei wenig Leben.
 	var leaf := Color(0.42, 0.82, 0.30, alpha)
 	var leaf_dark := Color(0.28, 0.6, 0.22, alpha)
 	var wilted := Color(0.6, 0.55, 0.25, alpha)
 	var count := int(length / 9.0)
-	for i in range(count):
+	for li in range(count):
 		var k := rng.randi() % 3
 		var t := rng.randf()
 		var keep := rng.randf()
 		var flower := rng.randf() < 0.08
-		var pts := strands[k]
-		if pts.size() < 2:
-			continue
 		var x := lerpf(-half.x, half.x, t)
-		if x < x0 or x > x1:
+		if x < gx0 or x > gx1:
 			continue
-		if keep > 0.35 + frac * 0.65:
+		var si := clampi(int(floor((x + half.x) / sl)), 0, n - 1)
+		if not segment_alive(si):
 			continue
-		var p := pts[clampi(int((x - x0) / maxf(1.0, x1 - x0) * float(steps)), 0, pts.size() - 1)]
-		var sway := sin(_anim_time * 2.4 + float(i)) * 1.2
-		var dir := 1.0 if i % 2 == 0 else -1.0
+		var f := segment_fraction(si)
+		if keep > 0.35 + f * 0.65:
+			continue
+		var p := Vector2(x, strand_y.call(k, x))
+		var sway := sin(_anim_time * 2.4 + float(li)) * 1.2
+		var dir := 1.0 if li % 2 == 0 else -1.0
 		if flower:
-			var petal := Color(1.0, 0.62, 0.78, alpha) if i % 3 != 0 else Color(1.0, 0.95, 0.8, alpha)
+			var petal := Color(1.0, 0.62, 0.78, alpha) if li % 3 != 0 else Color(1.0, 0.95, 0.8, alpha)
 			for q in range(5):
 				draw_circle(p + Vector2.RIGHT.rotated(TAU * float(q) / 5.0) * 2.4, 1.8, petal)
 			draw_circle(p, 1.4, Color(1.0, 0.85, 0.3, alpha))
 			continue
-		var c := (leaf if i % 3 != 0 else leaf_dark) if frac > 0.33 else wilted
+		var c := (leaf if li % 3 != 0 else leaf_dark) if f > 0.4 else wilted
 		var tip := p + Vector2(3.0 + sway, dir * (5.5 + absf(sway)))
 		draw_colored_polygon(PackedVector2Array([p, p + Vector2(4.5, dir * 1.5), tip, p + Vector2(0.5, dir * 3.5)]), c)
