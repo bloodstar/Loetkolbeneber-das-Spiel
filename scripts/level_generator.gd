@@ -1089,6 +1089,8 @@ var _tile_cache: Dictionary = {}
 var pixel_biome: String = ""
 # Level-Grafik "voxel": Kacheln aus VoxelTiles statt PixelTiles (gleiches Biom).
 var voxel_style: bool = false
+## Zellen mit Oberflächen-Hügel (plus Nachbarn): keine Spawns, keine Deko.
+var _hill_cells: Dictionary = {}
 var _tile_sprites: Dictionary = {}
 var _theme_deco_sprites: Array[Sprite2D] = []
 var _theme_texture_cache: Dictionary = {}
@@ -1317,6 +1319,8 @@ func generate_level(level_seed: int = 0, map_id: String = "", modifiers: Array[S
 	
 	# 6. Kleine Deko auf Plattformen
 	_place_decorations()
+	# 6b. Kleine Voxel-Hügel auf langen Standflächen (echte Kollision).
+	_place_surface_hills(level_seed)
 	
 	# 7. Spawns aus allen freien Standflächen wählen. Das geschieht erst nach
 	#    dem Platzieren von Kisten, Portalen, Federn, Stacheln und Powerups,
@@ -1529,7 +1533,7 @@ func _is_spawn_surface_clear(cell: Vector2i) -> bool:
 		return false
 	if _solid_cells.has(Vector2i(cell.x, cell.y - 1)):
 		return false
-	if _object_cells.has(cell) or _special_cells.has(cell) or _ice_cells.has(cell):
+	if _object_cells.has(cell) or _special_cells.has(cell) or _ice_cells.has(cell) or _hill_cells.has(cell):
 		return false
 	for dy in range(1, SPAWN_HEADROOM_ROWS + 1):
 		var above := Vector2i(cell.x, cell.y - dy)
@@ -3375,6 +3379,140 @@ func _place_decorations() -> void:
 ## Nachbarn passen (Narbe oben, runde Ecken, dunkle Unterseite), und legt die
 ## Deko-Schicht an. Nutzt nie _rng: Die Karte bleibt für alle Spieler gleich,
 ## egal welche Level-Grafik sie eingestellt haben.
+const HILL_VOX: float = 6.0
+
+## Kleine Hügel aus 1-2 Voxel-Lagen (6 px) auf langen, freien Standflächen.
+## Die Kollision ist eine flache Rampe (6 px Höhe auf 12 px Breite, gut 25°)
+## unter den Würfelstufen: CharacterBody2D läuft sie von selbst hoch, also
+## kein Hängenbleiben und kein Wandrutschen. Gilt in allen Grafikstilen und
+## hängt nur vom Level-Seed ab (online bei allen gleich, kein _rng).
+## Einweg-Stege, Eis, zerstörbare Kacheln und Objektflächen bleiben flach;
+## der Einsturz rechnet weiter im Kachelraster (_solid_cells unverändert).
+func _place_surface_hills(level_seed: int) -> void:
+	_hill_cells.clear()
+	if zero_g or bool(SideLevels.profile(current_map_id).get("crate_fortress", false)):
+		return
+	var s := (level_seed if level_seed != 0 else 1) + 311
+	var eligible := func(c: Vector2i) -> bool:
+		if not _tile_sprites.has(c) or _oneway_cells.has(c):
+			return false
+		if _special_cells.has(c) or _ice_cells.has(c) or _object_cells.has(c):
+			return false
+		for dy in [1, 2]:
+			var up := Vector2i(c.x, c.y - dy)
+			if up.y < 0 or _solid_cells.has(up) or _special_cells.has(up) or _object_cells.has(up) or _ice_cells.has(up):
+				return false
+		return true
+	for y in range(map_h):
+		var x := 0
+		while x < map_w:
+			if not eligible.call(Vector2i(x, y)):
+				x += 1
+				continue
+			var a := x
+			while x < map_w and eligible.call(Vector2i(x, y)):
+				x += 1
+			var b := x - 1
+			if b - a + 1 < 4:
+				continue
+			# Je eine Kachel Rand an den Enden frei lassen (Kanten, Absprung).
+			var hx := a + 1
+			while hx + 1 <= b - 1:
+				if PixelTiles.hash01(hx, y, s) < 0.42:
+					var wc := 2
+					if hx + 2 <= b - 1 and PixelTiles.hash01(hx, y, s + 1) < 0.45:
+						wc = 3
+					_build_surface_hill(hx, wc, y, s)
+					hx += wc + 1 + int(PixelTiles.hash01(hx, y, s + 2) * 2.0)
+				else:
+					hx += 1
+
+func _build_surface_hill(cx: int, wc: int, row: int, s: int) -> void:
+	var n := wc * 6 # Voxel über die Breite
+	var i0 := 2 + int(PixelTiles.hash01(cx, row, s + 3) * 2.0)
+	var i1 := n - 3 - int(PixelTiles.hash01(cx, row, s + 4) * 2.0)
+	var layers := 1
+	if i1 - i0 + 1 >= 10 and PixelTiles.hash01(cx, row, s + 5) < 0.5:
+		layers = 2
+	var j0 := i0 + 2 + int(PixelTiles.hash01(cx, row, s + 6) * 2.0)
+	var j1 := i1 - 2 - int(PixelTiles.hash01(cx, row, s + 7) * 2.0)
+	if j1 - j0 + 1 < 3:
+		layers = 1
+	var x0 := float(cx) * TILE_SIZE
+	var base := float(row) * TILE_SIZE
+	var v := HILL_VOX
+	for c in range(cx - 1, cx + wc + 1):
+		_hill_cells[Vector2i(c, row)] = true
+
+	# Kollision: Rampen an den Lagenkanten, Mitte jeder Kante auf der Würfelkante.
+	var l0 := x0 + i0 * v
+	var r0 := x0 + (i1 + 1) * v
+	var pts := PackedVector2Array()
+	pts.append(Vector2(l0 - 7.0, base + 2.0))
+	pts.append(Vector2(l0 + 9.0, base - v))
+	if layers == 2:
+		var l1 := x0 + j0 * v
+		var r1 := x0 + (j1 + 1) * v
+		pts.append(Vector2(l1 - 3.0, base - v))
+		pts.append(Vector2(l1 + 9.0, base - 2.0 * v))
+		pts.append(Vector2(r1 - 9.0, base - 2.0 * v))
+		pts.append(Vector2(r1 + 3.0, base - v))
+	pts.append(Vector2(r0 - 9.0, base - v))
+	pts.append(Vector2(r0 + 7.0, base + 2.0))
+	var body := StaticBody2D.new()
+	body.name = "Hill_%d_%d" % [cx, row]
+	body.add_to_group("solid")
+	body.collision_layer = 1
+	body.collision_mask = 7
+	var poly := CollisionPolygon2D.new()
+	poly.polygon = pts
+	body.add_child(poly)
+
+	# Optik: Farbraster (ein Texel = ein Würfel), Oberseiten in Grasfarbe.
+	var cols := _hill_colors(Vector2i(cx, row))
+	var body_cols: Array = cols[0]
+	var cap_col: Color = cols[1]
+	var img := Image.create(n, layers, false, Image.FORMAT_RGBA8)
+	for ly in range(layers):
+		var from := i0 if ly == layers - 1 else j0
+		var to := i1 if ly == layers - 1 else j1
+		for ix in range(from, to + 1):
+			var top_free := ly == 0 or ix < i0 or ix > i1 or ix < j0 or ix > j1
+			var col: Color = body_cols[int(PixelTiles.hash01(cx * 6 + ix, row * 2 + ly, s + 8) * float(body_cols.size())) % body_cols.size()]
+			if top_free:
+				col = cap_col.lightened((PixelTiles.hash01(cx * 6 + ix, row, s + 9) - 0.5) * 0.12)
+			img.set_pixel(ix, ly, col)
+	var px := 12 if voxel_style else 3
+	var baked := VoxelTiles.VoxelBake.bake(img, px, {
+		"open_bottom": false, "seed": cx * 31 + row, "jitter": 0.05,
+		"inner": 0.65 if voxel_style else 0.0, "edge": 1.0 if voxel_style else 0.6,
+	})
+	var sp := Sprite2D.new()
+	sp.texture = VoxelTiles.VoxelBake.to_texture(baked)
+	sp.centered = false
+	sp.scale = Vector2.ONE * (v / float(px))
+	sp.position = Vector2(x0, base - layers * v)
+	sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if voxel_style else CanvasItem.TEXTURE_FILTER_NEAREST
+	body.add_child(sp)
+	add_child(body)
+	if level_depth != null:
+		level_depth.add_rect(Rect2(l0, base - v, r0 - l0, v), body_cols[1], cap_col)
+		if layers == 2:
+			level_depth.add_rect(Rect2(x0 + j0 * v, base - 2.0 * v, float(j1 - j0 + 1) * v, v), body_cols[1], cap_col)
+
+## [Körperfarben (3), Deckfarbe] passend zur Kachel unter dem Hügel.
+func _hill_colors(cell: Vector2i) -> Array:
+	var biome := pixel_biome
+	if biome.is_empty() and not current_theme_id.is_empty():
+		biome = PixelTiles.biome_for(current_theme_id, current_backdrop_variant)
+	if not pixel_biome.is_empty() or _tile_sprites.get(cell) == null:
+		var p := PixelTiles.palette(biome if not biome.is_empty() else "forest")
+		return [p["body"], (p["cap"] as Array)[2]]
+	# Klassische Kacheln: Farben aus der Textur darunter.
+	var tex := (_tile_sprites[cell] as Sprite2D).texture
+	var b := LevelDepth.average_color(tex, false)
+	return [[b.darkened(0.08), b, b.lightened(0.08)], LevelDepth.average_color(tex, true)]
+
 func _apply_pixel_style(level_seed: int) -> void:
 	for deco in _theme_deco_sprites:
 		if is_instance_valid(deco):
@@ -3413,6 +3551,7 @@ func _apply_pixel_style(level_seed: int) -> void:
 		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var blocked: Dictionary = _object_cells.duplicate()
 	blocked.merge(_special_cells)
+	blocked.merge(_hill_cells)
 	var dressing := LevelDressing.new()
 	dressing.name = "LevelDressing"
 	dressing.voxel = voxel_style
