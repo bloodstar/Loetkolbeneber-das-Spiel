@@ -276,29 +276,34 @@ static func spikes() -> Texture2D:
 	_outline(img, Color("23262b"))
 	return _finish("spikes", img)
 
-## Sprungfeder: rote Platte, Stahlspirale, Sockel, 12 x 8 Blöcke.
+## Sprungfeder: rote Platte, Zickzack-Stahlspirale, Sockel, 12 x 12 Blöcke.
+## Die Spirale läuft im Zickzack: aufsteigende Stränge hell (vorne),
+## absteigende dunkel (hinten).
 static func spring() -> Texture2D:
 	if _store().has("spring"):
 		return _store()["spring"]
-	var img := Image.create(24, 16, false, Image.FORMAT_RGBA8)
+	var img := Image.create(24, 24, false, Image.FORMAT_RGBA8)
 	var red := [Color("8f1d1d"), Color("c9352b"), Color("ef6a4f")]
-	var steel := [Color("6c7480"), Color("a7b0bb"), Color("dde3e9")]
+	var front := Color("dde3e9")
+	var back := Color("6c7480")
+	# Zickzack zwischen Spalte 1 und 10, zwei Reihen je Strang.
+	var pts := [Vector2i(1, 2), Vector2i(10, 3), Vector2i(1, 5), Vector2i(10, 7), Vector2i(1, 9)]
+	for i in range(pts.size() - 1):
+		var a: Vector2i = pts[i]
+		var b: Vector2i = pts[i + 1]
+		var col := back if i % 2 == 0 else front
+		var rows := b.y - a.y
+		for r in range(rows + 1):
+			var y := a.y + r
+			var x0 := int(round(lerpf(float(a.x), float(b.x), float(r) / float(maxi(1, rows + 1)))))
+			var x1 := int(round(lerpf(float(a.x), float(b.x), float(r + 1) / float(maxi(1, rows + 1)))))
+			for x in range(mini(x0, x1), maxi(x0, x1) + 1):
+				_block(img, x, y, col)
 	for x in range(12):
 		_block(img, x, 0, red[2] if x < 11 else red[1])
 		_block(img, x, 1, red[1] if x > 0 else red[2])
-	# Spirale: abwechselnd breite und schmale Windung.
-	for row in range(4):
-		var vy := 2 + row
-		var half := 4 if row % 2 == 0 else 3
-		for x in range(6 - half, 6 + half):
-			var c: Color = steel[1]
-			if x == 6 - half:
-				c = steel[2]
-			elif x == 5 + half:
-				c = steel[0]
-			_block(img, x, vy, c)
 	for x in range(1, 11):
-		_block(img, x, 6, Color("3f4650"))
-		_block(img, x, 7, Color("2c3139"))
+		_block(img, x, 10, Color("3f4650"))
+		_block(img, x, 11, Color("2c3139"))
 	_outline(img, Color("2a1414"))
 	return _finish("spring", img)

@@ -162,6 +162,9 @@ static var _glow_texture: GradientTexture2D = null
 @onready var collision_shape: CollisionShape2D = $CollisionShape2D
 
 func _ready() -> void:
+	# Seitenansicht: Kugeln fliegen auf derselben Ebene wie die Figuren.
+	if not ArenaMode.active:
+		LevelDepth.to_object_plane.call_deferred(self)
 	if net_id == 0:
 		net_id = _next_net_id
 		_next_net_id += 1

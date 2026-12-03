@@ -1146,6 +1146,7 @@ func _setup_voxel_body() -> void:
 		wand.self_modulate = Color(1, 1, 1, 0)
 
 func _process(delta: float) -> void:
+	_update_object_plane(delta)
 	_update_bush_state(delta)
 	_update_powerup_glow(delta)
 	_update_powerup_aura()
@@ -1163,6 +1164,19 @@ func _process(delta: float) -> void:
 		if _net_spark_timer <= 0.0:
 			_net_spark_timer = 1.0 / 60.0
 			_spawn_fire_sparks()
+
+## Seitenansicht: Die Figur wird wie Kisten und Fässer mitten auf der
+## Plattform gezeichnet (LevelDepth.OBJECT_FRONT), nicht an der Vorderkante.
+## Neue Kinder (Effekte) kommen dazu, deshalb regelmäßig nachziehen.
+var _plane_timer: float = 0.0
+func _update_object_plane(delta: float) -> void:
+	if ArenaMode.active:
+		return
+	_plane_timer -= delta
+	if _plane_timer > 0.0:
+		return
+	_plane_timer = 0.25
+	LevelDepth.to_object_plane(self)
 
 func apply_stats() -> void:
 	var hero_id: String = Global.get_player_hero_id(player_index)
