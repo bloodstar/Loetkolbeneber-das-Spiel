@@ -200,16 +200,17 @@ func set_backdrop(node: Node2D, map_center: Vector2, limit: Vector2) -> void:
 	_backdrop_limit = limit
 
 ## `top`: Farbe der Oberseite (Alpha 0 = aus `base` abgeleitet).
-func add_rect(rect: Rect2, base: Color, top: Color = Color(0, 0, 0, 0)) -> void:
+## `depth`: Anteil der vollen Tiefe (1 = bis ganz nach hinten).
+func add_rect(rect: Rect2, base: Color, top: Color = Color(0, 0, 0, 0), depth: float = 1.0) -> void:
 	add_polygon(PackedVector2Array([
 		rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y),
-	]), base, top)
+	]), base, top, depth)
 
 ## Konvexes Polygon (beliebige Umlaufrichtung) in Pixelkoordinaten des Levels.
-func add_polygon(points: PackedVector2Array, base: Color, top: Color = Color(0, 0, 0, 0)) -> void:
-	_append_faces(_st_vertices, _st_colors, _st_uvs, points, base, fog, top)
+func add_polygon(points: PackedVector2Array, base: Color, top: Color = Color(0, 0, 0, 0), depth: float = 1.0) -> void:
+	_append_faces(_st_vertices, _st_colors, _st_uvs, points, base, fog, top, depth)
 
-static func _append_faces(verts: PackedVector2Array, colors: PackedColorArray, uvs: PackedVector2Array, points: PackedVector2Array, base: Color, fog_color: Color, top: Color = Color(0, 0, 0, 0)) -> void:
+static func _append_faces(verts: PackedVector2Array, colors: PackedColorArray, uvs: PackedVector2Array, points: PackedVector2Array, base: Color, fog_color: Color, top: Color = Color(0, 0, 0, 0), depth: float = 1.0) -> void:
 	var top_col := top if top.a > 0.0 else base.lightened(0.1)
 	top_col.a = 1.0
 	var n := points.size()
@@ -225,7 +226,7 @@ static func _append_faces(verts: PackedVector2Array, colors: PackedColorArray, u
 		for p in [points[0], points[i], points[i + 1]]:
 			verts.append(p)
 			colors.append(back_col)
-			uvs.append(Vector2(1.0, 100.0))
+			uvs.append(Vector2(depth, 100.0))
 	for i in range(n):
 		var a := points[i]
 		var b := points[(i + 1) % n]
@@ -243,7 +244,7 @@ static func _append_faces(verts: PackedVector2Array, colors: PackedColorArray, u
 		elif normal.y > 0.35:
 			shade = base.darkened(0.3).lerp(base.darkened(0.58), normal.y)
 		var far := shade.lerp(fog_color, 0.12) if is_top else shade.darkened(0.12).lerp(fog_color, 0.3)
-		for item in [[a, 0.0], [b, 0.0], [b, 1.0], [a, 0.0], [b, 1.0], [a, 1.0]]:
+		for item in [[a, 0.0], [b, 0.0], [b, depth], [a, 0.0], [b, depth], [a, depth]]:
 			verts.append(item[0])
 			colors.append(shade if item[1] == 0.0 else far)
 			uvs.append(Vector2(item[1], normal.angle()))

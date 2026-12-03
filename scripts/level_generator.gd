@@ -3380,6 +3380,8 @@ func _place_decorations() -> void:
 ## Deko-Schicht an. Nutzt nie _rng: Die Karte bleibt für alle Spieler gleich,
 ## egal welche Level-Grafik sie eingestellt haben.
 const HILL_VOX: float = 6.0
+## Tiefe der Hügel als Anteil der Plattformtiefe.
+const HILL_DEPTH: float = 0.4
 
 ## Kleine Hügel aus 1-2 Voxel-Lagen (6 px) auf langen, freien Standflächen.
 ## Die Kollision ist eine flache Rampe (6 px Höhe auf 12 px Breite, gut 25°)
@@ -3496,9 +3498,22 @@ func _build_surface_hill(cx: int, wc: int, row: int, s: int) -> void:
 	body.add_child(sp)
 	add_child(body)
 	if level_depth != null:
-		level_depth.add_rect(Rect2(l0, base - v, r0 - l0, v), body_cols[1], cap_col)
+		# Nur flach nach hinten (ein Buckel vorn auf der Fläche, keine Rippe
+		# über die ganze Tiefe) und in den Tiefenfarben der Kachel darunter.
+		var dc := _hill_depth_colors(Vector2i(cx, row))
+		level_depth.add_rect(Rect2(l0, base - v, r0 - l0, v), dc[0], dc[1], HILL_DEPTH)
 		if layers == 2:
-			level_depth.add_rect(Rect2(x0 + j0 * v, base - 2.0 * v, float(j1 - j0 + 1) * v, v), body_cols[1], cap_col)
+			level_depth.add_rect(Rect2(x0 + j0 * v, base - 2.0 * v, float(j1 - j0 + 1) * v, v), dc[0], dc[1], HILL_DEPTH * 0.6)
+
+## Tiefenfarben wie bei den Kacheln (_build_rect_solid), damit die Oberseite
+## des Hügels nahtlos zur Oberseite der Plattform passt.
+func _hill_depth_colors(cell: Vector2i) -> Array:
+	if not pixel_biome.is_empty():
+		var d := PixelTiles.depth_colors(pixel_biome)
+		return [d[0], d[1]]
+	var sp := _tile_sprites.get(cell) as Sprite2D
+	var tex := sp.texture if sp != null else null
+	return [LevelDepth.average_color(tex, false), LevelDepth.average_color(tex, true)]
 
 ## [Körperfarben (3), Deckfarbe] passend zur Kachel unter dem Hügel.
 func _hill_colors(cell: Vector2i) -> Array:
@@ -3507,7 +3522,7 @@ func _hill_colors(cell: Vector2i) -> Array:
 		biome = PixelTiles.biome_for(current_theme_id, current_backdrop_variant)
 	if not pixel_biome.is_empty() or _tile_sprites.get(cell) == null:
 		var p := PixelTiles.palette(biome if not biome.is_empty() else "forest")
-		return [p["body"], (p["cap"] as Array)[2]]
+		return [p["body"], (p["cap"] as Array)[1]]
 	# Klassische Kacheln: Farben aus der Textur darunter.
 	var tex := (_tile_sprites[cell] as Sprite2D).texture
 	var b := LevelDepth.average_color(tex, false)
