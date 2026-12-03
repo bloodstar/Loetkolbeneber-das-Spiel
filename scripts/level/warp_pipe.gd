@@ -28,6 +28,8 @@ var _appear_tween: Tween = null
 
 func _ready() -> void:
 	body_entered.connect(_on_body_entered)
+	# Portal steht etwas weiter hinten, mitten auf der Plattform.
+	LevelDepth.to_object_plane(self)
 	set_process(true)
 
 func _process(delta: float) -> void:

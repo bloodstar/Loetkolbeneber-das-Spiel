@@ -28,7 +28,8 @@ func _build_props_visual() -> void:
 	var steel := Color("8a929e")
 	var top := Color("d5dbe2")
 	# Leiste und vier Spitzen (je 4,5 breit lokal, Leiste 1,5 hoch).
-	LevelDepth.attach(self, PackedVector2Array([Vector2(-9, -1.5), Vector2(9, -1.5), Vector2(9, 0), Vector2(-9, 0)]), Color("3d3a3a"), Color("55504c"))
+	LevelDepth.attach_mid(self, PackedVector2Array([Vector2(-9, -1.5), Vector2(9, -1.5), Vector2(9, 0), Vector2(-9, 0)]), Color("3d3a3a"), Color("55504c"))
 	for i in range(4):
 		var cx := -6.75 + 4.5 * i
-		LevelDepth.attach(self, PackedVector2Array([Vector2(cx - 2.25, -1.5), Vector2(cx, -h * 0.9), Vector2(cx + 2.25, -1.5)]), steel, top, 0.3)
+		LevelDepth.attach_mid(self, PackedVector2Array([Vector2(cx - 2.25, -1.5), Vector2(cx, -h * 0.9), Vector2(cx + 2.25, -1.5)]), steel, top, LevelDepth.OBJECT_FRONT + 0.06, LevelDepth.OBJECT_FRONT + 0.22)
+	LevelDepth.to_object_plane(self)

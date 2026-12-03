@@ -28,6 +28,7 @@ func _ready() -> void:
 	can_sleep = false
 	object_type = "tnt_barrel" if explosive else "barrel"
 	_build_visual()
+	LevelDepth.to_object_plane(self)
 	_build_collision()
 	physics_material_override = PhysicsMaterial.new()
 	physics_material_override.friction = 0.75
@@ -86,7 +87,7 @@ func _build_visual() -> void:
 		sp.scale = Vector2.ONE * (44.0 / float(tex.get_height()))
 		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		add_child(sp)
-		LevelDepth.attach(self, PackedVector2Array([Vector2(-15, -22), Vector2(15, -22), Vector2(20, -15), Vector2(20, 15), Vector2(15, 22), Vector2(-15, 22), Vector2(-20, 15), Vector2(-20, -15)]), body_color.darkened(0.1), highlight.darkened(0.15))
+		LevelDepth.attach_mid(self, PackedVector2Array([Vector2(-15, -22), Vector2(15, -22), Vector2(20, -15), Vector2(20, 15), Vector2(15, 22), Vector2(-15, 22), Vector2(-20, 15), Vector2(-20, -15)]), body_color.darkened(0.1), highlight.darkened(0.15))
 		if explosive:
 			var fuse_px := Line2D.new()
 			fuse_px.points = PackedVector2Array([Vector2(0, -22), Vector2(4, -30), Vector2(9, -29)])
@@ -110,7 +111,7 @@ func _build_visual() -> void:
 	body.color = body_color
 	add_child(body)
 	if not ArenaMode.active:
-		LevelDepth.attach(self, body.polygon, body_color.darkened(0.1), highlight.darkened(0.15))
+		LevelDepth.attach_mid(self, body.polygon, body_color.darkened(0.1), highlight.darkened(0.15))
 
 	var inner := Polygon2D.new()
 	inner.polygon = PackedVector2Array([
