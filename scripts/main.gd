@@ -198,6 +198,7 @@ func _ready() -> void:
 	NetworkManager.match_over_received.connect(_on_network_match_over)
 	NetworkManager.tile_broken_received.connect(_on_network_tile_broken)
 	NetworkManager.tiles_fell_received.connect(_on_network_tiles_fell)
+	NetworkManager.rock_carve_received.connect(_on_network_rock_carve)
 	NetworkManager.tile_regrown_received.connect(_on_network_tile_regrown)
 	NetworkManager.zone_spawn_received.connect(_on_network_zone_spawn)
 	NetworkManager.zone_end_received.connect(_on_network_zone_end)
@@ -206,6 +207,7 @@ func _ready() -> void:
 	NetworkManager.draft_finished_received.connect(_on_network_draft_finished)
 	level_generator.tile_broken.connect(_on_level_tile_broken)
 	level_generator.tiles_fell.connect(_on_level_tiles_fell)
+	level_generator.rock_carved.connect(_on_level_rock_carved)
 	level_generator.tile_regrown.connect(_on_level_tile_regrown)
 
 	modifier_manager = LevelModifierManagerClass.new()
@@ -1187,6 +1189,14 @@ func _on_level_tile_regrown(tile_id: int) -> void:
 func _on_level_tiles_fell(old_ids: PackedInt32Array, drops: PackedInt32Array) -> void:
 	if is_network_host and NetworkManager.has_clients():
 		NetworkManager.send_tiles_fell(old_ids, drops)
+
+func _on_level_rock_carved(center: Vector2, radius: float) -> void:
+	if is_network_host and NetworkManager.has_clients():
+		NetworkManager.send_rock_carve(center, radius)
+
+func _on_network_rock_carve(center: Vector2, radius: float) -> void:
+	if is_network_client:
+		level_generator.apply_network_rock_carve(center, radius)
 
 func _on_network_tiles_fell(old_ids: PackedInt32Array, drops: PackedInt32Array) -> void:
 	if is_network_client:

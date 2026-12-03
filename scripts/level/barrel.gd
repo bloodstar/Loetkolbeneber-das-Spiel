@@ -207,6 +207,7 @@ func explode() -> void:
 	Global.shake_camera(0.55)
 	_apply_explosion_damage(blast_pos, source)
 	_damage_nearby_crates(blast_pos, source)
+	preload("res://scripts/level/rock_grid.gd").blast_all(get_tree(), blast_pos, explosion_radius * 1.2)
 	Seesaw.blast_all(get_tree(), blast_pos, explosion_radius * 1.3, 1.6)
 	_chain_to_other_barrels(blast_pos, source)
 	queue_free()

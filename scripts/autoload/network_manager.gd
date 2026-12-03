@@ -36,6 +36,7 @@ signal match_over_received(winner_index: int, scores: Array, stats: Array, reaso
 signal kill_cam_received(point: Vector2, killer_slot: int, duration: float)
 signal tile_broken_received(tile_id: int)
 signal tiles_fell_received(old_ids: PackedInt32Array, drops: PackedInt32Array)
+signal rock_carve_received(center: Vector2, radius: float)
 signal tile_regrown_received(tile_id: int)
 signal zone_spawn_received(data: Dictionary)
 signal zone_end_received(kind: int, pos: Vector2)
@@ -994,6 +995,18 @@ func send_tiles_fell(old_ids: PackedInt32Array, drops: PackedInt32Array) -> void
 @rpc("authority", "call_remote", "reliable")
 func receive_tiles_fell(old_ids: PackedInt32Array, drops: PackedInt32Array) -> void:
 	tiles_fell_received.emit(old_ids, drops)
+
+# Voxel-Fels: Krater vom Host. Clients schlagen denselben Krater und rechnen
+# den Einsturz selbst nach (gleiches Raster, gleiche Reihenfolge).
+func send_rock_carve(center: Vector2, radius: float) -> void:
+	if not is_host:
+		return
+	for peer_id in _broadcast_targets():
+		receive_rock_carve.rpc_id(int(peer_id), center, radius)
+
+@rpc("authority", "call_remote", "reliable")
+func receive_rock_carve(center: Vector2, radius: float) -> void:
+	rock_carve_received.emit(center, radius)
 
 func send_tile_regrown(tile_id: int) -> void:
 	if not is_host:
