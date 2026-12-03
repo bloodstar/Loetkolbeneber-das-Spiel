@@ -646,8 +646,8 @@ Der Host wählt die Map unter **Regeln → Spielfeld**. **Zufällig** zieht pro 
 | Map | Art | Besonderheiten |
 | :--- | :--- | :--- |
 | **Grasarena** | Arena | Luftige Balken, zentrale Wippe, Kisten, Ranken. Der Mittelbalken hat eine Falltür über den Stacheln, Hebel unter den Seitenbalken öffnen sie für 4 s |
-| **Wüstenruine** | Arena | Offene Sandinseln, Kettenplattformen, TNT. Zerklüftete Felsbuckel am Boden sperren den Weg zur Mitte, unter der Ruine hängt ein Felszapfen, der auf die Plattform darunter stürzt |
-| **Eisgrotte** | Arena | Glatte Eisflächen, Kistenstapel. Ein zerklüfteter Eisberg füllt die Mitte: drüberklettern, durchschießen oder unten durch die Röhre. Seine Form wechselt jede Runde |
+| **Wüstenruine** | Arena | Offene Sandinseln, Kettenplattformen, TNT. Zerklüftete Felsbuckel am Boden sperren den Weg zur Mitte |
+| **Eisgrotte** | Arena | Glatte Eisflächen, Kistenstapel. Ein zerklüfteter Eisberg füllt die Mitte: drüberklettern, durchschießen oder unten durch die Röhre. Seine Form wechselt jede Runde. Unter den obersten Plattformen hängen Eiszapfen: oben anschießen, dann stürzen sie auf die Plattform darunter |
 | **Neonfabrik** | Arena | Technik-Balken, Ketten, Kisten, Powerups. Hebel unter den Einweg-Stegen schalten 4 s lang einen senkrechten Laser durch die Mitte |
 | **Weite Wiese** | Arena | Wenige Plattformen, viel Platz für Duelle |
 | **Wolkeninsel** | Arena | Kleine Wolkeninseln, weite Sprünge, Wolkenfähre |
@@ -708,7 +708,7 @@ Auf Autoscroll-Maps (Seitenansicht und die Arena-Karte *Rennstrecke*) fährt ein
 | Objekt | Verhalten |
 | :--- | :--- |
 | **Zerstörbare Blöcke** | Halten 3 Treffer, dann weg. TNT-Explosionen beschädigen sie auch. Blöcke ohne Halt fallen herunter wie Felsen |
-| **Felsen** | Natürlich geformte Felsmassive (Berge, Buckel, Überhänge, Zapfen) aus kleinen Voxeln mit Gesteinsschichten. Jede Kugel schlägt einen kleinen Krater, Schläge einen größeren, Explosionen (TNT, Sprenggeschosse) reißen große Löcher, so gräbst du dir Tunnel und neue Wege. Über kleine Unebenheiten läuft man einfach hinweg. **Einsturz:** Was keine Verbindung mehr zu festem Gelände hat (Boden, Plattform, Steg, Kartenrand), wackelt kurz und fällt als Ganzes, bis es aufliegt. Wer darunter steht, nimmt bis zu 30 Schaden und wird freigeschlagen. Online entscheidet der Host über die Krater, alle sehen denselben Fels |
+| **Felsen** | Natürlich geformte Felsmassive (Berge, Buckel, Überhänge, Zapfen) aus kleinen Voxeln mit Gesteinsschichten. Nach hinten werden sie zum Rand hin unregelmäßig dünner, statt wie ein glatter Block in die Tiefe zu laufen. Jede Kugel schlägt einen kleinen Krater, Schläge einen größeren, Explosionen (TNT, Sprenggeschosse) reißen große Löcher, so gräbst du dir Tunnel und neue Wege. Über kleine Unebenheiten läuft man einfach hinweg. **Einsturz:** Was keine Verbindung mehr zu festem Gelände hat (Boden, Plattform, Steg, Kartenrand), wackelt kurz und fällt als Ganzes, bis es aufliegt. Wer darunter steht, nimmt bis zu 30 Schaden und wird freigeschlagen. Online entscheidet der Host über die Krater, alle sehen denselben Fels |
 | **Starke Ranken** | Brechen nur durch Beschuss, wachsen nach 8 s nach |
 | **Schwache Ranken** | Brechen beim Drüberlaufen, wachsen nach 4,5 s nach |
 | **Eisflächen** | Rutschig, wenig Reibung |

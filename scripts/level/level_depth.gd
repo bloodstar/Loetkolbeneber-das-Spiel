@@ -296,11 +296,11 @@ func bake() -> void:
 ## Tiefe für ein einzelnes, bewegliches oder zerstörbares Objekt (Kiste,
 ## zerstörbare Kachel): eigener Knoten als Kind, zieht mit, dreht mit,
 ## verschwindet mit dem Elternknoten. `points` in lokalen Koordinaten.
-static func attach(parent: CanvasItem, points: PackedVector2Array, base: Color, top: Color = Color(0, 0, 0, 0)) -> MeshInstance2D:
+static func attach(parent: CanvasItem, points: PackedVector2Array, base: Color, top: Color = Color(0, 0, 0, 0), depth: float = 1.0) -> MeshInstance2D:
 	var verts := PackedVector2Array()
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()
-	_append_faces(verts, colors, uvs, points, base, fog, top)
+	_append_faces(verts, colors, uvs, points, base, fog, top, depth)
 	var mi := MeshInstance2D.new()
 	mi.name = "Depth"
 	mi.mesh = _make_mesh(verts, colors, uvs)

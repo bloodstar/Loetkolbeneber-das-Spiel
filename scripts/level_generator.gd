@@ -1746,13 +1746,10 @@ const LAYOUTS: Dictionary = {
 		"chains": [[6.0, 1, 7, 4]],
 		# Felsen: Am Boden liegt unter dem Einweg-Steg je ein zerklüfteter
 		# Felsbuckel (sperrt den Bodenweg, drüberspringen oder freischießen).
-		# Unter der mittleren Ruine hängt ein Felszapfen: die oberste Reihe
-		# wegschießen, dann kracht er auf die Plattform darunter.
-		"rock_mounds": [[12.0, 22, 20, 3.0, 1.2, 1], [22.0, 15, 17, 2.4, 0.8, 0]],
+		"rock_mounds": [[12.0, 22, 20, 3.0, 1.2, 1]],
 		# Flugbahn der Sprungfedern bleibt frei von Fels.
 		"reserve": [[15, 15, 9, 21]],
-		# Dürre Sträucher am Boden und am Rand der großen Ruine (die Mitte
-		# bleibt frei: dort landet der Felsbrocken).
+		# Dürre Sträucher am Boden und am Rand der großen Ruine.
 		"bushes": [[13, 14, 21, 22], [17, 18, 18, 19]],
 	},
 	"eisgrotte": {
@@ -1764,7 +1761,9 @@ const LAYOUTS: Dictionary = {
 		"oneway": [[7, 11, 11]],
 		"mystery": [[4, 4]],
 		"pipes": [[1, 22, 42, 22]],
-		"rock_mounds": [[22.0, 22, 7, 10.0, 1.4, 0]],
+		# Eiszapfen unter der obersten Plattform: oben anschießen, dann
+		# stürzen sie auf die Plattform darunter (3 Kacheln Luft dazwischen).
+		"rock_mounds": [[22.0, 22, 7, 10.0, 1.4, 0], [4.0, 9, 10, 1.0, 0.3, 1]],
 		"bushes": [[4, 5, 12, 13]],
 	},
 	"neonfabrik": {
