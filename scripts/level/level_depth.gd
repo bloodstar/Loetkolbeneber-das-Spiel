@@ -56,7 +56,7 @@ const VOXEL_LAYERS: float = 5.0
 # Bildmitte. So schaut man von leicht oben auf das Level und sieht die
 # Oberseiten aller Plattformen (wie ein Modell auf dem Tisch).
 const VOXEL_LIFT: float = 0.6
-const VOXEL_FAR_SCALE: float = 0.91
+const VOXEL_FAR_SCALE: float = 0.93
 const VOXEL_SHADER_CODE: String = """
 shader_type canvas_item;
 render_mode unshaded;
@@ -65,6 +65,7 @@ uniform float far_scale = 0.94;
 uniform float vox = 6.0;
 uniform float layers = 5.0;
 uniform float max_depth = 60.0;
+uniform float fore = 0.55;
 varying vec2 front;
 varying float face;
 varying float ext;
@@ -76,7 +77,10 @@ void vertex() {
 	// Fässer) bleiben Würfel statt langer Balken.
 	vec2 to_c = center - world;
 	float dist = max(length(to_c), 0.001);
-	vec2 back = world + to_c * min(1.0 - far_scale, max_depth / dist);
+	// max_depth <= 0: ohne Deckel, echte Fluchtpunkt-Perspektive (gerade
+	// Linien, kein Knick, wo der Deckel greift). Nur Objekte nutzen den Deckel.
+	float k = max_depth > 0.0 ? min(1.0 - far_scale, max_depth / dist) : 1.0 - far_scale;
+	vec2 back = world + to_c * k;
 	// Länge der vollen Tiefe in Pixeln: Lagen so tief wie ein Würfel breit.
 	ext = length(back - world);
 	float depth = UV.x;
@@ -95,7 +99,8 @@ void fragment() {
 		vec2 n = vec2(cos(face), sin(face));
 		float along = abs(n.y) > abs(n.x) ? front.x : front.y;
 		float a = along / vox;
-		float d = UV.x * ext / vox;
+		// Verkürzung: schräg nach hinten wirkt eine Lage sonst tiefer als breit.
+		float d = UV.x * ext / (vox * fore);
 		vec2 cell = vec2(floor(a + 0.001), floor(d));
 		vec2 f = vec2(a - floor(a + 0.001), fract(d));
 		float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
@@ -113,7 +118,7 @@ void fragment() {
 """
 
 # Größte Tiefe in Pixeln: Level-Blöcke und einzelne Objekte.
-const VOXEL_MAX_DEPTH: float = 58.0
+const VOXEL_MAX_DEPTH: float = 0.0 # 0 = ohne Deckel (Level), siehe Shader
 const VOXEL_OBJECT_DEPTH: float = 26.0
 
 static var voxel: bool = false
