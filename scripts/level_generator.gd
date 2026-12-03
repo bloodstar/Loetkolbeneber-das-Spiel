@@ -3380,8 +3380,9 @@ func _place_decorations() -> void:
 ## Deko-Schicht an. Nutzt nie _rng: Die Karte bleibt für alle Spieler gleich,
 ## egal welche Level-Grafik sie eingestellt haben.
 const HILL_VOX: float = 6.0
-## Tiefe der Hügel als Anteil der Plattformtiefe.
-const HILL_DEPTH: float = 0.4
+## Tiefe der Hügel als Anteil der Plattformtiefe (gleich tief wie die
+## Plattform: die Kämpfer laufen im vorderen Drittel, nicht an der Kante).
+const HILL_DEPTH: float = 1.0
 
 ## Kleine Hügel aus 1-2 Voxel-Lagen (6 px) auf langen, freien Standflächen.
 ## Die Kollision ist eine flache Rampe (6 px Höhe auf 12 px Breite, gut 25°)
@@ -3498,12 +3499,11 @@ func _build_surface_hill(cx: int, wc: int, row: int, s: int) -> void:
 	body.add_child(sp)
 	add_child(body)
 	if level_depth != null:
-		# Nur flach nach hinten (ein Buckel vorn auf der Fläche, keine Rippe
-		# über die ganze Tiefe) und in den Tiefenfarben der Kachel darunter.
+		# Volle Tiefe wie die Plattform, in den Tiefenfarben der Kachel darunter.
 		var dc := _hill_depth_colors(Vector2i(cx, row))
 		level_depth.add_rect(Rect2(l0, base - v, r0 - l0, v), dc[0], dc[1], HILL_DEPTH)
 		if layers == 2:
-			level_depth.add_rect(Rect2(x0 + j0 * v, base - 2.0 * v, float(j1 - j0 + 1) * v, v), dc[0], dc[1], HILL_DEPTH * 0.6)
+			level_depth.add_rect(Rect2(x0 + j0 * v, base - 2.0 * v, float(j1 - j0 + 1) * v, v), dc[0], dc[1], HILL_DEPTH)
 
 ## Tiefenfarben wie bei den Kacheln (_build_rect_solid), damit die Oberseite
 ## des Hügels nahtlos zur Oberseite der Plattform passt.
