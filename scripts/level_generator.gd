@@ -29,12 +29,14 @@ const SPAWN_EDGE_MARGIN: int = 2
 # mindestens erreichen muss (1.0 = immer der entfernteste Platz).
 const SPAWN_SPREAD_KEEP: float = 0.7
 
-const RockVoxels := preload("res://scripts/level/rock_voxels.gd")
+const RockGrid := preload("res://scripts/level/rock_grid.gd")
 signal tile_broken(tile_id: int)
 signal tile_regrown(tile_id: int)
 ## Host: Lose Kacheln ohne Halt fallen. old_ids = bisherige tile_ids, drops =
 ## Fallhöhe in Kacheln je Eintrag (-1 = fällt aus der Karte).
 signal tiles_fell(old_ids: PackedInt32Array, drops: PackedInt32Array)
+## Host: Krater im Voxel-Fels (RockGrid), geht per RPC an die Clients.
+signal rock_carved(center: Vector2, radius: float)
 
 @export var jump_pad_scene: PackedScene = preload("res://scenes/level/jump_pad.tscn")
 @export var warp_pipe_scene: PackedScene = preload("res://scenes/level/warp_pipe.tscn")
@@ -1218,6 +1220,8 @@ func generate_level(level_seed: int = 0, map_id: String = "", modifiers: Array[S
 	zero_g = false
 	_solid_cells.clear()
 	_special_cells.clear()
+	_rock_cells.clear()
+	rock_grid = null
 	_object_cells.clear()
 	_ice_cells.clear()
 	_oneway_cells.clear()
@@ -1248,7 +1252,7 @@ func generate_level(level_seed: int = 0, map_id: String = "", modifiers: Array[S
 	else:
 		_rng.seed = level_seed
 	_rock_seed = int(_rng.seed)
-	RockVoxels.setup(_rock_seed)
+	RockGrid.RockVoxels.setup(_rock_seed)
 
 	var resolved_map := map_id
 	SideLevels.clear_cache()
@@ -3572,12 +3576,11 @@ func _apply_pixel_style(level_seed: int) -> void:
 	add_child(dressing)
 	dressing.setup(pixel_biome, _tile_sprites, blocked, map_w, map_h, TILE_SIZE, level_seed if level_seed != 0 else 1)
 
-func _spawn_special_tile(tx: int, ty: int, kind: int, rock: bool = false) -> void:
+func _spawn_special_tile(tx: int, ty: int, kind: int) -> void:
 	var tile_id := ty * map_w + tx
 	var tile: SpecialTile = special_tile_scene.instantiate()
 	tile.tile_id = tile_id
 	tile.kind = kind
-	tile.rock = rock and kind == SpecialTile.Kind.DESTRUCTIBLE
 	match kind:
 		SpecialTile.Kind.STRONG_VINE:
 			tile.regrow_time = 8.0
@@ -3600,9 +3603,7 @@ func _spawn_special_tile(tx: int, ty: int, kind: int, rock: bool = false) -> voi
 				tile.tile_texture = PixelProps.destructible(pixel_biome, pv)
 	tile.position = Vector2((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE)
 	add_child(tile)
-	# Felsen: Bild und Tiefe kommen aus RockVoxels (_refresh_rock_looks).
-	if not tile.rock:
-		tile.add_depth(LevelDepth.average_color(tile.tile_texture), LevelDepth.average_color(tile.tile_texture, true))
+	tile.add_depth(LevelDepth.average_color(tile.tile_texture), LevelDepth.average_color(tile.tile_texture, true))
 	tile.broken.connect(_on_special_tile_broken)
 	tile.regrown.connect(_on_special_tile_regrown)
 	_special_tiles[tile_id] = tile
@@ -4948,9 +4949,8 @@ func get_ball_count() -> int:
 # --- Felsen und Einsturz --------------------------------------------------------
 
 ## Layout-Key "rocks": [x0, x1, y0, y1] Rechteck aus zerstörbarem Fels.
-## Felsen sind normale zerstörbare Kacheln (SpecialTile, rock = true) mit
-## Felsoptik. Wird eine Kachel zerstört, fallen alle zerstörbaren Kacheln, die
-## über ihre Nachbarn keinen Kontakt mehr zu festem Gelände haben.
+## Felsen sind Voxel (RockGrid): Treffer schlagen Krater, Inseln ohne Halt
+## fallen. Hier werden nur die Kacheln gesammelt, die Fels werden.
 func _build_rock_rect(x0: int, x1: int, y0: int, y1: int, mirror: bool) -> void:
 	for ty in range(mini(y0, y1), maxi(y0, y1) + 1):
 		for tx in range(mini(x0, x1), maxi(x0, x1) + 1):
@@ -4964,48 +4964,34 @@ func _spawn_rock_cell(tx: int, ty: int) -> void:
 		return
 	if _special_cells.has(cell) or _solid_cells.has(cell) or _object_cells.has(cell) or _reserved_cells.has(cell):
 		return
-	_spawn_special_tile(tx, ty, SpecialTile.Kind.DESTRUCTIBLE, true)
+	_rock_cells[cell] = true
+	# Belegt, damit Zufallsobjekte (Kisten, Deckung, Spawns) dort nicht landen.
+	_special_cells[cell] = true
 
-## Für RockVoxels: intakter Fels bzw. Fels oder festes Gelände (dort bleibt
-## der Umriss gerade, der Fels sitzt bündig auf).
+## Für RockVoxels: Fels oder festes Gelände (dort bleibt der Umriss gerade,
+## der Fels sitzt bündig auf).
 func _rock_closed(c: Vector2i) -> bool:
-	return _intact_rock_at(c) or _solid_cells.has(c) or (_object_cells.has(c) and not _reserved_cells.has(c)) \
-		or c.x < 0 or c.x >= map_w or c.y >= map_h
+	return _rock_cells.has(c) or _is_rock_anchor(c) or c.y >= map_h
 
-func _intact_rock_at(cell: Vector2i) -> bool:
-	if cell.x < 0 or cell.y < 0 or cell.x >= map_w or cell.y >= map_h:
-		return false
-	var tile := _special_tiles.get(cell.y * map_w + cell.x, null) as SpecialTile
-	return tile != null and is_instance_valid(tile) and tile.rock and not tile.is_broken
+## Hält diese Kachel Fels fest (und hält fallenden Fels auf)? Festes Gelände,
+## Stege, feste Objekte, ganze zerstörbare Blöcke, linker/rechter Rand.
+func _is_rock_anchor(c: Vector2i) -> bool:
+	if c.x < 0 or c.x >= map_w:
+		return true
+	if _solid_cells.has(c) or (_object_cells.has(c) and not _reserved_cells.has(c)):
+		return true
+	var t := _special_tiles.get(c.y * map_w + c.x, null) as SpecialTile
+	return t != null and is_instance_valid(t) and not t.is_broken
 
-## Kanten der Felskacheln neu setzen: Nur Seiten ohne Fels daneben bekommen
-## Kante und runde Ecken. cells = nur diese Zellen und ihre Nachbarn (leer =
-## alle Felsen).
-func _refresh_rock_looks(cells: Array = []) -> void:
-	var todo: Dictionary = {}
-	if cells.is_empty():
-		for raw in _special_tiles.values():
-			var t := raw as SpecialTile
-			if t != null and is_instance_valid(t) and t.rock:
-				todo[_tile_cell(t.tile_id)] = true
-	else:
-		for raw_cell in cells:
-			var c: Vector2i = raw_cell
-			for d in [Vector2i.ZERO, Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
-				todo[c + d] = true
-	for raw_cell in todo.keys():
-		var cell: Vector2i = raw_cell
-		if not _intact_rock_at(cell):
-			continue
-		var tile := _special_tiles[cell.y * map_w + cell.x] as SpecialTile
-		if tile.sprite:
-			RockVoxels.apply(tile, cell, pixel_biome, _intact_rock_at, _rock_closed)
+func get_rock_grid() -> Node:
+	return rock_grid
 
 func _tile_cell(tile_id: int) -> Vector2i:
 	return Vector2i(tile_id % map_w, tile_id / map_w)
 
 func _after_tile_change(tile_id: int) -> void:
-	_refresh_rock_looks([_tile_cell(tile_id)])
+	if rock_grid != null and is_instance_valid(rock_grid):
+		rock_grid.cell_changed(_tile_cell(tile_id))
 	if Global.network_mode and not Global.is_local_host():
 		return
 	if not _collapse_queued:
@@ -5021,6 +5007,8 @@ func _is_static_support(cell: Vector2i) -> bool:
 		return cell.y >= 0
 	if cell.y < 0 or cell.y >= map_h:
 		return false
+	if rock_grid != null and is_instance_valid(rock_grid) and rock_grid.cell_mostly_rock(cell):
+		return true
 	return _solid_cells.has(cell) or _object_cells.has(cell)
 
 ## Host: Zusammenhängende zerstörbare Kacheln (4er-Nachbarschaft) ohne Kontakt
@@ -5143,14 +5131,20 @@ func _apply_tile_fall(old_ids: PackedInt32Array, drops: PackedInt32Array, author
 		_special_tiles[tile.tile_id] = tile
 		_special_cells[cell] = true
 		changed.append(cell)
+		if rock_grid != null and is_instance_valid(rock_grid):
+			rock_grid.cell_changed(cell)
 		tile.fall_to(Vector2((cell.x + 0.5) * TILE_SIZE, (cell.y + 0.5) * TILE_SIZE), authority)
-	_refresh_rock_looks(changed)
+	if rock_grid != null and is_instance_valid(rock_grid):
+		for c in changed:
+			rock_grid.cell_changed(c)
 
 func apply_network_tiles_fell(old_ids: PackedInt32Array, drops: PackedInt32Array) -> void:
 	_apply_tile_fall(old_ids, drops, false)
 
 
 var _rock_seed: int = 0
+var _rock_cells: Dictionary = {}
+var rock_grid: Node2D = null
 
 ## Felsen nach dem übrigen Bauplan bauen, damit Federn, Stacheln, Röhren und
 ## Freihalteflächen schon belegt sind und frei bleiben.
@@ -5170,7 +5164,15 @@ func _build_rock_layout(layout: Dictionary) -> void:
 			# Gespiegelte Seite mit eigenem Zufall: gleich groß, andere Form.
 			_build_rock_mound(float(map_w) - cx, base, tip, hw, rough, 1)
 	_close_rock_slits()
-	_refresh_rock_looks()
+	if _rock_cells.is_empty():
+		return
+	rock_grid = RockGrid.new()
+	rock_grid.name = "RockGrid"
+	rock_grid.anchor_cell = _is_rock_anchor
+	add_child(rock_grid)
+	rock_grid.carved.connect(func(center: Vector2, radius: float): rock_carved.emit(center, radius))
+	rock_grid.build(map_w, map_h, _rock_cells, _rock_closed, pixel_biome,
+		not (Global.network_mode and not Global.is_local_host()))
 
 ## Schlitze von genau einer Reihe zwischen einer Felsoberkante und etwas
 ## Festem darüber zufüllen: Darin kann niemand stehen, es sähe nur nach
@@ -5180,11 +5182,8 @@ func _close_rock_slits() -> void:
 		return _solid_cells.has(c) or _special_cells.has(c) or _object_cells.has(c)
 	for _pass in range(4):
 		var fill: Array[Vector2i] = []
-		for raw in _special_tiles.values():
-			var t := raw as SpecialTile
-			if t == null or not is_instance_valid(t) or not t.rock:
-				continue
-			var c := _tile_cell(t.tile_id)
+		for raw in _rock_cells.keys():
+			var c: Vector2i = raw
 			var above := c + Vector2i.UP
 			if above.y < 1 or blocked.call(above) or _reserved_cells.has(above):
 				continue
@@ -5240,3 +5239,7 @@ func _build_rock_mound(cx: float, base: int, tip: int, hw: float, rough: float, 
 			_spawn_rock_cell(x, row)
 		prev_l = l
 		prev_r = r
+
+func apply_network_rock_carve(center: Vector2, radius: float) -> void:
+	if rock_grid != null and is_instance_valid(rock_grid):
+		rock_grid.carve(center, radius, true)

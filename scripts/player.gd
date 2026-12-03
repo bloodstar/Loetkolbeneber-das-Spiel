@@ -2914,6 +2914,12 @@ func _melee_hit_objects(dir: Vector2, damage: float, knockback: float) -> void:
 	proxy.velocity = dir * 600.0
 	proxy.damage = damage
 	var done: Array = []
+	# Voxel-Fels: Strahl in Schlagrichtung, Krater am Auftreffpunkt.
+	var rock_ray := PhysicsRayQueryParameters2D.create(global_position, global_position + dir.normalized() * (reach + MELEE_OBJECT_SLACK), 1)
+	rock_ray.exclude = [get_rid()]
+	var rock_hit := space.intersect_ray(rock_ray)
+	if not rock_hit.is_empty() and rock_hit.collider != null and rock_hit.collider.has_method("hit_rock"):
+		rock_hit.collider.hit_rock(rock_hit.position, damage * 1.3, dir)
 	for hit in space.intersect_shape(query, 64):
 		var obj = hit.get("collider")
 		if obj == null or not is_instance_valid(obj) or done.has(obj):

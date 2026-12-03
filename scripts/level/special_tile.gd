@@ -23,10 +23,6 @@ const VINE_EFFECT_VOLUME_DB: float = -6.0
 var health: int = 3
 var is_broken: bool = false
 
-## Fels: zerstörbare Kachel mit Felsoptik, die in Gruppen (Wände, Brocken)
-## gebaut wird. Freie Brocken ohne Halt fallen (LevelGenerator._run_collapse).
-@export var rock: bool = false
-const ROCK_HEALTH: int = 3
 ## Fallbeschleunigung der losen Kacheln (Pixel/s²) und Schaden beim Aufprall
 ## auf einen Spieler. Ein Brocken, der auf einem Spieler landet, zerschellt.
 const FALL_GRAVITY: float = 1900.0
@@ -57,15 +53,6 @@ func add_depth(base: Color, top: Color = Color(0, 0, 0, 0)) -> void:
 	else:
 		LevelDepth.attach_box(sprite, size, base, Vector2.ZERO, top)
 
-## Felsbild setzen (RockVoxels): Skalierung auf 36 px, Tiefe hängt am Sprite.
-func set_rock_texture(tex: Texture2D) -> void:
-	if sprite == null:
-		return
-	sprite.texture = tex
-	_base_sprite_scale = Vector2.ONE * (36.0 / maxf(1.0, float(tex.get_width())))
-	sprite.scale = _base_sprite_scale
-	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-
 func _ready() -> void:
 	add_to_group("net_fx_static")
 	if tile_texture:
@@ -94,7 +81,7 @@ func _ready() -> void:
 	match kind:
 		Kind.DESTRUCTIBLE:
 			add_to_group("destructible_tile")
-			health = maxi(1, ROCK_HEALTH if rock else destructible_health)
+			health = maxi(1, destructible_health)
 			regrow_time = 0.0
 			step_sensor.monitoring = false
 		Kind.STRONG_VINE:
@@ -116,15 +103,12 @@ func hit_tile(_amount: float = 0.0) -> void:
 		break_tile()
 	else:
 		_flash_hit()
-		_show_damage()
 		NetFx.send("static", NetFx.static_args(self, "flash"))
 
 # Client: Treffer-Blitz einer noch nicht zerstörten Kachel.
 func play_network_fx(_method: String) -> void:
 	if not is_broken:
-		health = maxi(1, health - 1)
 		_flash_hit()
-		_show_damage()
 
 ## Explosionen (TNT-Fässer) beschädigen zerstörbare Kacheln und Felsen.
 ## Nur der Host ruft das auf; Brüche gehen über das tile_broken-RPC raus.
@@ -140,13 +124,6 @@ func apply_blast(blast_position: Vector2, radius: float, _force: float = 0.0, _a
 		if is_broken:
 			break
 		hit_tile(0.0)
-
-# Angeschlagene Felsen werden dunkler, damit man sieht, was bald bricht.
-func _show_damage() -> void:
-	if not rock or sprite == null:
-		return
-	var frac := clampf(float(health) / float(ROCK_HEALTH), 0.0, 1.0)
-	sprite.self_modulate = Color(1, 1, 1).lerp(Color(0.62, 0.58, 0.55), 1.0 - frac)
 
 func _flash_hit() -> void:
 	var tw = create_tween()
@@ -189,9 +166,6 @@ func break_tile(from_network: bool = false, start_regrow: bool = true) -> void:
 func _animate_break() -> void:
 	if kind == Kind.WEAK_VINE:
 		SoundManager.play_sound("poison", 0.15, VINE_EFFECT_VOLUME_DB)
-	elif rock:
-		SoundManager.play_sound("bounce", 0.2, VINE_EFFECT_VOLUME_DB)
-		_spawn_debris(6)
 	else:
 		SoundManager.play_sound("bounce", 0.15, VINE_EFFECT_VOLUME_DB)
 	sprite.scale = _base_sprite_scale

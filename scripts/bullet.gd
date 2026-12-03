@@ -1,5 +1,6 @@
 class_name Bullet
 extends CharacterBody2D
+const RockGridScript := preload("res://scripts/level/rock_grid.gd")
 
 # Normale Projektile fallen spürbar und fliegen im Bogen. Karten können diesen
 # Wert über projectile_gravity_mult verstärken (Mörser) oder abschwächen
@@ -492,6 +493,12 @@ func _handle_collision(collision: KinematicCollision2D) -> void:
 	if _is_pierceable_terrain(collider) and _try_pierce_terrain(collision):
 		return
 	
+	# Voxel-Fels: Krater am Einschlagpunkt.
+	if collider.has_method("hit_rock"):
+		collider.hit_rock(collision.get_position(), damage, velocity)
+		_explode_and_destroy()
+		return
+
 	# Treffer auf zerstörbare Tiles und Ranken
 	if collider.has_method("hit_tile"):
 		collider.hit_tile(damage)
@@ -823,6 +830,8 @@ func _hit_pierced_body(node: Node, hit_pos: Vector2, hit_velocity: Vector2) -> v
 		node.hit_tile(damage)
 	elif node.has_method("hit_crate"):
 		node.hit_crate(self)
+	elif node.has_method("hit_rock"):
+		node.hit_rock(hit_pos, damage, hit_velocity)
 	elif node.get_parent() is Seesaw:
 		(node.get_parent() as Seesaw).apply_projectile_hit(hit_pos, hit_velocity, damage)
 
@@ -964,6 +973,7 @@ func _trigger_aoe_explosion() -> void:
 	query.collision_mask = 2 | 16 # Players + towers
 	
 	Seesaw.blast_all(get_tree(), global_position, explosion_radius * 1.3, clampf(explosion_radius / 60.0, 0.4, 1.2))
+	RockGridScript.blast_all(get_tree(), global_position, explosion_radius)
 	var results = space_state.intersect_shape(query, 8)
 	for res in results:
 		var body = res.collider

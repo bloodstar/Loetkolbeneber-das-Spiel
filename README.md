@@ -707,8 +707,8 @@ Auf Autoscroll-Maps (Seitenansicht und die Arena-Karte *Rennstrecke*) fährt ein
 
 | Objekt | Verhalten |
 | :--- | :--- |
-| **Zerstörbare Blöcke** | Halten 3 Treffer, dann weg. TNT-Explosionen beschädigen sie auch |
-| **Felsen** | Zerstörbare, natürlich geformte Felsmassive (Berge, Buckel, Überhänge, Zapfen) mit Gesteinsschichten, je Kachel 3 Treffer; angeschlagene Kacheln werden dunkler. Wegschießen öffnet neue Wege. **Einsturz:** Was aus zerstörbaren Kacheln keinen Kontakt mehr zu festem Gelände hat (Boden, Plattform, Steg, Kartenrand), wackelt kurz und fällt, bis es aufliegt. Wer darunter steht, nimmt 30 Schaden, wird weggeschubst und der Brocken zerschellt an ihm. Gilt auch für normale zerstörbare Blöcke. Der Host entscheidet, online fällt alles bei allen gleich |
+| **Zerstörbare Blöcke** | Halten 3 Treffer, dann weg. TNT-Explosionen beschädigen sie auch. Blöcke ohne Halt fallen herunter wie Felsen |
+| **Felsen** | Natürlich geformte Felsmassive (Berge, Buckel, Überhänge, Zapfen) aus kleinen Voxeln mit Gesteinsschichten. Jede Kugel schlägt einen kleinen Krater, Schläge einen größeren, Explosionen (TNT, Sprenggeschosse) reißen große Löcher, so gräbst du dir Tunnel und neue Wege. Über kleine Unebenheiten läuft man einfach hinweg. **Einsturz:** Was keine Verbindung mehr zu festem Gelände hat (Boden, Plattform, Steg, Kartenrand), wackelt kurz und fällt als Ganzes, bis es aufliegt. Wer darunter steht, nimmt bis zu 30 Schaden und wird freigeschlagen. Online entscheidet der Host über die Krater, alle sehen denselben Fels |
 | **Starke Ranken** | Brechen nur durch Beschuss, wachsen nach 8 s nach |
 | **Schwache Ranken** | Brechen beim Drüberlaufen, wachsen nach 4,5 s nach |
 | **Eisflächen** | Rutschig, wenig Reibung |

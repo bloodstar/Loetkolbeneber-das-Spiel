@@ -1,0 +1,628 @@
+extends Node2D
+
+## Zerstörbarer Voxel-Fels (Seitenansicht). Ein Knoten je Level hält alle
+## Felsen als Voxelraster: 6 Voxel je Kachel, ein Voxel = 6 Weltpixel.
+##
+## - Aussehen und Anfangsform: RockVoxels (Umriss, Schichten, Schnee).
+## - Darstellung, Tiefe und Kollision in Chunks zu 24 x 24 Voxeln (4 x 4
+##   Kacheln); geändert wird nur, was ein Treffer berührt.
+## - Kollision: exakte Rechtecke plus flache Rampen über Stufen von 1-2
+##   Voxeln auf Oberseiten, damit man über den rauen Fels laufen kann.
+## - Treffer (Kugeln, Schläge, Explosionen) schlagen runde Krater.
+## - Einsturz: Voxel-Inseln ohne Verbindung zu festem Gelände fallen als
+##   Ganzes, bis sie aufliegen, und treffen Spieler darunter.
+##
+## Netz: Nur der Host entscheidet über Krater (Signal carved -> RPC). Clients
+## schlagen dieselben Krater; Einsturz und Fall rechnen beide Seiten gleich
+## nach (gleiches Raster, gleiche Reihenfolge), nur Schaden macht der Host.
+##
+## Kein class_name: LevelGenerator lädt es per preload.
+
+const RockVoxels := preload("res://scripts/level/rock_voxels.gd")
+const ChunkBody := preload("res://scripts/level/rock_chunk_body.gd")
+
+signal carved(center: Vector2, radius: float)
+
+const V: int = 6            # Weltpixel je Voxel
+const TV: int = 6           # Voxel je Kachel
+const CH: int = 24          # Voxel je Chunk und Richtung
+const PX: int = 12          # Texturpixel je Voxel (Sprite halb skaliert)
+const FALL_GRAVITY: float = 1900.0
+const CRUSH_DAMAGE: float = 30.0
+const EMPTY: int = 0
+const ROCK: int = 1
+const PENDING: int = 2      # gelandet in der Logik, sichtbar erst nach dem Fall
+
+var vw: int = 0
+var vh: int = 0
+var data := PackedByteArray()
+var biome: String = ""
+var authority: bool = true
+## Kachel -> fest (Halt und Hindernis für fallende Felsen). Vom Generator.
+var anchor_cell: Callable
+
+var _chunks: Dictionary = {}     # Vector2i -> {root, sprite, depth, body}
+var _dirty: Dictionary = {}
+var _collapse_seeds: Array[Vector2i] = []
+var _collapse_queued: bool = false
+var _pal: Array = []
+var _dust: Color = Color(0, 0, 0, 0)
+var _anchor_cache: Dictionary = {}
+
+func _ready() -> void:
+	add_to_group("rock_grid")
+
+## Aufbau aus den Felskacheln. rock_cells: Vector2i -> true.
+func build(map_w: int, map_h: int, rock_cells: Dictionary, closed: Callable, level_biome: String, is_authority: bool) -> void:
+	vw = map_w * TV
+	vh = map_h * TV
+	biome = level_biome
+	authority = is_authority
+	_pal = RockVoxels.palette(biome)
+	_dust = RockVoxels.top_color(biome)
+	data = PackedByteArray()
+	data.resize(vw * vh)
+	data.fill(EMPTY)
+	var rock_fn := func(c: Vector2i) -> bool: return rock_cells.has(c)
+	for raw in rock_cells.keys():
+		var cell: Vector2i = raw
+		for ly in range(TV):
+			for lx in range(TV):
+				var vx := cell.x * TV + lx
+				var vy := cell.y * TV + ly
+				if RockVoxels.filled(vx, vy, rock_fn, closed):
+					data[vy * vw + vx] = ROCK
+	for raw in rock_cells.keys():
+		var cell: Vector2i = raw
+		_dirty[Vector2i(floori(float(cell.x * TV) / CH), floori(float(cell.y * TV) / CH))] = true
+	_flush()
+
+# --- Abfragen -----------------------------------------------------------------
+
+func at(x: int, y: int) -> int:
+	if x < 0 or y < 0 or x >= vw or y >= vh:
+		return EMPTY
+	return data[y * vw + x]
+
+func _solid_vis(x: int, y: int) -> bool:
+	return at(x, y) == ROCK
+
+## Kachel zu mindestens der Hälfte Fels? (Bots, Kisten-Einsturz)
+func cell_mostly_rock(cell: Vector2i) -> bool:
+	var n := 0
+	for ly in range(TV):
+		for lx in range(TV):
+			if at(cell.x * TV + lx, cell.y * TV + ly) != EMPTY:
+				n += 1
+	return n * 2 >= TV * TV
+
+func _is_anchor_voxel(x: int, y: int) -> bool:
+	if x < 0 or x >= vw:
+		return y >= 0 and y < vh
+	if y < 0 or y >= vh:
+		return false
+	var cell := Vector2i(floori(float(x) / TV), floori(float(y) / TV))
+	if _anchor_cache.has(cell):
+		return _anchor_cache[cell]
+	var a: bool = anchor_cell.call(cell)
+	_anchor_cache[cell] = a
+	return a
+
+## Der Generator meldet geänderte Kacheln (zerstörte Blöcke): Halt neu prüfen.
+func cell_changed(cell: Vector2i) -> void:
+	_anchor_cache.erase(cell)
+	for ly in range(-1, TV + 1):
+		for lx in range(-1, TV + 1):
+			var x := cell.x * TV + lx
+			var y := cell.y * TV + ly
+			if at(x, y) != EMPTY:
+				_collapse_seeds.append(Vector2i(x, y))
+	_queue_collapse()
+
+# --- Treffer ------------------------------------------------------------------
+
+## Kugel oder Schlag an einem Punkt (Weltkoordinaten).
+func hit(point: Vector2, damage: float, dir: Vector2 = Vector2.ZERO) -> void:
+	var r := clampf(7.0 + damage * 0.22, 8.0, 18.0)
+	carve(point + dir.normalized() * 3.0, r)
+
+## Explosion (TNT, Granaten): großer Krater.
+func apply_blast(blast_position: Vector2, radius: float, _force: float = 0.0, _attacker: Node = null) -> void:
+	carve(blast_position, clampf(radius * 0.5, 14.0, 70.0))
+
+static func blast_all(tree: SceneTree, pos: Vector2, radius: float) -> void:
+	for g in tree.get_nodes_in_group("rock_grid"):
+		if is_instance_valid(g):
+			g.apply_blast(pos, radius)
+
+## Krater schlagen. from_network: vom Host gemeldet (Client). Lokale Aufrufe
+## auf Clients werden ignoriert, dort zählt nur, was der Host schickt.
+func carve(center: Vector2, radius: float, from_network: bool = false) -> void:
+	if not authority and not from_network:
+		return
+	var local := center - global_position
+	var cx := local.x / V
+	var cy := local.y / V
+	var rv := radius / V
+	var x0 := maxi(0, floori(cx - rv - 1.0))
+	var x1 := mini(vw - 1, ceili(cx + rv + 1.0))
+	var y0 := maxi(0, floori(cy - rv - 1.0))
+	var y1 := mini(vh - 1, ceili(cy + rv + 1.0))
+	var removed := 0
+	var debris_col := Color(0, 0, 0, 0)
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			var i := y * vw + x
+			if data[i] == EMPTY:
+				continue
+			var d := Vector2(float(x) + 0.5 - cx, float(y) + 0.5 - cy).length()
+			if d <= rv:
+				data[i] = EMPTY
+				removed += 1
+				if debris_col.a == 0.0:
+					debris_col = RockVoxels.color(x, y, _pal)
+				_mark_dirty(x, y)
+	if removed == 0:
+		return
+	if authority:
+		carved.emit(center, radius)
+	_spawn_debris(center, mini(10, 2 + removed / 4), debris_col)
+	SoundManager.play_sound("bounce", 0.3, -14.0)
+	# Nachbarn des Kraters auf Halt prüfen.
+	for y in range(y0 - 1, y1 + 2):
+		for x in range(x0 - 1, x1 + 2):
+			if at(x, y) != EMPTY:
+				var d := Vector2(float(x) + 0.5 - cx, float(y) + 0.5 - cy).length()
+				if d <= rv + 1.6:
+					_collapse_seeds.append(Vector2i(x, y))
+	_queue_collapse()
+
+func _mark_dirty(x: int, y: int) -> void:
+	var c := Vector2i(floori(float(x) / CH), floori(float(y) / CH))
+	_dirty[c] = true
+	# Nachbar-Chunks am Rand: Fasen und Rampen hängen am Nachbarvoxel.
+	var lx := x - c.x * CH
+	var ly := y - c.y * CH
+	if lx <= 4:
+		_dirty[c + Vector2i.LEFT] = true
+	if lx >= CH - 5:
+		_dirty[c + Vector2i.RIGHT] = true
+	if ly <= 2:
+		_dirty[c + Vector2i.UP] = true
+	if ly >= CH - 3:
+		_dirty[c + Vector2i.DOWN] = true
+
+func _queue_collapse() -> void:
+	if _collapse_queued:
+		return
+	_collapse_queued = true
+	call_deferred("_run_collapse")
+
+func _process(_delta: float) -> void:
+	if not _dirty.is_empty():
+		_flush()
+
+# --- Einsturz -----------------------------------------------------------------
+
+func _run_collapse() -> void:
+	_collapse_queued = false
+	if _collapse_seeds.is_empty():
+		return
+	var seeds := _collapse_seeds.duplicate()
+	_collapse_seeds.clear()
+	# Feste Reihenfolge: Host und Client müssen gleich rechnen.
+	seeds.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+	var supported_seen: Dictionary = {}
+	var islands: Array = []
+	for s in seeds:
+		if at(s.x, s.y) == EMPTY or supported_seen.has(s):
+			continue
+		var res := _flood(s, supported_seen)
+		if not res.is_empty():
+			islands.append(res)
+	if islands.is_empty():
+		return
+	# Unterste Inseln zuerst, damit obere auf ihnen landen können.
+	islands.sort_custom(func(a, b): return _max_y(a) > _max_y(b))
+	for island in islands:
+		_drop_island(island)
+
+func _max_y(cells: Array) -> int:
+	var m := -1
+	for c in cells:
+		m = maxi(m, (c as Vector2i).y)
+	return m
+
+## Tiefensuche ab s. Erreicht sie Halt, werden alle besuchten Voxel als
+## gehalten gemerkt und [] zurückgegeben; sonst die ganze Insel.
+func _flood(s: Vector2i, supported_seen: Dictionary) -> Array:
+	var seen: Dictionary = {s: true}
+	var stack: Array[Vector2i] = [s]
+	var cells: Array = []
+	# Reihenfolge: nach unten zuletzt einlegen = zuerst prüfen, damit die
+	# Suche schnell den Boden findet.
+	var dirs: Array[Vector2i] = [Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN]
+	while not stack.is_empty():
+		var c: Vector2i = stack.pop_back()
+		cells.append(c)
+		for d in dirs:
+			var n: Vector2i = c + d
+			if n.x < 0 or n.x >= vw or n.y < 0 or n.y >= vh:
+				if _is_anchor_voxel(n.x, n.y):
+					return _mark_supported(seen, supported_seen)
+				continue
+			if data[n.y * vw + n.x] != EMPTY:
+				if supported_seen.has(n):
+					return _mark_supported(seen, supported_seen)
+				if not seen.has(n):
+					seen[n] = true
+					stack.append(n)
+			elif _is_anchor_voxel(n.x, n.y):
+				return _mark_supported(seen, supported_seen)
+	return cells
+
+func _mark_supported(seen: Dictionary, supported_seen: Dictionary) -> Array:
+	supported_seen.merge(seen)
+	return []
+
+func _blocked(x: int, y: int) -> bool:
+	if y >= vh:
+		return false
+	if x < 0 or x >= vw or y < 0:
+		return true
+	if data[y * vw + x] != EMPTY:
+		return true
+	return _is_anchor_voxel(x, y)
+
+## Insel aus dem Raster nehmen, Fallhöhe bestimmen, logisch sofort an die
+## Landestelle setzen (PENDING) und den Fall zeigen.
+func _drop_island(cells: Array) -> void:
+	for c in cells:
+		var v: Vector2i = c
+		data[v.y * vw + v.x] = EMPTY
+		_mark_dirty(v.x, v.y)
+	var drop := 0
+	var out := false
+	while true:
+		var next := drop + 1
+		var hit := false
+		var all_out := true
+		for c in cells:
+			var v: Vector2i = c
+			var ty := v.y + next
+			if ty < vh:
+				all_out = false
+			if _blocked(v.x, ty):
+				hit = true
+				break
+		if hit:
+			break
+		drop = next
+		if all_out:
+			out = true
+			break
+	if drop == 0:
+		for c in cells:
+			var v: Vector2i = c
+			data[v.y * vw + v.x] = ROCK
+		return
+	var landed: Array = []
+	if not out:
+		for c in cells:
+			var v: Vector2i = c
+			var t := Vector2i(v.x, v.y + drop)
+			if t.y < vh:
+				data[t.y * vw + t.x] = PENDING
+				landed.append(t)
+	_animate_fall(cells, drop, landed, out)
+
+# --- Fall-Animation -------------------------------------------------------------
+
+func _animate_fall(cells: Array, drop: int, landed: Array, out: bool) -> void:
+	var min_v := Vector2i(1 << 30, 1 << 30)
+	var max_v := Vector2i(-1, -1)
+	var occ: Dictionary = {}
+	for c in cells:
+		var v: Vector2i = c
+		min_v = Vector2i(mini(min_v.x, v.x), mini(min_v.y, v.y))
+		max_v = Vector2i(maxi(max_v.x, v.x), maxi(max_v.y, v.y))
+		occ[v] = true
+	var size := max_v - min_v + Vector2i.ONE
+	var img := Image.create(size.x * PX, size.y * PX, false, Image.FORMAT_RGBA8)
+	for raw in occ.keys():
+		var v: Vector2i = raw
+		_paint_voxel(img, (v.x - min_v.x) * PX, (v.y - min_v.y) * PX, v.x, v.y,
+			occ.has(v + Vector2i.UP), occ.has(v + Vector2i.DOWN), occ.has(v + Vector2i.LEFT), occ.has(v + Vector2i.RIGHT), occ.has(v + Vector2i(0, -2)))
+	var spr := Sprite2D.new()
+	spr.centered = false
+	spr.texture = ImageTexture.create_from_image(img)
+	spr.scale = Vector2.ONE * (float(V) / float(PX))
+	spr.position = Vector2(min_v * V)
+	add_child(spr)
+	var dist := float(drop * V)
+	var duration := sqrt(2.0 * dist / FALL_GRAVITY)
+	var tw := spr.create_tween()
+	tw.tween_property(spr, "position:x", spr.position.x + 1.5, 0.03)
+	tw.tween_property(spr, "position:x", spr.position.x - 1.5, 0.06)
+	tw.tween_property(spr, "position:x", spr.position.x, 0.03)
+	tw.tween_property(spr, "position:y", spr.position.y + dist, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	if out:
+		tw.parallel().tween_property(spr, "modulate:a", 0.0, duration)
+		tw.tween_callback(spr.queue_free)
+		return
+	tw.tween_callback(func():
+		spr.queue_free()
+		_land(landed))
+
+func _land(landed: Array) -> void:
+	var count := 0
+	var min_p := Vector2(INF, INF)
+	var max_p := Vector2(-INF, -INF)
+	for c in landed:
+		var v: Vector2i = c
+		var i := v.y * vw + v.x
+		if data[i] == PENDING:
+			data[i] = ROCK
+			count += 1
+			_mark_dirty(v.x, v.y)
+			min_p = min_p.min(Vector2(v * V))
+			max_p = max_p.max(Vector2((v + Vector2i.ONE) * V))
+	if count == 0:
+		return
+	var center := global_position + (min_p + max_p) * 0.5
+	_spawn_debris(center + Vector2(0, (max_p.y - min_p.y) * 0.5), mini(12, 3 + count / 8), RockVoxels.color(0, 0, _pal))
+	SoundManager.play_sound("bounce", 0.25, -8.0)
+	if authority:
+		_crush_players(landed, count)
+
+## Host: Spieler unter gelandetem Fels nehmen Schaden; um sie herum wird ein
+## Krater geschlagen, damit niemand im Fels steckt.
+func _crush_players(landed: Array, count: int) -> void:
+	var cells: Dictionary = {}
+	for c in landed:
+		cells[c] = true
+	for player in get_tree().get_nodes_in_group("player"):
+		if not is_instance_valid(player) or not (player is Node2D) or not player.has_method("take_damage"):
+			continue
+		var hp = player.get("current_health")
+		if hp != null and float(hp) <= 0.0:
+			continue
+		var p := (player as Node2D).global_position - global_position
+		var x0 := floori((p.x - 13.0) / V)
+		var x1 := floori((p.x + 13.0) / V)
+		var y0 := floori((p.y - 16.0) / V)
+		var y1 := floori((p.y + 16.0) / V)
+		var hit := false
+		for y in range(y0, y1 + 1):
+			for x in range(x0, x1 + 1):
+				if cells.has(Vector2i(x, y)) and at(x, y) == ROCK:
+					hit = true
+					break
+			if hit:
+				break
+		if not hit:
+			continue
+		var side := signf(p.x - (float(x0 + x1) * 0.5 * V))
+		if side == 0.0:
+			side = 1.0
+		player.take_damage(CRUSH_DAMAGE * clampf(float(count) / 30.0, 0.4, 1.0), Vector2(side * 220.0, -140.0))
+		carve((player as Node2D).global_position, 24.0)
+
+# --- Darstellung, Tiefe, Kollision ---------------------------------------------
+
+func _flush() -> void:
+	var keys := _dirty.keys()
+	_dirty.clear()
+	for k in keys:
+		var c: Vector2i = k
+		if c.x < 0 or c.y < 0 or c.x * CH >= vw or c.y * CH >= vh:
+			continue
+		_rebuild_chunk(c)
+
+func _rebuild_chunk(c: Vector2i) -> void:
+	var ox := c.x * CH
+	var oy := c.y * CH
+	var any := false
+	for y in range(CH):
+		for x in range(CH):
+			if _solid_vis(ox + x, oy + y):
+				any = true
+				break
+		if any:
+			break
+	var ch: Dictionary = _chunks.get(c, {})
+	if not any:
+		if not ch.is_empty():
+			(ch["root"] as Node).queue_free()
+			_chunks.erase(c)
+		return
+	if ch.is_empty():
+		var root := Node2D.new()
+		root.name = "RockChunk_%d_%d" % [c.x, c.y]
+		root.position = Vector2(ox * V, oy * V)
+		add_child(root)
+		var spr := Sprite2D.new()
+		spr.centered = false
+		spr.scale = Vector2.ONE * (float(V) / float(PX))
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		root.add_child(spr)
+		var body: StaticBody2D = ChunkBody.new()
+		body.grid = self
+		body.collision_layer = 1
+		body.collision_mask = 0
+		body.add_to_group("solid")
+		root.add_child(body)
+		ch = {"root": root, "sprite": spr, "body": body, "depth": null}
+		_chunks[c] = ch
+	# Bild.
+	var img := Image.create(CH * PX, CH * PX, false, Image.FORMAT_RGBA8)
+	for y in range(CH):
+		for x in range(CH):
+			var vx := ox + x
+			var vy := oy + y
+			if not _solid_vis(vx, vy):
+				continue
+			_paint_voxel(img, x * PX, y * PX, vx, vy, _solid_vis(vx, vy - 1), _solid_vis(vx, vy + 1),
+				_solid_vis(vx - 1, vy), _solid_vis(vx + 1, vy), _solid_vis(vx, vy - 2))
+	img.generate_mipmaps()
+	(ch["sprite"] as Sprite2D).texture = ImageTexture.create_from_image(img)
+	# Rechtecke (gierig zusammengefasst) für Tiefe und Kollision.
+	var rects := _greedy_rects(ox, oy)
+	_build_depth(ch, rects)
+	_build_collision(ch, rects, ox, oy)
+
+func _paint_voxel(img: Image, px0: int, py0: int, vx: int, vy: int, up: bool, down: bool, left: bool, right: bool, up2: bool) -> void:
+	var c := RockVoxels.color(vx, vy, _pal)
+	if _dust.a > 0.0:
+		if not up and PixelTiles.hash01(vx, vy, 57) < 0.85:
+			c = _dust
+		elif up and not up2 and biome == "frost" and PixelTiles.hash01(vx, vy, 58) < 0.4:
+			c = _dust.darkened(0.08)
+	var j := (PixelTiles.hash01(vx, vy, 77) - 0.5) * 0.12
+	c = c.lightened(j) if j > 0.0 else c.darkened(-j)
+	c.a = 1.0
+	var band := maxi(1, int(round(float(PX) * 0.26)))
+	var line := maxi(1, PX / 8)
+	img.fill_rect(Rect2i(px0, py0, PX, PX), c)
+	img.fill_rect(Rect2i(px0 + PX - line, py0, line, PX), c.darkened(0.22 if not right else 0.1))
+	img.fill_rect(Rect2i(px0, py0 + PX - line, PX, line), c.darkened(0.32 if not down else 0.13))
+	img.fill_rect(Rect2i(px0, py0, line, PX - line), c.lightened(0.1 if not left else 0.04))
+	if not up:
+		var top := c.lightened(0.22)
+		img.fill_rect(Rect2i(px0, py0, PX - line, band), top)
+		img.fill_rect(Rect2i(px0, py0, PX - line, line), top.lightened(0.15))
+	else:
+		img.fill_rect(Rect2i(px0 + line, py0, PX - 2 * line, line), c.lightened(0.08))
+	if not down:
+		img.fill_rect(Rect2i(px0, py0 + PX - band, PX, band - line), c.darkened(0.14))
+
+## Rechtecke [x0, x1, y0, y1] (Voxel, chunk-lokal, x1/y1 exklusiv).
+func _greedy_rects(ox: int, oy: int) -> Array:
+	var used := PackedByteArray()
+	used.resize(CH * CH)
+	used.fill(0)
+	var rects: Array = []
+	for y in range(CH):
+		var x := 0
+		while x < CH:
+			if used[y * CH + x] != 0 or not _solid_vis(ox + x, oy + y):
+				x += 1
+				continue
+			var x1 := x
+			while x1 < CH and used[y * CH + x1] == 0 and _solid_vis(ox + x1, oy + y):
+				x1 += 1
+			var y1 := y + 1
+			var grow := true
+			while grow and y1 < CH:
+				for xx in range(x, x1):
+					if used[y1 * CH + xx] != 0 or not _solid_vis(ox + xx, oy + y1):
+						grow = false
+						break
+				if grow:
+					y1 += 1
+			for yy in range(y, y1):
+				for xx in range(x, x1):
+					used[yy * CH + xx] = 1
+			rects.append([x, x1, y, y1])
+			x = x1
+	return rects
+
+func _build_depth(ch: Dictionary, rects: Array) -> void:
+	var old = ch.get("depth")
+	if old != null and is_instance_valid(old):
+		(old as Node).queue_free()
+	ch["depth"] = null
+	var verts := PackedVector2Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var base: Color = (_pal[1] as Color)
+	var top: Color = _dust if _dust.a > 0.0 else base.lightened(0.12)
+	for r in rects:
+		var a := Vector2(float(r[0] * V), float(r[2] * V))
+		var b := Vector2(float(r[1] * V), float(r[3] * V))
+		LevelDepth._append_faces(verts, colors, uvs, PackedVector2Array([a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]), base, LevelDepth.fog, top)
+	if verts.is_empty():
+		return
+	var mi := MeshInstance2D.new()
+	mi.name = "Depth"
+	mi.mesh = LevelDepth._make_mesh(verts, colors, uvs)
+	mi.material = LevelDepth.shared_material()
+	mi.z_index = LevelDepth.Z_DEPTH + 1
+	mi.z_as_relative = false
+	(ch["root"] as Node).add_child(mi)
+	ch["depth"] = mi
+
+func _build_collision(ch: Dictionary, rects: Array, ox: int, oy: int) -> void:
+	var body := ch["body"] as StaticBody2D
+	for child in body.get_children():
+		child.free()
+	for r in rects:
+		var shape := RectangleShape2D.new()
+		shape.size = Vector2(float((r[1] - r[0]) * V), float((r[3] - r[2]) * V))
+		var cs := CollisionShape2D.new()
+		cs.shape = shape
+		cs.position = Vector2(float(r[0] + r[1]) * 0.5 * V, float(r[2] + r[3]) * 0.5 * V)
+		body.add_child(cs)
+	# Rampen über kleine Stufen auf Oberseiten (1-2 Voxel hoch, doppelt so
+	# breit): Godot läuft sie als Boden hoch, ohne Stufen-Code.
+	for y in range(CH):
+		for x in range(CH):
+			var vx := ox + x
+			var vy := oy + y
+			if not _solid_vis(vx, vy) or _solid_vis(vx, vy - 1):
+				continue
+			for dir in [1, -1]:
+				var h := _step_height(vx + dir, vy)
+				if h == 0:
+					continue
+				# Flache Strecke vor der Stufe (Richtung -dir).
+				var flat := 0
+				while flat < h * 2 and _solid_vis(vx - dir * flat, vy) and not _solid_vis(vx - dir * flat, vy - 1):
+					flat += 1
+				if flat < h:
+					continue
+				var w := mini(flat, h * 2)
+				var edge_x := float((x + 1) * V) if dir == 1 else float(x * V)
+				var top_y := float(y * V)
+				var pts := PackedVector2Array([
+					Vector2(edge_x, top_y),
+					Vector2(edge_x, top_y - float(h * V)),
+					Vector2(edge_x - float(dir * w * V), top_y),
+				])
+				var poly := ConvexPolygonShape2D.new()
+				poly.points = pts
+				var cs2 := CollisionShape2D.new()
+				cs2.shape = poly
+				body.add_child(cs2)
+
+## Höhe einer Stufe in Spalte x über der Oberfläche in Reihe y: 1 oder 2,
+## wenn dort Fels bis 1-2 Voxel höher steht und darüber Luft ist; sonst 0.
+func _step_height(x: int, y: int) -> int:
+	if not _solid_vis(x, y):
+		return 0
+	if not _solid_vis(x, y - 1):
+		return 0
+	if not _solid_vis(x, y - 2):
+		return 1
+	if not _solid_vis(x, y - 3):
+		return 2
+	return 0
+
+func _spawn_debris(center: Vector2, count: int, col: Color) -> void:
+	var parent := get_parent()
+	if parent == null or col.a == 0.0:
+		return
+	for i in range(count):
+		var bit := Polygon2D.new()
+		var s := randf_range(2.5, 4.5)
+		bit.polygon = PackedVector2Array([Vector2(-s, -s), Vector2(s, -s), Vector2(s, s), Vector2(-s, s)])
+		bit.color = col.darkened(randf_range(0.0, 0.3))
+		bit.global_position = center + Vector2(randf_range(-8, 8), randf_range(-8, 8))
+		bit.z_index = 5
+		parent.add_child(bit)
+		var target := bit.position + Vector2(randf_range(-45, 45), randf_range(15, 55))
+		var tw := bit.create_tween()
+		tw.tween_property(bit, "position", target, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(bit, "rotation", randf_range(-5, 5), 0.5)
+		tw.parallel().tween_property(bit, "modulate:a", 0.0, 0.5)
+		tw.tween_callback(bit.queue_free)
