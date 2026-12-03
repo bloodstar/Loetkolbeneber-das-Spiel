@@ -199,6 +199,104 @@ static func destructible(biome: String, variant: int) -> Texture2D:
 	_outline(img, pal[0].darkened(0.55))
 	return _finish(key, img)
 
+## Fels: zerstörbare Felskachel, 18 x 18 Texel. mask = offene Seiten
+## (PixelTiles.TOP/BOTTOM/LEFT/RIGHT, Bit gesetzt = dort kein Fels daneben).
+## Nur offene Seiten bekommen Kante und gerundete Ecken, so wirken Wände und
+## Brocken aus vielen Kacheln wie ein Stück. variant wählt Risse und Flecken.
+static func rock(biome: String, mask: int, variant: int) -> Texture2D:
+	var key := "rock_%s_%d_%d" % [biome, mask, variant % 4]
+	if _store().has(key):
+		return _store()[key]
+	var n := 18
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var pal := _rock_palette(biome)
+	var seed := variant * 53 + 11
+	var open_t := mask & PixelTiles.TOP != 0
+	var open_b := mask & PixelTiles.BOTTOM != 0
+	var open_l := mask & PixelTiles.LEFT != 0
+	var open_r := mask & PixelTiles.RIGHT != 0
+	for y in range(n):
+		for x in range(n):
+			# Grobe Gesteinsflecken (3 x 3 Texel) und feine Körnung.
+			var v := PixelTiles.hash01(x / 3, y / 3, seed)
+			var c: Color = pal[1]
+			if v < 0.3:
+				c = pal[0]
+			elif v > 0.78:
+				c = pal[2]
+			if PixelTiles.hash01(x, y, seed + 5) < 0.08:
+				c = (c as Color).darkened(0.18)
+			img.set_pixel(x, y, c)
+	# Risse quer durch den Stein (laufen über Kachelgrenzen weiter, weil sie
+	# am Rand beginnen und enden).
+	var crack: Color = (pal[0] as Color).darkened(0.5)
+	for k in range(2):
+		if PixelTiles.hash01(k, variant, seed + 9) < 0.45:
+			continue
+		var cy := 3 + int(PixelTiles.hash01(k, 1, seed) * 12.0)
+		for x in range(n):
+			img.set_pixel(x, clampi(cy, 1, n - 2), crack)
+			if PixelTiles.hash01(x, k, seed + 3) < 0.35:
+				cy += 1 if PixelTiles.hash01(x, k, seed + 4) < 0.5 else -1
+	# Kanten: oben/links hell, unten/rechts dunkel, nur an offenen Seiten.
+	var lit: Color = pal[3]
+	var shade: Color = (pal[0] as Color).darkened(0.3)
+	for i in range(n):
+		if open_t:
+			img.set_pixel(i, 0, lit)
+			img.set_pixel(i, 1, (lit as Color).lerp(pal[2], 0.5))
+		if open_l:
+			img.set_pixel(0, i, (lit as Color).lerp(pal[2], 0.3))
+		if open_b:
+			img.set_pixel(i, n - 1, shade)
+			img.set_pixel(i, n - 2, (shade as Color).lerp(pal[0], 0.5))
+		if open_r:
+			img.set_pixel(n - 1, i, shade)
+	# Gerundete Außenecken.
+	var clear := Color(0, 0, 0, 0)
+	var corners := [[open_t and open_l, 0, 0, 1, 1], [open_t and open_r, n - 1, 0, -1, 1],
+		[open_b and open_l, 0, n - 1, 1, -1], [open_b and open_r, n - 1, n - 1, -1, -1]]
+	for cdef in corners:
+		if not cdef[0]:
+			continue
+		var cx: int = cdef[1]
+		var cy2: int = cdef[2]
+		var dx: int = cdef[3]
+		var dy: int = cdef[4]
+		for p in [[0, 0], [1, 0], [2, 0], [0, 1], [0, 2], [1, 1]]:
+			img.set_pixel(cx + dx * int(p[0]), cy2 + dy * int(p[1]), clear)
+	# Biom-Merkmal auf der Oberseite.
+	if open_t:
+		var top_col := Color(0, 0, 0, 0)
+		match biome:
+			"forest", "meadow", "dusk":
+				top_col = Color("58ab44")
+			"frost":
+				top_col = Color("f4fbff")
+			"desert":
+				top_col = Color("f0d08a")
+		if top_col.a > 0.0:
+			for i in range(1, n - 1):
+				if PixelTiles.hash01(i, variant, seed + 21) < 0.6:
+					img.set_pixel(i, 0, top_col)
+					if PixelTiles.hash01(i, variant, seed + 22) < 0.35:
+						img.set_pixel(i, 1, top_col.darkened(0.12))
+	return _finish(key, img)
+
+static func _rock_palette(biome: String) -> Array:
+	match biome:
+		"desert":
+			return [Color("8a4f33"), Color("a8653e"), Color("c07c4c"), Color("e3a874")]
+		"frost":
+			return [Color("4d6178"), Color("667d96"), Color("8aa3bb"), Color("c8dceb")]
+		"wool":
+			return [Color("6e5466"), Color("876a7f"), Color("a28499"), Color("cdb3c6")]
+		"foundry":
+			return [Color("3a3a40"), Color("4c4c54"), Color("5f5f69"), Color("8c8c98")]
+		"circuit":
+			return [Color("2e3b3a"), Color("3d4d4b"), Color("4f625f"), Color("7d948f")]
+	return [Color("5b5650"), Color("726c64"), Color("8a837a"), Color("b5ada2")]
+
 static func _destructible_palette(biome: String) -> Array:
 	match biome:
 		"desert":

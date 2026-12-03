@@ -35,6 +35,7 @@ signal draft_finished_received()
 signal match_over_received(winner_index: int, scores: Array, stats: Array, reason: String, honors: Array)
 signal kill_cam_received(point: Vector2, killer_slot: int, duration: float)
 signal tile_broken_received(tile_id: int)
+signal tiles_fell_received(old_ids: PackedInt32Array, drops: PackedInt32Array)
 signal tile_regrown_received(tile_id: int)
 signal zone_spawn_received(data: Dictionary)
 signal zone_end_received(kind: int, pos: Vector2)
@@ -980,6 +981,19 @@ func send_tile_broken(tile_id: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func receive_tile_broken(tile_id: int) -> void:
 	tile_broken_received.emit(tile_id)
+
+# Lose Kacheln (Felsen, zerstörbare Blöcke) fallen: Host entscheidet, Clients
+# spielen denselben Fall ab. Gleicher Kanal wie tile_broken, damit die
+# Reihenfolge Bruch -> Fall erhalten bleibt.
+func send_tiles_fell(old_ids: PackedInt32Array, drops: PackedInt32Array) -> void:
+	if not is_host:
+		return
+	for peer_id in _broadcast_targets():
+		receive_tiles_fell.rpc_id(int(peer_id), old_ids, drops)
+
+@rpc("authority", "call_remote", "reliable")
+func receive_tiles_fell(old_ids: PackedInt32Array, drops: PackedInt32Array) -> void:
+	tiles_fell_received.emit(old_ids, drops)
 
 func send_tile_regrown(tile_id: int) -> void:
 	if not is_host:
