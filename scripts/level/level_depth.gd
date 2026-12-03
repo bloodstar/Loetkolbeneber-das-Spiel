@@ -67,6 +67,7 @@ uniform float layers = 5.0;
 uniform float max_depth = 60.0;
 varying vec2 front;
 varying float face;
+varying float ext;
 void vertex() {
 	vec2 world = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
 	front = VERTEX;
@@ -76,6 +77,8 @@ void vertex() {
 	vec2 to_c = center - world;
 	float dist = max(length(to_c), 0.001);
 	vec2 back = world + to_c * min(1.0 - far_scale, max_depth / dist);
+	// Länge der vollen Tiefe in Pixeln: Lagen so tief wie ein Würfel breit.
+	ext = length(back - world);
 	float depth = UV.x;
 	if (UV.y < 50.0) {
 		vec2 n = mat2(MODEL_MATRIX[0].xy, MODEL_MATRIX[1].xy) * vec2(cos(UV.y), sin(UV.y));
@@ -92,7 +95,7 @@ void fragment() {
 		vec2 n = vec2(cos(face), sin(face));
 		float along = abs(n.y) > abs(n.x) ? front.x : front.y;
 		float a = along / vox;
-		float d = UV.x * layers;
+		float d = UV.x * ext / vox;
 		vec2 cell = vec2(floor(a + 0.001), floor(d));
 		vec2 f = vec2(a - floor(a + 0.001), fract(d));
 		float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
@@ -114,6 +117,8 @@ const VOXEL_MAX_DEPTH: float = 58.0
 const VOXEL_OBJECT_DEPTH: float = 26.0
 
 static var voxel: bool = false
+## Größte Kantenlänge der Tiefenflächen (siehe _append_faces).
+const SUBDIV: float = 12.0
 static var _material: ShaderMaterial = null
 static var _voxel_material: ShaderMaterial = null
 static var _voxel_object_material: ShaderMaterial = null
@@ -220,6 +225,18 @@ static func _append_faces(verts: PackedVector2Array, colors: PackedColorArray, u
 	for p in points:
 		center += p
 	center /= float(n)
+	# Kanten in kurze Stücke teilen: Die Tiefenrichtung wird je Eckpunkt
+	# berechnet und dazwischen nur linear gemischt. Ohne Teilung bekämen lange
+	# Plattformen eine andere Musterrichtung als kurze Hügel daneben.
+	var sub := PackedVector2Array()
+	for i in range(n):
+		var pa := points[i]
+		var pb := points[(i + 1) % n]
+		var k := maxi(1, int(ceil(pa.distance_to(pb) / SUBDIV)))
+		for j in range(k):
+			sub.append(pa.lerp(pb, float(j) / float(k)))
+	points = sub
+	n = sub.size()
 	# Rückwand zuerst (sonst sähe man zwischen den Flanken durch).
 	var back_col := base.darkened(0.45).lerp(fog_color, 0.5)
 	for i in range(1, n - 1):
