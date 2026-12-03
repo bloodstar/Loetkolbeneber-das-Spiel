@@ -461,6 +461,13 @@ const DRUID_WALL_FLOOR_SNAP: float = 90.0
 const DRUID_WALL_RANGE: float = 240.0
 const DRUID_WALL_MIN_DISTANCE: float = 34.0
 const DRUID_WALL_TARGET_SNAP: float = 40.0
+# Rankennetz: Reichweite der Suche je Richtung (x Wandlänge), Zahl der
+# Suchstrahlen, kleinster Winkel zwischen den beiden Ankern, Spanne min/max.
+const DRUID_WEB_REACH: float = 1.15
+const DRUID_WEB_RAYS: int = 20
+const DRUID_WEB_MIN_ANGLE: float = 1.92 # 110 Grad
+const DRUID_WEB_MIN_SPAN: float = 40.0
+const DRUID_WEB_MAX_SPAN: float = 2.1
 # Helden, deren Fähigkeit an einem Zielpunkt landet. Mit der Maus wird der
 # Punkt gezielt (siehe tick_ability_aim), Bots und Tastatur-Spieler nutzen
 # weiter die feste Entfernung in Zielrichtung.
@@ -5243,6 +5250,8 @@ func _place_druid_wall() -> void:
 		wall.heal_per_sec = DRUID_LIFEBARK_HPS * ability_damage_mult
 	wall.position = center
 	wall.rotation = rot
+	wall.web = bool(placement.get("web", false))
+	wall.grow_origin = float(placement.get("origin", 0.0))
 	wall.base_z = _arena_ground_at(center)
 	get_parent().add_child(wall)
 	wall.global_position = center
@@ -5262,6 +5271,11 @@ func _druid_wall_placement(point: Vector2, targeted: bool) -> Dictionary:
 	if aim.length_squared() < 0.1:
 		aim = Vector2.LEFT if sprite.flip_h else Vector2.RIGHT
 	var center := global_position + aim * maxf(dist, DRUID_WALL_MIN_DISTANCE)
+	# Rankennetz: Liegen in der Nähe zwei verschiedene Flächen, spannt sich
+	# die Wand vom Zielpunkt aus zwischen sie (wie ein Spinnennetz).
+	var web := _druid_web_span(_clamp_to_map(center), wall_len, thick)
+	if not web.is_empty():
+		return web
 	# Lokale x-Achse der Wand quer zur Zielrichtung.
 	var rot := aim.angle() + PI * 0.5
 	if not ArenaMode.active:
@@ -5280,7 +5294,77 @@ func _druid_wall_placement(point: Vector2, targeted: bool) -> Dictionary:
 			if not hit.is_empty() and not (hit.get("collider") is DruidWall):
 				center = (hit["position"] as Vector2) - axis * wall_len * 0.5
 	center = _clamp_to_map(center)
-	return {"pos": center, "rot": rot, "len": wall_len, "thick": thick}
+	return {"pos": center, "rot": rot, "len": wall_len, "thick": thick, "web": false, "origin": 0.0}
+
+# Sucht vom Punkt `center` aus in alle Richtungen feste Flächen und wählt
+# zwei verschiedene (Gegenrichtung, andere Flächenneigung oder anderes Objekt),
+# zwischen denen eine Rankenwand nahe am Punkt vorbeiläuft. Kurze Spannen
+# nahe am Zielpunkt gewinnen. Leer, wenn es kein passendes Paar gibt.
+func _druid_web_span(center: Vector2, wall_len: float, thick: float) -> Dictionary:
+	var reach := wall_len * DRUID_WEB_REACH
+	var space := get_world_2d().direct_space_state
+	var mask := 1
+	if ArenaMode.active:
+		var base := _arena_ground_at(center)
+		mask = ArenaMode.band_mask_range(base + ArenaMode.FOOT_CLEAR, base + DruidWall.ARENA_HEIGHT)
+	# Zielpunkt in festem Gelände: kein Netz.
+	var pq := PhysicsPointQueryParameters2D.new()
+	pq.position = center
+	pq.collision_mask = mask
+	for hit in space.intersect_point(pq, 4):
+		if not (hit.get("collider") is DruidWall):
+			return {}
+	var hits: Array = []
+	for i in range(DRUID_WEB_RAYS):
+		var ang := TAU * float(i) / float(DRUID_WEB_RAYS)
+		var dir := Vector2.RIGHT.rotated(ang)
+		var query := PhysicsRayQueryParameters2D.create(center, center + dir * reach, mask)
+		query.exclude = [get_rid()]
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			continue
+		var collider = hit.get("collider")
+		if collider is DruidWall or collider is Player:
+			continue
+		hits.append({"ang": ang, "pos": hit["position"], "n": hit["normal"], "id": hit.get("collider_id", 0)})
+	var best := {}
+	var best_score := INF
+	for i in range(hits.size()):
+		for j in range(i + 1, hits.size()):
+			var h1: Dictionary = hits[i]
+			var h2: Dictionary = hits[j]
+			if absf(angle_difference(float(h1["ang"]), float(h2["ang"]))) < DRUID_WEB_MIN_ANGLE:
+				continue
+			var n1: Vector2 = h1["n"]
+			var n2: Vector2 = h2["n"]
+			if h1["id"] == h2["id"] and n1.dot(n2) > 0.3:
+				continue
+			var a: Vector2 = h1["pos"]
+			var b: Vector2 = h2["pos"]
+			var span := a.distance_to(b)
+			if span < DRUID_WEB_MIN_SPAN or span > wall_len * DRUID_WEB_MAX_SPAN:
+				continue
+			var off := Geometry2D.get_closest_point_to_segment(center, a, b).distance_to(center)
+			if off > thick * 1.5:
+				continue
+			var score := span + off * 2.5
+			if score < best_score:
+				best_score = score
+				best = {"a": a, "b": b}
+	if best.is_empty():
+		return {}
+	var a: Vector2 = best["a"]
+	var b: Vector2 = best["b"]
+	var axis := (b - a).normalized()
+	var mid := (a + b) * 0.5
+	var info := {"pos": mid, "rot": axis.angle(), "len": a.distance_to(b), "thick": thick,
+		"web": true, "origin": clampf((center - mid).dot(axis), -a.distance_to(b) * 0.5, a.distance_to(b) * 0.5)}
+	# Schräge Anker: Ecken der Wand ragen in die Fläche. Etwas kürzen, bis sie passt.
+	for k in range(4):
+		if not _druid_wall_blocked(info):
+			return info
+		info["len"] = float(info["len"]) - 6.0
+	return {} if _druid_wall_blocked(info) else info
 
 # ============================================================
 # Zielbare Fähigkeiten: Zielpunkt, Prüfung und Vorschau
