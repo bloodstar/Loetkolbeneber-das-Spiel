@@ -68,6 +68,33 @@ static func filled(vx: int, vy: int, rock: Callable, closed: Callable) -> bool:
 		return false
 	return true
 
+## Eiszapfen: Im Bereich r (Weltvoxel) hängen mehrere spitze Zapfen von
+## der Oberkante. Oben ein durchgehendes Band (hält an der Plattform), darunter
+## je Zapfen eine Spitze, die nach unten auf einen Voxel zuläuft. Längen und
+## Abstände aus dem Runden-Seed, gleich auf allen Rechnern.
+static func icicle_filled(vx: int, vy: int, r: Rect2i) -> bool:
+	var ly := vy - r.position.y
+	var lx := vx - r.position.x
+	if ly < 0 or lx < 0 or ly >= r.size.y or lx >= r.size.x:
+		return false
+	if ly == 0:
+		return lx > 0 and lx < r.size.x - 1
+	var x := int(_n(float(r.position.x), float(r.position.y) + 40.0) * 2.0)
+	var k := 0
+	while x < r.size.x - 2:
+		var h := PixelTiles.hash01(r.position.x + x, r.position.y, 71 + _noise_seed % 97)
+		var w := 7 if h < 0.5 else 6
+		var main := (k % 2 == 0)
+		var len := float(r.size.y) * (0.85 + h * 0.15 if main else 0.45 + h * 0.25)
+		var c := minf(float(x) + float(w) * 0.5, float(r.size.x) - float(w) * 0.5)
+		# Oben breit, schnell schmaler, lange dünne Spitze.
+		var half := float(w) * 0.5 * pow(maxf(0.0, 1.0 - float(ly) / len), 1.6)
+		if float(ly) < len and absf(float(lx) + 0.5 - c) < maxf(half, 0.5) + 0.01:
+			return true
+		x += w - 1 + int(h * 2.0)
+		k += 1
+	return false
+
 static func _corner(dx: int, dy: int) -> float:
 	return Vector2(float(dx) + 0.5, float(dy) + 0.5).length()
 

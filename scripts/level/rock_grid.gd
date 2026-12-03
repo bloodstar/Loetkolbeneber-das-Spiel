@@ -36,6 +36,10 @@ const PENDING: int = 2      # gelandet in der Logik, sichtbar erst nach dem Fall
 var vw: int = 0
 var vh: int = 0
 var data := PackedByteArray()
+## 1 = Eis (Eiszapfen): heller gefärbt, fällt mit.
+var ice := PackedByteArray()
+## Eiszapfen-Bereiche in Kacheln (Rect2i), vom Generator vor build() gesetzt.
+var icicle_rects: Array = []
 var biome: String = ""
 var authority: bool = true
 ## Kachel -> fest (Halt und Hindernis für fallende Felsen). Vom Generator.
@@ -64,14 +68,25 @@ func build(map_w: int, map_h: int, rock_cells: Dictionary, closed: Callable, lev
 	data = PackedByteArray()
 	data.resize(vw * vh)
 	data.fill(EMPTY)
+	ice = PackedByteArray()
+	ice.resize(vw * vh)
+	ice.fill(0)
 	var rock_fn := func(c: Vector2i) -> bool: return rock_cells.has(c)
 	for raw in rock_cells.keys():
 		var cell: Vector2i = raw
+		var icicle: Rect2i = Rect2i()
+		for r in icicle_rects:
+			if (r as Rect2i).has_point(cell):
+				icicle = r
 		for ly in range(TV):
 			for lx in range(TV):
 				var vx := cell.x * TV + lx
 				var vy := cell.y * TV + ly
-				if RockVoxels.filled(vx, vy, rock_fn, closed):
+				if icicle.size != Vector2i.ZERO:
+					if RockVoxels.icicle_filled(vx, vy, Rect2i(icicle.position * TV, icicle.size * TV)):
+						data[vy * vw + vx] = ROCK
+						ice[vy * vw + vx] = 1
+				elif RockVoxels.filled(vx, vy, rock_fn, closed):
 					data[vy * vw + vx] = ROCK
 	for raw in rock_cells.keys():
 		var cell: Vector2i = raw
@@ -87,6 +102,18 @@ func at(x: int, y: int) -> int:
 
 func _solid_vis(x: int, y: int) -> bool:
 	return at(x, y) == ROCK
+
+func _is_ice(x: int, y: int) -> bool:
+	if x < 0 or y < 0 or x >= vw or y >= vh:
+		return false
+	return ice[y * vw + x] != 0
+
+## Farbe eines Voxels: Gestein, bei Eis heller und bläulich.
+func _vcolor(vx: int, vy: int, is_ice: bool) -> Color:
+	var c := RockVoxels.color(vx, vy, _pal)
+	if is_ice:
+		c = c.lerp(Color("e4f5ff"), 0.6 + PixelTiles.hash01(vx, vy, 41) * 0.15)
+	return c
 
 ## Kachel zu mindestens der Hälfte Fels? (Bots, Kisten-Einsturz)
 func cell_mostly_rock(cell: Vector2i) -> bool:
@@ -159,9 +186,10 @@ func carve(center: Vector2, radius: float, from_network: bool = false) -> void:
 			var d := Vector2(float(x) + 0.5 - cx, float(y) + 0.5 - cy).length()
 			if d <= rv:
 				data[i] = EMPTY
+				ice[i] = 0
 				removed += 1
 				if debris_col.a == 0.0:
-					debris_col = RockVoxels.color(x, y, _pal)
+					debris_col = _vcolor(x, y, ice[i] != 0)
 				_mark_dirty(x, y)
 	if removed == 0:
 		return
@@ -188,10 +216,13 @@ func _mark_dirty(x: int, y: int) -> void:
 		_dirty[c + Vector2i.LEFT] = true
 	if lx >= CH - 5:
 		_dirty[c + Vector2i.RIGHT] = true
-	if ly <= 2:
+	if ly <= 4:
 		_dirty[c + Vector2i.UP] = true
-	if ly >= CH - 3:
+	if ly >= CH - 5:
 		_dirty[c + Vector2i.DOWN] = true
+	# Diagonal: die abgewitterte Vorderseite reicht ein paar Voxel weit.
+	if (lx <= 4 or lx >= CH - 5) and (ly <= 4 or ly >= CH - 5):
+		_dirty[c + Vector2i(-1 if lx <= 4 else 1, -1 if ly <= 4 else 1)] = true
 	# Die Felsdicke reicht DEPTH_REACH Voxel weit: dort nur die Tiefe neu.
 	var r := DEPTH_REACH + 1
 	for p in [Vector2i(x - r, y - r), Vector2i(x + r, y - r), Vector2i(x - r, y + r), Vector2i(x + r, y + r)]:
@@ -282,9 +313,14 @@ func _blocked(x: int, y: int) -> bool:
 ## Insel aus dem Raster nehmen, Fallhöhe bestimmen, logisch sofort an die
 ## Landestelle setzen (PENDING) und den Fall zeigen.
 func _drop_island(cells: Array) -> void:
+	var ice_cells := {}
 	for c in cells:
 		var v: Vector2i = c
-		data[v.y * vw + v.x] = EMPTY
+		var i := v.y * vw + v.x
+		if ice[i] != 0:
+			ice_cells[v] = true
+		data[i] = EMPTY
+		ice[i] = 0
 		_mark_dirty(v.x, v.y)
 	var drop := 0
 	var out := false
@@ -310,6 +346,8 @@ func _drop_island(cells: Array) -> void:
 		for c in cells:
 			var v: Vector2i = c
 			data[v.y * vw + v.x] = ROCK
+			if ice_cells.has(v):
+				ice[v.y * vw + v.x] = 1
 		return
 	var landed: Array = []
 	if not out:
@@ -318,12 +356,14 @@ func _drop_island(cells: Array) -> void:
 			var t := Vector2i(v.x, v.y + drop)
 			if t.y < vh:
 				data[t.y * vw + t.x] = PENDING
+				if ice_cells.has(v):
+					ice[t.y * vw + t.x] = 1
 				landed.append(t)
-	_animate_fall(cells, drop, landed, out)
+	_animate_fall(cells, drop, landed, out, ice_cells)
 
 # --- Fall-Animation -------------------------------------------------------------
 
-func _animate_fall(cells: Array, drop: int, landed: Array, out: bool) -> void:
+func _animate_fall(cells: Array, drop: int, landed: Array, out: bool, ice_cells: Dictionary = {}) -> void:
 	var min_v := Vector2i(1 << 30, 1 << 30)
 	var max_v := Vector2i(-1, -1)
 	var occ: Dictionary = {}
@@ -337,7 +377,7 @@ func _animate_fall(cells: Array, drop: int, landed: Array, out: bool) -> void:
 	for raw in occ.keys():
 		var v: Vector2i = raw
 		_paint_voxel(img, (v.x - min_v.x) * PX, (v.y - min_v.y) * PX, v.x, v.y,
-			occ.has(v + Vector2i.UP), occ.has(v + Vector2i.DOWN), occ.has(v + Vector2i.LEFT), occ.has(v + Vector2i.RIGHT), occ.has(v + Vector2i(0, -2)))
+			occ.has(v + Vector2i.UP), occ.has(v + Vector2i.DOWN), occ.has(v + Vector2i.LEFT), occ.has(v + Vector2i.RIGHT), occ.has(v + Vector2i(0, -2)), ice_cells.has(v))
 	var spr := Sprite2D.new()
 	spr.centered = false
 	spr.texture = ImageTexture.create_from_image(img)
@@ -465,26 +505,29 @@ func _rebuild_chunk(c: Vector2i) -> void:
 		root.add_child(body)
 		ch = {"root": root, "sprite": spr, "body": body, "depth": []}
 		_chunks[c] = ch
-	# Bild.
+	# Bild: nur Voxel, deren Vorderseite ganz vorne liegt; zurückgewichene
+	# zeichnet die Tiefe (_build_depth).
+	var prof := _depth_profile(ox, oy)
+	var front: PackedByteArray = prof["front"]
 	var img := Image.create(CH * PX, CH * PX, false, Image.FORMAT_RGBA8)
 	for y in range(CH):
 		for x in range(CH):
 			var vx := ox + x
 			var vy := oy + y
-			if not _solid_vis(vx, vy):
+			if not _solid_vis(vx, vy) or front[(y + 1) * (CH + 2) + x + 1] > 0:
 				continue
 			_paint_voxel(img, x * PX, y * PX, vx, vy, _solid_vis(vx, vy - 1), _solid_vis(vx, vy + 1),
-				_solid_vis(vx - 1, vy), _solid_vis(vx + 1, vy), _solid_vis(vx, vy - 2))
+				_solid_vis(vx - 1, vy), _solid_vis(vx + 1, vy), _solid_vis(vx, vy - 2), _is_ice(vx, vy))
 	img.generate_mipmaps()
 	(ch["sprite"] as Sprite2D).texture = ImageTexture.create_from_image(img)
 	# Rechtecke (gierig zusammengefasst) für Tiefe und Kollision.
 	var rects := _greedy_rects(ox, oy)
-	_build_depth(ch, ox, oy)
+	_build_depth(ch, ox, oy, prof)
 	_build_collision(ch, rects, ox, oy)
 
-func _paint_voxel(img: Image, px0: int, py0: int, vx: int, vy: int, up: bool, down: bool, left: bool, right: bool, up2: bool) -> void:
-	var c := RockVoxels.color(vx, vy, _pal)
-	if _dust.a > 0.0:
+func _paint_voxel(img: Image, px0: int, py0: int, vx: int, vy: int, up: bool, down: bool, left: bool, right: bool, up2: bool, is_ice: bool = false) -> void:
+	var c := _vcolor(vx, vy, is_ice)
+	if _dust.a > 0.0 and not is_ice:
 		if not up and PixelTiles.hash01(vx, vy, 57) < 0.85:
 			c = _dust
 		elif up and not up2 and biome == "frost" and PixelTiles.hash01(vx, vy, 58) < 0.4:
@@ -546,6 +589,7 @@ func _greedy_rects(ox: int, oy: int) -> Array:
 const DEPTH_STEPS: int = 6
 const DEPTH_REACH: int = 4     # Voxel bis zur vollen Dicke
 const DEPTH_Z_LEVELS: int = 5  # Zeichenebenen für die Reihenfolge
+const FRONT_RECESS: int = 3    # So weit weicht die Vorderseite am Rand höchstens zurück
 
 func _thickness_map(ox: int, oy: int) -> Dictionary:
 	var m := DEPTH_REACH + 1
@@ -597,31 +641,54 @@ func _thickness(vx: int, vy: int, d: float) -> int:
 	t += (RockVoxels._n(vx * 0.7 + 2000.0, vy * 0.7 - 700.0) - 0.5) * 4.5
 	return clampi(int(round(t)), 1, DEPTH_STEPS)
 
-func _build_depth(ch: Dictionary, ox: int, oy: int) -> void:
-	for old in ch.get("depth", []):
-		if old != null and is_instance_valid(old):
-			(old as Node).queue_free()
-	ch["depth"] = []
+## Vorder- (front) und Hinterkante (back) jedes Voxels in Tiefenstufen für
+## den Chunk plus einen Voxel Rand. back aus _thickness; front > 0 nahe am
+## offenen Umriss: Dort ist der Fels nach vorne abgewittert und beginnt erst
+## etwas weiter hinten (Kollision bleibt vorne, nur die Optik weicht zurück).
+## Festes Gelände nebenan gilt als 0..voll (keine Flächen dorthin).
+func _depth_profile(ox: int, oy: int) -> Dictionary:
 	var tm := _thickness_map(ox, oy)
 	var dist: PackedFloat32Array = tm["dist"]
 	var w: int = tm["w"]
 	var m: int = tm["m"]
-	# Dicke für den Chunk plus einen Voxel Rand (Nachbarn der Randvoxel).
 	var tw := CH + 2
-	var thick := PackedByteArray()
-	thick.resize(tw * tw)
+	var front := PackedByteArray()
+	var back := PackedByteArray()
+	front.resize(tw * tw)
+	back.resize(tw * tw)
 	for y in range(tw):
 		for x in range(tw):
 			var vx := ox - 1 + x
 			var vy := oy - 1 + y
 			var v := at(vx, vy)
+			var f := 0
 			var t := 0
 			if v == ROCK:
-				t = _thickness(vx, vy, dist[(vy - oy + m) * w + (vx - ox + m)])
+				var d := dist[(vy - oy + m) * w + (vx - ox + m)]
+				t = _thickness(vx, vy, d)
+				f = mini(_recess(vx, vy, d), t - 1)
 			elif v == EMPTY and _is_anchor_voxel(vx, vy):
-				# Festes Gelände nebenan gilt als volle Dicke (keine Stufe).
 				t = DEPTH_STEPS
-			thick[y * tw + x] = t
+			front[y * tw + x] = f
+			back[y * tw + x] = t
+	return {"front": front, "back": back, "tw": tw}
+
+## Wie weit die Vorderseite eines Voxels zurückweicht (0..FRONT_RECESS).
+func _recess(vx: int, vy: int, d: float) -> int:
+	var f := (float(FRONT_RECESS) + 0.4 - d) * 1.1
+	f += (RockVoxels._n(vx * 0.9 - 1500.0, vy * 0.9 + 333.0) - 0.5) * 2.2
+	return clampi(int(round(f)), 0, FRONT_RECESS)
+
+func _build_depth(ch: Dictionary, ox: int, oy: int, prof: Dictionary = {}) -> void:
+	for old in ch.get("depth", []):
+		if old != null and is_instance_valid(old):
+			(old as Node).queue_free()
+	ch["depth"] = []
+	if prof.is_empty():
+		prof = _depth_profile(ox, oy)
+	var front: PackedByteArray = prof["front"]
+	var back: PackedByteArray = prof["back"]
+	var tw: int = prof["tw"]
 	# Flächen je Zeichenebene sammeln: [verts, colors, uvs].
 	var layers: Array = []
 	for i in range(DEPTH_Z_LEVELS):
@@ -634,17 +701,41 @@ func _build_depth(ch: Dictionary, ox: int, oy: int) -> void:
 			var vy := oy + y
 			if not _solid_vis(vx, vy):
 				continue
-			var t: int = thick[(y + 1) * tw + x + 1]
-			var c := Color(0, 0, 0, 0)
+			var i0 := (y + 1) * tw + x + 1
+			var f: int = front[i0]
+			var t: int = back[i0]
+			var c := _vcolor(vx, vy, _is_ice(vx, vy))
+			var x0 := float(x * V)
+			var y0 := float(y * V)
+			# Zurückgewichene Vorderseite: Würfelfläche weiter hinten.
+			if f > 0:
+				var df := float(f) / DEPTH_STEPS
+				var fc := c
+				# Schnee/Sand/Moos auf der obersten Reihe wie im Sprite.
+				if _dust.a > 0.0 and not _is_ice(vx, vy) and not _solid_vis(vx, vy - 1) and PixelTiles.hash01(vx, vy, 57) < 0.85:
+					fc = _dust
+				fc = fc.darkened(0.04 * f).lerp(fog, 0.1 * df)
+				fc.a = 1.0
+				var li_f := DEPTH_Z_LEVELS - 1 - clampi(f, 0, DEPTH_Z_LEVELS - 1)
+				_add_quad(layers[li_f], [Vector2(x0, y0), Vector2(x0 + V, y0), Vector2(x0 + V, y0 + V), Vector2(x0, y0 + V)], df, fc.darkened(0.2))
+				_add_quad(layers[li_f], [Vector2(x0 + 0.8, y0 + 0.8), Vector2(x0 + V - 0.8, y0 + 0.8), Vector2(x0 + V - 0.8, y0 + V - 0.8), Vector2(x0 + 0.8, y0 + V - 0.8)], df, fc)
 			for dir in dirs:
-				var tn: int = thick[(y + 1 + dir.y) * tw + x + 1 + dir.x]
-				if tn >= t:
+				var ni: int = (y + 1 + dir.y) * tw + x + 1 + dir.x
+				var fn: int = front[ni]
+				var tn: int = back[ni]
+				# Freiliegende Tiefenabschnitte dieser Seite.
+				var segs: Array = []
+				if tn == 0:
+					segs.append([f, t])
+				else:
+					if fn > f:
+						segs.append([f, mini(t, fn)])
+					if tn < t:
+						segs.append([maxi(f, tn), t])
+				if segs.is_empty():
 					continue
-				# Kante in Chunk-Koordinaten, Normale nach außen.
 				var a: Vector2
 				var b: Vector2
-				var x0 := float(x * V)
-				var y0 := float(y * V)
 				match dir:
 					Vector2i.UP:
 						a = Vector2(x0, y0); b = Vector2(x0 + V, y0)
@@ -654,37 +745,37 @@ func _build_depth(ch: Dictionary, ox: int, oy: int) -> void:
 						a = Vector2(x0, y0 + V); b = Vector2(x0, y0)
 					_:
 						a = Vector2(x0 + V, y0); b = Vector2(x0 + V, y0 + V)
-				var normal := Vector2(dir)
-				if c.a == 0.0:
-					c = RockVoxels.color(vx, vy, _pal)
 				var shade: Color
 				if dir == Vector2i.UP:
-					var top := _dust if (_dust.a > 0.0 and tn == 0 and not _solid_vis(vx, vy - 1)) else c.lightened(0.16)
+					var top := _dust if (_dust.a > 0.0 and tn == 0 and not _is_ice(vx, vy)) else c.lightened(0.16)
 					shade = top.darkened(0.06)
 				elif dir == Vector2i.DOWN:
 					shade = c.darkened(0.5)
 				else:
 					shade = c.darkened(0.3)
 				shade.a = 1.0
-				var d0 := float(tn) / DEPTH_STEPS
-				var d1 := float(t) / DEPTH_STEPS
 				var fog_k := 0.12 if dir == Vector2i.UP else 0.3
-				var near := shade.lerp(fog, fog_k * d0)
-				var far := shade.darkened(0.0 if dir == Vector2i.UP else 0.12 * d1).lerp(fog, fog_k * d1)
-				# Tiefe Flächen zuerst: Ebene nach der vorderen Kante der Fläche.
-				var li := DEPTH_Z_LEVELS - 1 - clampi(tn, 0, DEPTH_Z_LEVELS - 1)
-				var L: Array = layers[li]
-				var vs: PackedVector2Array = L[0]
-				var cs: PackedColorArray = L[1]
-				var us: PackedVector2Array = L[2]
-				var ang := normal.angle()
-				for item in [[a, d0, near], [b, d0, near], [b, d1, far], [a, d0, near], [b, d1, far], [a, d1, far]]:
-					vs.append(item[0])
-					cs.append(item[2])
-					us.append(Vector2(item[1], ang))
-				L[0] = vs
-				L[1] = cs
-				L[2] = us
+				var ang := Vector2(dir).angle()
+				for sg in segs:
+					if sg[1] <= sg[0]:
+						continue
+					var d0 := float(sg[0]) / DEPTH_STEPS
+					var d1 := float(sg[1]) / DEPTH_STEPS
+					var near := shade.lerp(fog, fog_k * d0)
+					var far := shade.darkened(0.0 if dir == Vector2i.UP else 0.12 * d1).lerp(fog, fog_k * d1)
+					# Tiefe Flächen zuerst: Ebene nach der vorderen Kante der Fläche.
+					var li := DEPTH_Z_LEVELS - 1 - clampi(sg[0], 0, DEPTH_Z_LEVELS - 1)
+					var L: Array = layers[li]
+					var vs: PackedVector2Array = L[0]
+					var cs: PackedColorArray = L[1]
+					var us: PackedVector2Array = L[2]
+					for item in [[a, d0, near], [b, d0, near], [b, d1, far], [a, d0, near], [b, d1, far], [a, d1, far]]:
+						vs.append(item[0])
+						cs.append(item[2])
+						us.append(Vector2(item[1], ang))
+					L[0] = vs
+					L[1] = cs
+					L[2] = us
 	var list: Array = []
 	for i in range(DEPTH_Z_LEVELS):
 		var L: Array = layers[i]
@@ -700,6 +791,19 @@ func _build_depth(ch: Dictionary, ox: int, oy: int) -> void:
 		(ch["root"] as Node).add_child(mi)
 		list.append(mi)
 	ch["depth"] = list
+
+## Flache Fläche parallel zur Vorderseite in der Tiefe d (ohne Kantenmuster).
+func _add_quad(L: Array, pts: Array, d: float, col: Color) -> void:
+	var vs: PackedVector2Array = L[0]
+	var cs: PackedColorArray = L[1]
+	var us: PackedVector2Array = L[2]
+	for k in [0, 1, 2, 0, 2, 3]:
+		vs.append(pts[k])
+		cs.append(col)
+		us.append(Vector2(d, 100.0))
+	L[0] = vs
+	L[1] = cs
+	L[2] = us
 
 func _build_collision(ch: Dictionary, rects: Array, ox: int, oy: int) -> void:
 	var body := ch["body"] as StaticBody2D

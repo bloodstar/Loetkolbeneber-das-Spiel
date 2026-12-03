@@ -213,6 +213,10 @@ func _bulges(group: String, solid: Dictionary, solid_at: Callable, map_h: int, t
 			continue
 		var x0 := float(start.x) * tile
 		var y0 := float(start.y + 1) * tile
+		if group == "frost":
+			# Eis: keine Schneebeule, sondern eine Reihe spitzer Eiszapfen.
+			_icicle_row(x0, y0, texels, rng)
+			continue
 		var max_d := 2.0 + minf(5.0, float(run.size()) * 1.2)
 		var outline := (body[0] as Color).darkened(0.5)
 		var phase := rng.randf() * TAU
@@ -232,6 +236,24 @@ func _bulges(group: String, solid: Dictionary, solid_at: Callable, map_h: int, t
 			_px(x, y0 + float(d) * T, outline)
 			if d > 2 and rng.randf() < 0.08:
 				_px(x, y0 + float(d / 2) * T, Color("8d8a84"))
+
+## Spitze Eiszapfen unter einer Plattform-Unterkante (x0, y0) über `texels`
+## Texel: unterschiedlich lang, oben 2-3 Texel breit, unten ein Texel Spitze.
+func _icicle_row(x0: float, y0: float, texels: int, rng: RandomNumberGenerator) -> void:
+	var i := rng.randi_range(2, 4)
+	while i < texels - 3:
+		var w := rng.randi_range(2, 3)
+		var len := rng.randi_range(3, 9) if rng.randf() < 0.7 else rng.randi_range(2, 3)
+		for k in range(len):
+			var t := float(k) / float(len)
+			var ww := maxi(1, int(round(float(w) * (1.0 - t))))
+			var col := Color("f4fbff") if k == 0 else (Color("dff4ff") if t < 0.6 else Color("bfe6f7"))
+			_px(x0 + float(i) * T + floor(float(w - ww) * 0.5) * T, y0 + float(k) * T, col, float(ww), 1.0)
+			# Schattenseite rechts.
+			if ww > 1:
+				_px(x0 + float(i) * T + floor(float(w - ww) * 0.5) * T + float(ww - 1) * T, y0 + float(k) * T, Color("9fd2ea"))
+		_px(x0 + float(i) * T + floor(float(w) * 0.5) * T, y0 + float(len) * T, Color("a9dcf2"))
+		i += w + rng.randi_range(1, 5)
 
 ## Kleine Hügel auf langen Oberseiten: Die Kante wird uneben.
 func _hillock(x0: float, y0: float, cap: Array, rng: RandomNumberGenerator) -> void:
