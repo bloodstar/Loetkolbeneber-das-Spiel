@@ -107,7 +107,7 @@ static func palette(biome: String) -> Array:
 		"desert":
 			return [Color("8a4f33"), Color("a8653e"), Color("c07c4c"), Color("e3a874")]
 		"frost":
-			return [Color("4d6178"), Color("667d96"), Color("8aa3bb"), Color("c8dceb")]
+			return [Color("4f7fa6"), Color("6c9cc4"), Color("8fbcdd"), Color("cfe8f7")]
 		"wool":
 			return [Color("6e5466"), Color("876a7f"), Color("a28499"), Color("cdb3c6")]
 		"foundry":

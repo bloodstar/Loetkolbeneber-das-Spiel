@@ -249,3 +249,56 @@ static func vine(strong: bool, variant: int) -> Texture2D:
 	img.set_pixel(hx + 1, 5 + (6 if strong else 3), leaf[1])
 	_outline(img, Color("1e3a16"))
 	return _finish(key, img)
+
+## Malt einen Block aus 2 x 2 Texeln (= ein Würfel im Voxel-Stil).
+static func _block(img: Image, vx: int, vy: int, c: Color) -> void:
+	img.fill_rect(Rect2i(vx * 2, vy * 2, 2, 2), c)
+
+## Stachelfalle: vier Stahlspitzen auf einer Leiste, 12 x 7 Blöcke.
+static func spikes() -> Texture2D:
+	if _store().has("spikes"):
+		return _store()["spikes"]
+	var img := Image.create(24, 14, false, Image.FORMAT_RGBA8)
+	var steel := [Color("59606b"), Color("8a929e"), Color("b9c1cb"), Color("e9eef3")]
+	for i in range(4):
+		var x0 := i * 3
+		# Von unten: zwei Reihen 3 breit, darüber die Spitze 1 breit.
+		for row in range(6):
+			var vy := 5 - row
+			if row < 2:
+				_block(img, x0, vy, steel[2])
+				_block(img, x0 + 1, vy, steel[1])
+				_block(img, x0 + 2, vy, steel[0])
+			elif row < 5:
+				_block(img, x0 + 1, vy, steel[3] if row == 4 else steel[2])
+	for x in range(12):
+		_block(img, x, 6, Color("3d3a3a") if x % 3 != 1 else Color("55504c"))
+	_outline(img, Color("23262b"))
+	return _finish("spikes", img)
+
+## Sprungfeder: rote Platte, Stahlspirale, Sockel, 12 x 8 Blöcke.
+static func spring() -> Texture2D:
+	if _store().has("spring"):
+		return _store()["spring"]
+	var img := Image.create(24, 16, false, Image.FORMAT_RGBA8)
+	var red := [Color("8f1d1d"), Color("c9352b"), Color("ef6a4f")]
+	var steel := [Color("6c7480"), Color("a7b0bb"), Color("dde3e9")]
+	for x in range(12):
+		_block(img, x, 0, red[2] if x < 11 else red[1])
+		_block(img, x, 1, red[1] if x > 0 else red[2])
+	# Spirale: abwechselnd breite und schmale Windung.
+	for row in range(4):
+		var vy := 2 + row
+		var half := 4 if row % 2 == 0 else 3
+		for x in range(6 - half, 6 + half):
+			var c: Color = steel[1]
+			if x == 6 - half:
+				c = steel[2]
+			elif x == 5 + half:
+				c = steel[0]
+			_block(img, x, vy, c)
+	for x in range(1, 11):
+		_block(img, x, 6, Color("3f4650"))
+		_block(img, x, 7, Color("2c3139"))
+	_outline(img, Color("2a1414"))
+	return _finish("spring", img)

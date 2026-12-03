@@ -43,6 +43,7 @@ var anchor_cell: Callable
 
 var _chunks: Dictionary = {}     # Vector2i -> {root, sprite, depth, body}
 var _dirty: Dictionary = {}
+var _dirty_depth: Dictionary = {}
 var _collapse_seeds: Array[Vector2i] = []
 var _collapse_queued: bool = false
 var _pal: Array = []
@@ -191,6 +192,10 @@ func _mark_dirty(x: int, y: int) -> void:
 		_dirty[c + Vector2i.UP] = true
 	if ly >= CH - 3:
 		_dirty[c + Vector2i.DOWN] = true
+	# Die Felsdicke reicht DEPTH_REACH Voxel weit: dort nur die Tiefe neu.
+	var r := DEPTH_REACH + 1
+	for p in [Vector2i(x - r, y - r), Vector2i(x + r, y - r), Vector2i(x - r, y + r), Vector2i(x + r, y + r)]:
+		_dirty_depth[Vector2i(floori(float(p.x) / CH), floori(float(p.y) / CH))] = true
 
 func _queue_collapse() -> void:
 	if _collapse_queued:
@@ -415,9 +420,15 @@ func _flush() -> void:
 	_dirty.clear()
 	for k in keys:
 		var c: Vector2i = k
+		_dirty_depth.erase(c)
 		if c.x < 0 or c.y < 0 or c.x * CH >= vw or c.y * CH >= vh:
 			continue
 		_rebuild_chunk(c)
+	for k in _dirty_depth.keys():
+		var c: Vector2i = k
+		if _chunks.has(c):
+			_build_depth(_chunks[c], c.x * CH, c.y * CH)
+	_dirty_depth.clear()
 
 func _rebuild_chunk(c: Vector2i) -> void:
 	var ox := c.x * CH
@@ -452,7 +463,7 @@ func _rebuild_chunk(c: Vector2i) -> void:
 		body.collision_mask = 0
 		body.add_to_group("solid")
 		root.add_child(body)
-		ch = {"root": root, "sprite": spr, "body": body, "depth": null}
+		ch = {"root": root, "sprite": spr, "body": body, "depth": []}
 		_chunks[c] = ch
 	# Bild.
 	var img := Image.create(CH * PX, CH * PX, false, Image.FORMAT_RGBA8)
@@ -468,7 +479,7 @@ func _rebuild_chunk(c: Vector2i) -> void:
 	(ch["sprite"] as Sprite2D).texture = ImageTexture.create_from_image(img)
 	# Rechtecke (gierig zusammengefasst) für Tiefe und Kollision.
 	var rects := _greedy_rects(ox, oy)
-	_build_depth(ch, rects)
+	_build_depth(ch, ox, oy)
 	_build_collision(ch, rects, ox, oy)
 
 func _paint_voxel(img: Image, px0: int, py0: int, vx: int, vy: int, up: bool, down: bool, left: bool, right: bool, up2: bool) -> void:
@@ -527,30 +538,168 @@ func _greedy_rects(ox: int, oy: int) -> Array:
 			x = x1
 	return rects
 
-func _build_depth(ch: Dictionary, rects: Array) -> void:
-	var old = ch.get("depth")
-	if old != null and is_instance_valid(old):
-		(old as Node).queue_free()
-	ch["depth"] = null
-	var verts := PackedVector2Array()
-	var colors := PackedColorArray()
-	var uvs := PackedVector2Array()
-	var base: Color = (_pal[1] as Color)
-	var top: Color = _dust if _dust.a > 0.0 else base.lightened(0.12)
-	for r in rects:
-		var a := Vector2(float(r[0] * V), float(r[2] * V))
-		var b := Vector2(float(r[1] * V), float(r[3] * V))
-		LevelDepth._append_faces(verts, colors, uvs, PackedVector2Array([a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]), base, LevelDepth.fog, top)
-	if verts.is_empty():
-		return
-	var mi := MeshInstance2D.new()
-	mi.name = "Depth"
-	mi.mesh = LevelDepth._make_mesh(verts, colors, uvs)
-	mi.material = LevelDepth.shared_material()
-	mi.z_index = LevelDepth.Z_DEPTH + 1
-	mi.z_as_relative = false
-	(ch["root"] as Node).add_child(mi)
-	ch["depth"] = mi
+## Tiefe nach hinten: Der Fels ist kein glatt extrudierter Block, sondern
+## wird zum Rand hin dünner (wie ein gewachsener Felsen). Jeder Voxel hat
+## eine Dicke in DEPTH_STEPS Stufen; am offenen Umriss dünn, innen bis zur
+## vollen Tiefe des Levels. Zwischen Nachbarn mit unterschiedlicher Dicke
+## entsteht eine Stufe (Terrasse), gezeichnet von hinten nach vorne.
+const DEPTH_STEPS: int = 6
+const DEPTH_REACH: int = 4     # Voxel bis zur vollen Dicke
+const DEPTH_Z_LEVELS: int = 5  # Zeichenebenen für die Reihenfolge
+
+func _thickness_map(ox: int, oy: int) -> Dictionary:
+	var m := DEPTH_REACH + 1
+	var w := CH + 2 * m
+	var dist := PackedFloat32Array()
+	dist.resize(w * w)
+	for y in range(w):
+		for x in range(w):
+			var vx := ox - m + x
+			var vy := oy - m + y
+			var inside := at(vx, vy) != EMPTY or _is_anchor_voxel(vx, vy)
+			dist[y * w + x] = 99.0 if inside else 0.0
+	# Abstand zum offenen Umriss (Chamfer, zwei Durchläufe).
+	for y in range(w):
+		for x in range(w):
+			var i := y * w + x
+			var d := dist[i]
+			if d == 0.0:
+				continue
+			if x > 0:
+				d = minf(d, dist[i - 1] + 1.0)
+			if y > 0:
+				d = minf(d, dist[i - w] + 1.0)
+				if x > 0:
+					d = minf(d, dist[i - w - 1] + 1.4)
+				if x < w - 1:
+					d = minf(d, dist[i - w + 1] + 1.4)
+			dist[i] = d
+	for y in range(w - 1, -1, -1):
+		for x in range(w - 1, -1, -1):
+			var i := y * w + x
+			var d := dist[i]
+			if d == 0.0:
+				continue
+			if x < w - 1:
+				d = minf(d, dist[i + 1] + 1.0)
+			if y < w - 1:
+				d = minf(d, dist[i + w] + 1.0)
+				if x < w - 1:
+					d = minf(d, dist[i + w + 1] + 1.4)
+				if x > 0:
+					d = minf(d, dist[i + w - 1] + 1.4)
+			dist[i] = d
+	return {"dist": dist, "w": w, "m": m}
+
+## Dicke in Stufen (1..DEPTH_STEPS) eines Voxels aus seinem Randabstand.
+func _thickness(vx: int, vy: int, d: float) -> int:
+	var t := 3.2 + (d - 1.0) * 1.4
+	t += (RockVoxels._n(vx * 0.7 + 2000.0, vy * 0.7 - 700.0) - 0.5) * 4.5
+	return clampi(int(round(t)), 1, DEPTH_STEPS)
+
+func _build_depth(ch: Dictionary, ox: int, oy: int) -> void:
+	for old in ch.get("depth", []):
+		if old != null and is_instance_valid(old):
+			(old as Node).queue_free()
+	ch["depth"] = []
+	var tm := _thickness_map(ox, oy)
+	var dist: PackedFloat32Array = tm["dist"]
+	var w: int = tm["w"]
+	var m: int = tm["m"]
+	# Dicke für den Chunk plus einen Voxel Rand (Nachbarn der Randvoxel).
+	var tw := CH + 2
+	var thick := PackedByteArray()
+	thick.resize(tw * tw)
+	for y in range(tw):
+		for x in range(tw):
+			var vx := ox - 1 + x
+			var vy := oy - 1 + y
+			var v := at(vx, vy)
+			var t := 0
+			if v == ROCK:
+				t = _thickness(vx, vy, dist[(vy - oy + m) * w + (vx - ox + m)])
+			elif v == EMPTY and _is_anchor_voxel(vx, vy):
+				# Festes Gelände nebenan gilt als volle Dicke (keine Stufe).
+				t = DEPTH_STEPS
+			thick[y * tw + x] = t
+	# Flächen je Zeichenebene sammeln: [verts, colors, uvs].
+	var layers: Array = []
+	for i in range(DEPTH_Z_LEVELS):
+		layers.append([PackedVector2Array(), PackedColorArray(), PackedVector2Array()])
+	var fog: Color = LevelDepth.fog
+	var dirs := [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
+	for y in range(CH):
+		for x in range(CH):
+			var vx := ox + x
+			var vy := oy + y
+			if not _solid_vis(vx, vy):
+				continue
+			var t: int = thick[(y + 1) * tw + x + 1]
+			var c := Color(0, 0, 0, 0)
+			for dir in dirs:
+				var tn: int = thick[(y + 1 + dir.y) * tw + x + 1 + dir.x]
+				if tn >= t:
+					continue
+				# Kante in Chunk-Koordinaten, Normale nach außen.
+				var a: Vector2
+				var b: Vector2
+				var x0 := float(x * V)
+				var y0 := float(y * V)
+				match dir:
+					Vector2i.UP:
+						a = Vector2(x0, y0); b = Vector2(x0 + V, y0)
+					Vector2i.DOWN:
+						a = Vector2(x0 + V, y0 + V); b = Vector2(x0, y0 + V)
+					Vector2i.LEFT:
+						a = Vector2(x0, y0 + V); b = Vector2(x0, y0)
+					_:
+						a = Vector2(x0 + V, y0); b = Vector2(x0 + V, y0 + V)
+				var normal := Vector2(dir)
+				if c.a == 0.0:
+					c = RockVoxels.color(vx, vy, _pal)
+				var shade: Color
+				if dir == Vector2i.UP:
+					var top := _dust if (_dust.a > 0.0 and tn == 0 and not _solid_vis(vx, vy - 1)) else c.lightened(0.16)
+					shade = top.darkened(0.06)
+				elif dir == Vector2i.DOWN:
+					shade = c.darkened(0.5)
+				else:
+					shade = c.darkened(0.3)
+				shade.a = 1.0
+				var d0 := float(tn) / DEPTH_STEPS
+				var d1 := float(t) / DEPTH_STEPS
+				var fog_k := 0.12 if dir == Vector2i.UP else 0.3
+				var near := shade.lerp(fog, fog_k * d0)
+				var far := shade.darkened(0.0 if dir == Vector2i.UP else 0.12 * d1).lerp(fog, fog_k * d1)
+				# Tiefe Flächen zuerst: Ebene nach der vorderen Kante der Fläche.
+				var li := DEPTH_Z_LEVELS - 1 - clampi(tn, 0, DEPTH_Z_LEVELS - 1)
+				var L: Array = layers[li]
+				var vs: PackedVector2Array = L[0]
+				var cs: PackedColorArray = L[1]
+				var us: PackedVector2Array = L[2]
+				var ang := normal.angle()
+				for item in [[a, d0, near], [b, d0, near], [b, d1, far], [a, d0, near], [b, d1, far], [a, d1, far]]:
+					vs.append(item[0])
+					cs.append(item[2])
+					us.append(Vector2(item[1], ang))
+				L[0] = vs
+				L[1] = cs
+				L[2] = us
+	var list: Array = []
+	for i in range(DEPTH_Z_LEVELS):
+		var L: Array = layers[i]
+		if (L[0] as PackedVector2Array).is_empty():
+			continue
+		var mi := MeshInstance2D.new()
+		mi.name = "Depth%d" % i
+		mi.mesh = LevelDepth._make_mesh(L[0], L[1], L[2])
+		mi.material = LevelDepth.shared_material()
+		# Ebene 0 = tiefste Flächen, ganz hinten.
+		mi.z_index = LevelDepth.Z_DEPTH + 1 + i
+		mi.z_as_relative = false
+		(ch["root"] as Node).add_child(mi)
+		list.append(mi)
+	ch["depth"] = list
 
 func _build_collision(ch: Dictionary, rects: Array, ox: int, oy: int) -> void:
 	var body := ch["body"] as StaticBody2D
