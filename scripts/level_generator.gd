@@ -1761,9 +1761,10 @@ const LAYOUTS: Dictionary = {
 		"oneway": [[7, 11, 11]],
 		"mystery": [[4, 4]],
 		"pipes": [[1, 22, 42, 22]],
+		"rock_mounds": [[22.0, 22, 7, 10.0, 1.4, 0]],
 		# Eiszapfen unter der obersten Plattform: oben anschießen, dann
 		# stürzen sie auf die Plattform darunter (3 Kacheln Luft dazwischen).
-		"rock_mounds": [[22.0, 22, 7, 10.0, 1.4, 0], [4.0, 9, 10, 1.0, 0.3, 1]],
+		"icicles": [[3, 5, 9, 2]],
 		"bushes": [[4, 5, 12, 13]],
 	},
 	"neonfabrik": {
@@ -5162,11 +5163,24 @@ func _build_rock_layout(layout: Dictionary) -> void:
 		if twin and absf(float(map_w) - cx - cx) > 0.6:
 			# Gespiegelte Seite mit eigenem Zufall: gleich groß, andere Form.
 			_build_rock_mound(float(map_w) - cx, base, tip, hw, rough, 1)
+	# Layout-Key "icicles": [x0, x1, oberste Reihe, Länge in Kacheln,
+	# gespiegelt (1)]. Spitze Eiszapfen aus Eis-Voxeln (RockVoxels.icicle_filled).
+	var icicles: Array = []
+	for entry in layout.get("icicles", []):
+		var rects := [Rect2i(int(entry[0]), int(entry[2]), int(entry[1]) - int(entry[0]) + 1, int(entry[3]))]
+		if mirror and (entry.size() <= 4 or int(entry[4]) != 0):
+			rects.append(Rect2i(map_w - 1 - int(entry[1]), int(entry[2]), int(entry[1]) - int(entry[0]) + 1, int(entry[3])))
+		for r in rects:
+			for y in range(r.position.y, r.end.y):
+				for x in range(r.position.x, r.end.x):
+					_spawn_rock_cell(x, y)
+			icicles.append(r)
 	_close_rock_slits()
 	if _rock_cells.is_empty():
 		return
 	rock_grid = RockGrid.new()
 	rock_grid.name = "RockGrid"
+	rock_grid.icicle_rects = icicles
 	rock_grid.anchor_cell = _is_rock_anchor
 	add_child(rock_grid)
 	rock_grid.carved.connect(func(center: Vector2, radius: float): rock_carved.emit(center, radius))
