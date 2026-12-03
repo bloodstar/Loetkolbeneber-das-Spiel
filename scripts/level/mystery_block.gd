@@ -6,7 +6,12 @@ var is_used: bool = false
 @onready var base_pos: Vector2 = position
 
 func _ready() -> void:
-	pass
+	if ArenaMode.active:
+		return
+	# Steht wie Kisten mitten in der Tiefe statt an der Vorderkante.
+	var col := LevelDepth.average_color(sprite.texture) if sprite.texture else Color(0.85, 0.6, 0.2)
+	LevelDepth.attach_mid(sprite, PackedVector2Array([Vector2(-9, -9), Vector2(9, -9), Vector2(9, 9), Vector2(-9, 9)]), col.darkened(0.1), col.lightened(0.1))
+	LevelDepth.to_object_plane(self)
 
 func hit_block(instigator: Node2D = null) -> void:
 	if is_used:

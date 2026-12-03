@@ -33,6 +33,7 @@ func _ready() -> void:
 	physics_material_override.bounce = 0.03
 	_build_collision()
 	_build_visual()
+	LevelDepth.to_object_plane(self)
 	if is_replica:
 		set_replica(true)
 	else:
@@ -74,7 +75,7 @@ func _build_visual() -> void:
 		sp.scale = Vector2.ONE * (_size_px / float(tex.get_width()))
 		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		add_child(sp)
-		LevelDepth.attach(self, PackedVector2Array([Vector2(-half, -half), Vector2(half, -half), Vector2(half, half), Vector2(-half, half)]), wood.darkened(0.12), wood_light.darkened(0.1))
+		LevelDepth.attach_mid(self, PackedVector2Array([Vector2(-half, -half), Vector2(half, -half), Vector2(half, half), Vector2(-half, half)]), wood.darkened(0.12), wood_light.darkened(0.1))
 		return
 
 	var body := Polygon2D.new()
@@ -85,7 +86,7 @@ func _build_visual() -> void:
 	body.color = wood
 	add_child(body)
 	if not ArenaMode.active:
-		LevelDepth.attach(self, body.polygon, wood.darkened(0.12), wood_light.darkened(0.1))
+		LevelDepth.attach_mid(self, body.polygon, wood.darkened(0.12), wood_light.darkened(0.1))
 
 	var inner := Polygon2D.new()
 	inner.polygon = PackedVector2Array([

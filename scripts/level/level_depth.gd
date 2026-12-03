@@ -128,6 +128,63 @@ static var _material: ShaderMaterial = null
 static var _voxel_material: ShaderMaterial = null
 static var _voxel_object_material: ShaderMaterial = null
 
+## Objekte (Kisten, Fässer, Stacheln, Federn, Portale) stehen nicht an der
+## Vorderkante und reichen nicht bis ganz nach hinten, sondern stehen mitten
+## auf der Plattform: Vorderseite bei OBJECT_FRONT, Rückseite bei OBJECT_BACK
+## (Anteile der Leveltiefe). Kollision bleibt vorne, nur die Optik rückt.
+const OBJECT_FRONT: float = 0.3
+const OBJECT_BACK: float = 0.7
+const PLANE_SHADER_CODE: String = """
+shader_type canvas_item;
+uniform vec2 center = vec2(0.0);
+uniform float k = 0.07;
+uniform float plane = 0.3;
+void vertex() {
+	vec2 world = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
+	world += (center - world) * k * plane;
+	VERTEX = (inverse(MODEL_MATRIX) * vec4(world, 0.0, 1.0)).xy;
+}
+"""
+static var _plane_material: ShaderMaterial = null
+
+## Material für Bilder/Zeichnungen eines Objekts: rückt sie auf OBJECT_FRONT.
+static func plane_material() -> ShaderMaterial:
+	if _plane_material == null:
+		var sh := Shader.new()
+		sh.code = PLANE_SHADER_CODE
+		_plane_material = ShaderMaterial.new()
+		_plane_material.shader = sh
+		_plane_material.set_shader_parameter("k", 1.0 - (VOXEL_FAR_SCALE if voxel else FAR_SCALE))
+		_plane_material.set_shader_parameter("plane", OBJECT_FRONT)
+	return _plane_material
+
+## Tiefe eines Objekts in der Mitte der Plattform (siehe OBJECT_FRONT).
+static func attach_mid(parent: CanvasItem, points: PackedVector2Array, base: Color, top: Color = Color(0, 0, 0, 0), front: float = OBJECT_FRONT, back: float = OBJECT_BACK) -> MeshInstance2D:
+	var verts := PackedVector2Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	_append_faces(verts, colors, uvs, points, base, fog, top, back, front)
+	var mi := MeshInstance2D.new()
+	mi.name = "Depth"
+	mi.mesh = _make_mesh(verts, colors, uvs)
+	mi.material = shared_material()
+	mi.z_index = Z_DEPTH + 1
+	mi.z_as_relative = false
+	mi.set_meta("level_depth", true)
+	parent.add_child(mi)
+	return mi
+
+## Alle Zeichnungen eines Objekts (der Knoten selbst und seine Kinder außer
+## den Tiefen-Meshes) auf die Objektebene rücken.
+static func to_object_plane(node: CanvasItem) -> void:
+	if ArenaMode.active:
+		return
+	if not node.has_meta("level_depth"):
+		node.material = plane_material()
+	for child in node.get_children():
+		if child is CanvasItem:
+			to_object_plane(child)
+
 ## Material für einzeln angehängte Objekte (im Voxel-Modus flacher).
 static func object_material() -> ShaderMaterial:
 	if not voxel:
@@ -220,7 +277,7 @@ func add_rect(rect: Rect2, base: Color, top: Color = Color(0, 0, 0, 0), depth: f
 func add_polygon(points: PackedVector2Array, base: Color, top: Color = Color(0, 0, 0, 0), depth: float = 1.0) -> void:
 	_append_faces(_st_vertices, _st_colors, _st_uvs, points, base, fog, top, depth)
 
-static func _append_faces(verts: PackedVector2Array, colors: PackedColorArray, uvs: PackedVector2Array, points: PackedVector2Array, base: Color, fog_color: Color, top: Color = Color(0, 0, 0, 0), depth: float = 1.0) -> void:
+static func _append_faces(verts: PackedVector2Array, colors: PackedColorArray, uvs: PackedVector2Array, points: PackedVector2Array, base: Color, fog_color: Color, top: Color = Color(0, 0, 0, 0), depth: float = 1.0, depth0: float = 0.0) -> void:
 	var top_col := top if top.a > 0.0 else base.lightened(0.1)
 	top_col.a = 1.0
 	var n := points.size()
@@ -266,9 +323,9 @@ static func _append_faces(verts: PackedVector2Array, colors: PackedColorArray, u
 		elif normal.y > 0.35:
 			shade = base.darkened(0.3).lerp(base.darkened(0.58), normal.y)
 		var far := shade.lerp(fog_color, 0.12) if is_top else shade.darkened(0.12).lerp(fog_color, 0.3)
-		for item in [[a, 0.0], [b, 0.0], [b, depth], [a, 0.0], [b, depth], [a, depth]]:
+		for item in [[a, depth0], [b, depth0], [b, depth], [a, depth0], [b, depth], [a, depth]]:
 			verts.append(item[0])
-			colors.append(shade if item[1] == 0.0 else far)
+			colors.append(shade if item[1] == depth0 else far)
 			uvs.append(Vector2(item[1], normal.angle()))
 
 static func _make_mesh(verts: PackedVector2Array, colors: PackedColorArray, uvs: PackedVector2Array) -> ArrayMesh:
@@ -307,6 +364,7 @@ static func attach(parent: CanvasItem, points: PackedVector2Array, base: Color, 
 	mi.material = object_material()
 	mi.z_index = Z_DEPTH + 1
 	mi.z_as_relative = false
+	mi.set_meta("level_depth", true)
 	parent.add_child(mi)
 	return mi
 
@@ -323,6 +381,10 @@ func _process(_delta: float) -> void:
 	var center := cam.get_screen_center_position()
 	if _material != null:
 		_material.set_shader_parameter("center", center)
+	if _plane_material != null:
+		var lift_p := get_viewport().get_visible_rect().size.y / maxf(0.01, cam.zoom.y) * VOXEL_LIFT if voxel else 0.0
+		_plane_material.set_shader_parameter("center", center - Vector2(0.0, lift_p))
+		_plane_material.set_shader_parameter("k", 1.0 - (VOXEL_FAR_SCALE if voxel else FAR_SCALE))
 	if _voxel_material != null:
 		var lift := get_viewport().get_visible_rect().size.y / maxf(0.01, cam.zoom.y) * VOXEL_LIFT
 		_voxel_material.set_shader_parameter("center", center - Vector2(0.0, lift))
