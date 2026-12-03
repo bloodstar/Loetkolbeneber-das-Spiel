@@ -179,7 +179,8 @@ static func attach_mid(parent: CanvasItem, points: PackedVector2Array, base: Col
 static func to_object_plane(node: CanvasItem) -> void:
 	if ArenaMode.active:
 		return
-	if not node.has_meta("level_depth"):
+	# Eigene Materialien (Shader) bleiben, Tiefen-Meshes auch.
+	if not node.has_meta("level_depth") and (node.material == null or node.material == _plane_material):
 		node.material = plane_material()
 	for child in node.get_children():
 		if child is CanvasItem:
