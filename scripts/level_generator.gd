@@ -1246,6 +1246,7 @@ func generate_level(level_seed: int = 0, map_id: String = "", modifiers: Array[S
 		_rng.randomize()
 	else:
 		_rng.seed = level_seed
+	_rock_seed = int(_rng.seed)
 
 	var resolved_map := map_id
 	SideLevels.clear_cache()
@@ -1298,6 +1299,7 @@ func generate_level(level_seed: int = 0, map_id: String = "", modifiers: Array[S
 		_generate_crate_fortress_arena()
 	else:
 		_build_layout(layout)
+		_build_rock_layout(layout)
 	# 2b. Autoscroll-Strecke: Fenster, Effektfelder und Spawn-Bereich.
 	_setup_auto_scroll(profile.get("autoscroll", {}), layout.get("scroll_fields", []))
 	
@@ -1736,30 +1738,28 @@ const LAYOUTS: Dictionary = {
 		"spikes": [[21, 22]],
 		"pipes": [[1, 22, 42, 22]],
 		"chains": [[6.0, 1, 7, 4]],
-		# Felsen: ein Vorhang unter dem Einweg-Steg trennt den Spawn vom Boden
-		# der Mitte (unten freischießen öffnet einen Tunnel, der Rest hängt
-		# weiter am Steg). Unter der mittleren Ruine hängt ein 4 x 3 Brocken:
-		# die obere Reihe wegschießen, dann kracht er auf die
-		# Plattform darunter.
-		"rocks": [[11, 12, 18, 22], [20, 21, 15, 17]],
+		# Felsen: Am Boden liegt unter dem Einweg-Steg je ein zerklüfteter
+		# Felsbuckel (sperrt den Bodenweg, drüberspringen oder freischießen).
+		# Unter der mittleren Ruine hängt ein Felszapfen: die oberste Reihe
+		# wegschießen, dann kracht er auf die Plattform darunter.
+		"rock_mounds": [[12.0, 22, 20, 3.0, 1.2, 1], [22.0, 15, 17, 2.4, 0.8, 0]],
+		# Flugbahn der Sprungfedern bleibt frei von Fels.
+		"reserve": [[15, 15, 9, 21]],
 		# Dürre Sträucher am Boden und am Rand der großen Ruine (die Mitte
 		# bleibt frei: dort landet der Felsbrocken).
 		"bushes": [[13, 14, 21, 22], [17, 18, 18, 19]],
 	},
 	"eisgrotte": {
+		# Ein zerklüfteter Eisberg füllt die Mitte (Jochens Skizze 2026-12-03):
+		# drüber klettern, durchschießen oder unten durch die Röhre. Seine
+		# Form wechselt mit jeder Runde, bleibt aber gleich groß.
 		"mirror": true,
-		"platforms": [[3, 8, 20], [13, 18, 20], [7, 11, 17], [3, 6, 14], [12, 16, 14],
-			[12, 17, 8], [3, 5, 8]],
+		"platforms": [[3, 8, 20], [7, 11, 17], [3, 6, 14], [3, 5, 8]],
 		"oneway": [[7, 11, 11]],
 		"mystery": [[4, 4]],
-		"spikes": [[21, 22]],
 		"pipes": [[1, 22, 42, 22]],
-		"seesaws": [[22.0, 14, 6]],
-		"chains": [[22.0, 0, 6, 4]],
-		# Eisfels: Vorhang unter dem Steg (Reihe 17) bis zum Boden und ein
-		# Eiszapfen unter der oberen Plattform, der auf die mittlere fällt.
-		"rocks": [[10, 11, 18, 22], [14, 15, 9, 11]],
-		"bushes": [[12, 14, 21, 22], [12, 13, 12, 13]],
+		"rock_mounds": [[22.0, 22, 7, 10.0, 1.4, 0]],
+		"bushes": [[4, 5, 12, 13]],
 	},
 	"neonfabrik": {
 		"mirror": true,
@@ -2241,9 +2241,6 @@ func _build_layout(layout: Dictionary) -> void:
 			var mx := _layout_mirror_x(tx)
 			if mirror and mx != tx and not _special_cells.has(Vector2i(mx, int(entry[2]))):
 				_spawn_special_tile(mx, int(entry[2]), SpecialTile.Kind.DESTRUCTIBLE)
-	for entry in layout.get("rocks", []):
-		_build_rock_rect(int(entry[0]), int(entry[1]), int(entry[2]), int(entry[3]), mirror)
-	_refresh_rock_looks()
 	for entry in layout.get("mystery", []):
 		_for_mirrored(int(entry[0]), mirror, func(x: int) -> void: _spawn_mystery_block(x, int(entry[1])))
 	for entry in layout.get("pads", []):
@@ -3601,7 +3598,7 @@ func _spawn_special_tile(tx: int, ty: int, kind: int, rock: bool = false) -> voi
 				tile.tile_texture = PixelProps.destructible(pixel_biome, pv)
 	if tile.rock:
 		# Vorläufig rundum offen; _refresh_rock_looks() setzt die Kanten.
-		tile.tile_texture = PixelProps.rock(pixel_biome, 15, _rock_variant(tx, ty))
+		tile.tile_texture = PixelProps.rock(pixel_biome, 15, _rock_variant(tx, ty), ty)
 	tile.position = Vector2((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE)
 	add_child(tile)
 	tile.add_depth(LevelDepth.average_color(tile.tile_texture), LevelDepth.average_color(tile.tile_texture, true))
@@ -4964,7 +4961,7 @@ func _spawn_rock_cell(tx: int, ty: int) -> void:
 	var cell := Vector2i(tx, ty)
 	if tx < 0 or ty < 0 or tx >= map_w or ty >= map_h:
 		return
-	if _special_cells.has(cell) or _solid_cells.has(cell) or _object_cells.has(cell):
+	if _special_cells.has(cell) or _solid_cells.has(cell) or _object_cells.has(cell) or _reserved_cells.has(cell):
 		return
 	_spawn_special_tile(tx, ty, SpecialTile.Kind.DESTRUCTIBLE, true)
 
@@ -5007,7 +5004,7 @@ func _refresh_rock_looks(cells: Array = []) -> void:
 			mask |= PixelTiles.RIGHT
 		var tile := _special_tiles[cell.y * map_w + cell.x] as SpecialTile
 		if tile.sprite:
-			tile.sprite.texture = PixelProps.rock(pixel_biome, mask, _rock_variant(cell.x, cell.y))
+			tile.sprite.texture = PixelProps.rock(pixel_biome, mask, _rock_variant(cell.x, cell.y), cell.y)
 
 func _tile_cell(tile_id: int) -> Vector2i:
 	return Vector2i(tile_id % map_w, tile_id / map_w)
@@ -5156,3 +5153,95 @@ func _apply_tile_fall(old_ids: PackedInt32Array, drops: PackedInt32Array, author
 
 func apply_network_tiles_fell(old_ids: PackedInt32Array, drops: PackedInt32Array) -> void:
 	_apply_tile_fall(old_ids, drops, false)
+
+
+var _rock_seed: int = 0
+
+## Felsen nach dem übrigen Bauplan bauen, damit Federn, Stacheln, Röhren und
+## Freihalteflächen schon belegt sind und frei bleiben.
+func _build_rock_layout(layout: Dictionary) -> void:
+	var mirror := bool(layout.get("mirror", false))
+	for entry in layout.get("rocks", []):
+		_build_rock_rect(int(entry[0]), int(entry[1]), int(entry[2]), int(entry[3]), mirror)
+	for entry in layout.get("rock_mounds", []):
+		var cx := float(entry[0])
+		var base := int(entry[1])
+		var tip := int(entry[2])
+		var hw := float(entry[3])
+		var rough := float(entry[4]) if entry.size() > 4 else 1.0
+		var twin: bool = mirror and (entry.size() <= 5 or int(entry[5]) != 0)
+		_build_rock_mound(cx, base, tip, hw, rough, 0)
+		if twin and absf(float(map_w) - cx - cx) > 0.6:
+			# Gespiegelte Seite mit eigenem Zufall: gleich groß, andere Form.
+			_build_rock_mound(float(map_w) - cx, base, tip, hw, rough, 1)
+	_close_rock_slits()
+	_refresh_rock_looks()
+
+## Schlitze von genau einer Reihe zwischen einer Felsoberkante und etwas
+## Festem darüber zufüllen: Darin kann niemand stehen, es sähe nur nach
+## Durchgang aus (und die Levelprüfung meldet zu wenig Kopfraum).
+func _close_rock_slits() -> void:
+	var blocked := func(c: Vector2i) -> bool:
+		return _solid_cells.has(c) or _special_cells.has(c) or _object_cells.has(c)
+	for _pass in range(4):
+		var fill: Array[Vector2i] = []
+		for raw in _special_tiles.values():
+			var t := raw as SpecialTile
+			if t == null or not is_instance_valid(t) or not t.rock:
+				continue
+			var c := _tile_cell(t.tile_id)
+			var above := c + Vector2i.UP
+			if above.y < 1 or blocked.call(above) or _reserved_cells.has(above):
+				continue
+			if blocked.call(above + Vector2i.UP):
+				fill.append(above)
+		if fill.is_empty():
+			return
+		for c in fill:
+			_spawn_rock_cell(c.x, c.y)
+
+## Layout-Key "rock_mounds": [Mitte x, Fußreihe, Spitzenreihe, halbe Breite,
+## Rauheit (1.0), gespiegelt (1)]. Ein natürlich geformtes Felsmassiv: Es
+## wird von der Fußreihe zur Spitze schmaler, die Ränder laufen in einem
+## Zufallspfad, einzelne Reihen springen als Sims oder Überhang vor. Liegt
+## die Spitze unter dem Fuß, hängt der Fels (Zapfen, Überhang). Die Form
+## hängt vom Runden-Seed ab, Host und Clients bauen dieselbe.
+func _build_rock_mound(cx: float, base: int, tip: int, hw: float, rough: float, copy: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([_rock_seed, cx, base, tip, copy])
+	var dir := -1 if tip < base else 1
+	var rows := absi(tip - base) + 1
+	var lo := 0.0
+	var ro := 0.0
+	var prev_l := -9999
+	var prev_r := 9999
+	for i in range(rows):
+		var row := base + dir * i
+		var t := float(i) / float(maxi(1, rows - 1))
+		# Spitz zulaufend, unten bauchig.
+		var half := maxf(0.45, hw * pow(1.0 - t, 0.65))
+		lo = clampf(lo + rng.randf_range(-0.85, 0.85) * rough, -2.2 * rough, 2.2 * rough)
+		ro = clampf(ro + rng.randf_range(-0.85, 0.85) * rough, -2.2 * rough, 2.2 * rough)
+		var left := cx - half + lo
+		var right := cx + half + ro
+		# Sims / Überhang: eine Reihe springt 1-2 Kacheln vor.
+		if i > 0 and i < rows - 1 and rng.randf() < 0.22 * rough:
+			left -= float(rng.randi_range(1, 2))
+		if i > 0 and i < rows - 1 and rng.randf() < 0.22 * rough:
+			right += float(rng.randi_range(1, 2))
+		var l := int(ceil(left - 0.5))
+		var r := int(floor(right - 0.5))
+		if r < l:
+			var mid := int(floor(cx - 0.5 + (lo + ro) * 0.5))
+			l = mid
+			r = mid
+		# Zusammenhang: jede Reihe überlappt die vorige.
+		if i > 0:
+			if l > prev_r:
+				l = prev_r
+			if r < prev_l:
+				r = prev_l
+		for x in range(l, r + 1):
+			_spawn_rock_cell(x, row)
+		prev_l = l
+		prev_r = r

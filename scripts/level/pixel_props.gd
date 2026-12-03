@@ -201,10 +201,11 @@ static func destructible(biome: String, variant: int) -> Texture2D:
 
 ## Fels: zerstörbare Felskachel, 18 x 18 Texel. mask = offene Seiten
 ## (PixelTiles.TOP/BOTTOM/LEFT/RIGHT, Bit gesetzt = dort kein Fels daneben).
-## Nur offene Seiten bekommen Kante und gerundete Ecken, so wirken Wände und
-## Brocken aus vielen Kacheln wie ein Stück. variant wählt Risse und Flecken.
-static func rock(biome: String, mask: int, variant: int) -> Texture2D:
-	var key := "rock_%s_%d_%d" % [biome, mask, variant % 4]
+## Gesteinsschichten laufen waagrecht über die Kacheln (layer = Reihe der
+## Kachel), offene Seiten sind unregelmäßig ausgefranst (immer 2 Texel = ein
+## Voxel tief), so wirkt ein Massiv aus vielen Kacheln wie gewachsener Fels.
+static func rock(biome: String, mask: int, variant: int, layer: int = 0) -> Texture2D:
+	var key := "rock_%s_%d_%d_%d" % [biome, mask, variant % 4, layer % 2]
 	if _store().has(key):
 		return _store()[key]
 	var n := 18
@@ -215,57 +216,60 @@ static func rock(biome: String, mask: int, variant: int) -> Texture2D:
 	var open_b := mask & PixelTiles.BOTTOM != 0
 	var open_l := mask & PixelTiles.LEFT != 0
 	var open_r := mask & PixelTiles.RIGHT != 0
+	# Schichten: 2 breite Bänder je Kachel, gewellt, darin große Flecken
+	# (je 3 x 3 Texel) und vereinzelte dunkle Löcher wie verwitterter Stein.
+	var band_cols: Array = [pal[1], (pal[1] as Color).lerp(pal[2], 0.55), pal[1], (pal[0] as Color).lerp(pal[1], 0.5)]
 	for y in range(n):
 		for x in range(n):
-			# Grobe Gesteinsflecken (3 x 3 Texel) und feine Körnung.
+			var wave := int(round(sin(float(x) * TAU / 18.0) * 1.5))
+			var band := int(floor(float(y + wave + (layer % 2) * 9) / 9.0)) % band_cols.size()
+			var c: Color = band_cols[band]
 			var v := PixelTiles.hash01(x / 3, y / 3, seed)
-			var c: Color = pal[1]
-			if v < 0.3:
-				c = pal[0]
-			elif v > 0.78:
-				c = pal[2]
-			if PixelTiles.hash01(x, y, seed + 5) < 0.08:
-				c = (c as Color).darkened(0.18)
+			if v < 0.22:
+				c = c.darkened(0.12)
+			elif v > 0.8:
+				c = c.lightened(0.07)
+			if PixelTiles.hash01(x / 2, y / 2, seed + 17) < 0.035:
+				c = (pal[0] as Color).darkened(0.35)
 			img.set_pixel(x, y, c)
-	# Risse quer durch den Stein (laufen über Kachelgrenzen weiter, weil sie
-	# am Rand beginnen und enden).
-	var crack: Color = (pal[0] as Color).darkened(0.5)
-	for k in range(2):
-		if PixelTiles.hash01(k, variant, seed + 9) < 0.45:
-			continue
-		var cy := 3 + int(PixelTiles.hash01(k, 1, seed) * 12.0)
-		for x in range(n):
-			img.set_pixel(x, clampi(cy, 1, n - 2), crack)
-			if PixelTiles.hash01(x, k, seed + 3) < 0.35:
-				cy += 1 if PixelTiles.hash01(x, k, seed + 4) < 0.5 else -1
-	# Kanten: oben/links hell, unten/rechts dunkel, nur an offenen Seiten.
+	# Eine feine Fuge je Schicht, mit Lücken.
+	var seam: Color = (pal[0] as Color).darkened(0.25)
+	for x in range(n):
+		var wave := int(round(sin(float(x) * TAU / 18.0) * 1.5))
+		for k in range(2):
+			var yy := posmod(k * 9 - wave, n)
+			if PixelTiles.hash01(x / 2, k, seed + 13) < 0.55:
+				img.set_pixel(x, yy, seam)
+	# Ausgefranste offene Seiten: je Spalte/Reihe 0, 2 oder 4 Texel weg.
+	var clear := Color(0, 0, 0, 0)
 	var lit: Color = pal[3]
 	var shade: Color = (pal[0] as Color).darkened(0.3)
-	for i in range(n):
-		if open_t:
-			img.set_pixel(i, 0, lit)
-			img.set_pixel(i, 1, (lit as Color).lerp(pal[2], 0.5))
-		if open_l:
-			img.set_pixel(0, i, (lit as Color).lerp(pal[2], 0.3))
-		if open_b:
-			img.set_pixel(i, n - 1, shade)
-			img.set_pixel(i, n - 2, (shade as Color).lerp(pal[0], 0.5))
-		if open_r:
-			img.set_pixel(n - 1, i, shade)
-	# Gerundete Außenecken.
-	var clear := Color(0, 0, 0, 0)
-	var corners := [[open_t and open_l, 0, 0, 1, 1], [open_t and open_r, n - 1, 0, -1, 1],
-		[open_b and open_l, 0, n - 1, 1, -1], [open_b and open_r, n - 1, n - 1, -1, -1]]
-	for cdef in corners:
-		if not cdef[0]:
-			continue
-		var cx: int = cdef[1]
-		var cy2: int = cdef[2]
-		var dx: int = cdef[3]
-		var dy: int = cdef[4]
-		for p in [[0, 0], [1, 0], [2, 0], [0, 1], [0, 2], [1, 1]]:
-			img.set_pixel(cx + dx * int(p[0]), cy2 + dy * int(p[1]), clear)
-	# Biom-Merkmal auf der Oberseite.
+	for i in range(0, n, 2):
+		var d_t := _rock_bite(i, 1, seed)
+		var d_b := _rock_bite(i, 2, seed)
+		var d_l := _rock_bite(i, 3, seed)
+		var d_r := _rock_bite(i, 4, seed)
+		for j in range(2):
+			var k := i + j
+			if open_t:
+				for y in range(d_t):
+					img.set_pixel(k, y, clear)
+				img.set_pixel(k, d_t, lit)
+			if open_b:
+				for y in range(d_b):
+					img.set_pixel(k, n - 1 - y, clear)
+				img.set_pixel(k, n - 1 - d_b, shade)
+			if open_l:
+				for x in range(d_l):
+					img.set_pixel(x, k, clear)
+				if img.get_pixel(d_l, k).a > 0.5:
+					img.set_pixel(d_l, k, (lit as Color).lerp(pal[2], 0.4))
+			if open_r:
+				for x in range(d_r):
+					img.set_pixel(n - 1 - x, k, clear)
+				if img.get_pixel(n - 1 - d_r, k).a > 0.5:
+					img.set_pixel(n - 1 - d_r, k, shade)
+	# Biom-Merkmal auf der Oberseite (Schnee, Moos, Sand).
 	if open_t:
 		var top_col := Color(0, 0, 0, 0)
 		match biome:
@@ -276,12 +280,24 @@ static func rock(biome: String, mask: int, variant: int) -> Texture2D:
 			"desert":
 				top_col = Color("f0d08a")
 		if top_col.a > 0.0:
-			for i in range(1, n - 1):
-				if PixelTiles.hash01(i, variant, seed + 21) < 0.6:
-					img.set_pixel(i, 0, top_col)
-					if PixelTiles.hash01(i, variant, seed + 22) < 0.35:
-						img.set_pixel(i, 1, top_col.darkened(0.12))
+			for x in range(n):
+				var d := 0
+				while d < n and img.get_pixel(x, d).a < 0.5:
+					d += 1
+				if d < n and PixelTiles.hash01(x / 2, variant, seed + 21) < 0.75:
+					img.set_pixel(x, d, top_col)
+					if d + 1 < n and PixelTiles.hash01(x / 2, variant, seed + 22) < 0.4:
+						img.set_pixel(x, d + 1, top_col.darkened(0.1))
 	return _finish(key, img)
+
+## Wie tief eine offene Felskante an Stelle i ausgefranst ist (0, 2 oder 4).
+static func _rock_bite(i: int, side: int, seed: int) -> int:
+	var h := PixelTiles.hash01(i / 2, side, seed + 31)
+	if h < 0.45:
+		return 0
+	if h < 0.85:
+		return 2
+	return 4
 
 static func _rock_palette(biome: String) -> Array:
 	match biome:
