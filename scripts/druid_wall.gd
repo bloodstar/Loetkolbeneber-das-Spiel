@@ -22,6 +22,8 @@ const FADE_IN: float = 0.18
 const FADE_OUT: float = 0.45
 const ARENA_HEIGHT: float = 108.0
 const HIT_FLASH_TIME: float = 0.12
+# Wachsen: Die Ranken schießen in dieser Zeit vom Zielpunkt zu den Enden.
+const GROW_TIME: float = 0.28
 
 static var _next_net_id: int = 1
 
@@ -42,6 +44,10 @@ var element_interval: float = 0.6
 var heal_per_sec: float = 0.0
 # Arena: Bodenhöhe, auf der die Wand steht (Plateau, Steg). Sonst 0.
 var base_z: float = 0.0
+# Rankennetz zwischen zwei Flächen (sonst freistehend) und Startpunkt des
+# Wachsens auf der Längsachse (lokales x).
+var web: bool = false
+var grow_origin: float = 0.0
 
 var _age: float = 0.0
 var _touch_timer: float = 0.0
@@ -221,6 +227,8 @@ func get_network_state() -> Dictionary:
 		"heal": _healing_now,
 		"hv": heal_per_sec > 0.0,
 		"bz": base_z,
+		"web": web,
+		"go": grow_origin,
 	}
 
 func apply_network_state(data: Dictionary) -> void:
@@ -244,6 +252,8 @@ func apply_network_state(data: Dictionary) -> void:
 		element_color = el
 	_healing_now = bool(data.get("heal", false))
 	heal_per_sec = 1.0 if bool(data.get("hv", false)) else 0.0
+	web = bool(data.get("web", web))
+	grow_origin = float(data.get("go", grow_origin))
 
 func remove_replica() -> void:
 	queue_free()
@@ -271,52 +281,129 @@ func base_color() -> Color:
 func hp_fraction() -> float:
 	return clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
 
+## Wie weit die Ranken schon gewachsen sind (0..1), weich auslaufend.
+func grow_fraction() -> float:
+	var t := clampf(_age / GROW_TIME, 0.0, 1.0)
+	return 1.0 - pow(1.0 - t, 3.0)
+
+## Rankenwand, prozedural: drei verflochtene Stränge von Ende zu Ende,
+## dazwischen Querfäden wie bei einem Netz, ein Knoten am Startpunkt mit
+## Speichen, an den Enden fächern Haftwurzeln auf die Fläche. Alles wächst
+## vom Startpunkt (grow_origin) aus. Form hängt nur von Länge/Lage ab, also
+## sehen Host und Clients dasselbe.
 func _draw() -> void:
 	# In der Arena zeigt ArenaView3D den Block; die 2D-Ebene liegt auf dem Boden.
 	if ArenaMode.active:
 		return
 	var alpha := visual_alpha()
 	var half := Vector2(length, thickness) * 0.5
-	var bark := base_color()
-	bark.a = alpha
-	var dark := bark.darkened(0.45)
-	var rect := Rect2(-half, half * 2.0)
-	draw_rect(rect, bark, true)
-	# Holzmaserung längs der Wand.
-	for i in range(3):
-		var y := -half.y + thickness * (0.25 + 0.25 * float(i))
-		draw_line(Vector2(-half.x + 3.0, y), Vector2(half.x - 3.0, y), Color(dark.r, dark.g, dark.b, alpha * 0.55), 1.5)
-	draw_rect(rect, Color(dark.r, dark.g, dark.b, alpha), false, 2.0)
-	# Ranken mit Blättern, die sich um die Wand winden.
-	var vine := Color(0.28, 0.62, 0.22, alpha)
-	var leaf := Color(0.42, 0.82, 0.30, alpha)
-	var pts := PackedVector2Array()
-	var steps := maxi(6, int(length / 8.0))
-	for i in range(steps + 1):
-		var t := float(i) / float(steps)
-		var x := lerpf(-half.x + 2.0, half.x - 2.0, t)
-		pts.append(Vector2(x, sin(t * TAU * length / 70.0 + 0.6) * half.y * 0.7))
-	draw_polyline(pts, vine, 2.2, true)
-	for i in range(1, steps, 2):
-		var p := pts[i]
-		var sway := sin(_anim_time * 2.4 + float(i)) * 1.2
-		var dir := 1.0 if i % 4 == 1 else -1.0
-		var tip := p + Vector2(3.0 + sway, dir * (5.0 + absf(sway)))
-		draw_colored_polygon(PackedVector2Array([p, p + Vector2(4.5, dir * 1.5), tip, p + Vector2(0.5, dir * 3.5)]), leaf)
-	# Risse bei wenig Leben.
+	var g := grow_fraction()
+	var o := clampf(grow_origin, -half.x, half.x)
+	var x0 := lerpf(o, -half.x, g)
+	var x1 := lerpf(o, half.x, g)
 	var frac := hp_fraction()
-	if frac < 0.66:
-		var crack := Color(0.1, 0.06, 0.03, alpha)
-		draw_polyline(PackedVector2Array([Vector2(-half.x * 0.3, -half.y), Vector2(-half.x * 0.2, 0.0), Vector2(-half.x * 0.35, half.y)]), crack, 1.5)
-	if frac < 0.33:
-		var crack2 := Color(0.1, 0.06, 0.03, alpha)
-		draw_polyline(PackedVector2Array([Vector2(half.x * 0.4, -half.y), Vector2(half.x * 0.25, -half.y * 0.2), Vector2(half.x * 0.45, half.y)]), crack2, 1.5)
-	# Elementarwand: glimmender Rand in der Elementfarbe.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(length * 13.0) * 7919 + int(absf(rotation) * 1000.0)
+	var bark := base_color()
+	var vine_cols: Array[Color] = [bark, Color(0.26, 0.55, 0.2), Color(0.33, 0.66, 0.24)]
+	var widths := [4.0, 3.0, 2.4]
+	var freq := TAU / maxf(46.0, thickness * 2.6)
+	var strands: Array[PackedVector2Array] = []
+	var steps := maxi(8, int((x1 - x0) / 5.0))
+	for k in range(3):
+		var phase := float(k) * TAU / 3.0 + rng.randf() * 0.4
+		var pts := PackedVector2Array()
+		for i in range(steps + 1):
+			var x := lerpf(x0, x1, float(i) / float(steps))
+			var y := sin(x * freq + phase + _anim_time * 0.6 * float(k - 1)) * half.y * 0.62
+			pts.append(Vector2(x, y))
+		strands.append(pts)
+	# Leuchten unter den Strängen: Elementarwand / Lebensborke.
+	var glow := Color(0, 0, 0, 0)
 	if element_color.a > 0.0:
-		var glow := element_color
-		glow.a = alpha * (0.45 + 0.25 * sin(_anim_time * 5.0))
-		draw_rect(rect.grow(2.0), glow, false, 2.5)
-	# Lebensborke: sanft pulsierender grüner Schimmer, heller beim Heilen.
-	if heal_per_sec > 0.0:
-		var pulse := 0.2 + 0.15 * sin(_anim_time * 3.0) + (0.3 if _healing_now else 0.0)
-		draw_rect(rect.grow(4.0), Color(0.5, 1.0, 0.55, alpha * pulse), false, 3.0)
+		glow = Color(element_color.r, element_color.g, element_color.b, alpha * (0.35 + 0.2 * sin(_anim_time * 5.0)))
+	elif heal_per_sec > 0.0:
+		glow = Color(0.5, 1.0, 0.55, alpha * (0.18 + 0.12 * sin(_anim_time * 3.0) + (0.25 if _healing_now else 0.0)))
+	if glow.a > 0.0:
+		for pts in strands:
+			if pts.size() > 1:
+				draw_polyline(pts, glow, 8.0, true)
+	# Dichtes Blattwerk als halbdurchsichtiges Band: Die Wand liest sich als
+	# Hindernis, die Stränge bleiben sichtbar.
+	if x1 - x0 > 2.0:
+		var fill := Color(0.2, 0.42, 0.16, alpha * (0.32 + 0.2 * frac))
+		draw_rect(Rect2(Vector2(x0, -half.y * 0.8), Vector2(x1 - x0, half.y * 1.6)), fill, true)
+	# Querfäden (Netz): zickzack zwischen oberstem und unterstem Strang.
+	var web_col := Color(0.62, 0.85, 0.45, alpha * 0.9)
+	var rung := 9.0
+	var xr := ceilf(x0 / rung) * rung
+	var flip := false
+	while xr < x1 - 2.0:
+		var ya := -half.y * 0.85
+		var yb := half.y * 0.85
+		var xa := xr
+		var xb := minf(xr + rung * 0.5, x1)
+		if flip:
+			draw_line(Vector2(xa, yb), Vector2(xb, ya), web_col, 1.2, true)
+		else:
+			draw_line(Vector2(xa, ya), Vector2(xb, yb), web_col, 1.2, true)
+		flip = not flip
+		xr += rung
+	# Hauptstränge.
+	for k in range(3):
+		var pts := strands[k]
+		if pts.size() < 2:
+			continue
+		var c := vine_cols[k]
+		c.a = alpha
+		draw_polyline(pts, c.darkened(0.45), widths[k] + 1.6, true)
+		draw_polyline(pts, c, widths[k], true)
+	# Haftwurzeln an den Enden, sobald die Ranken dort angekommen sind.
+	if g > 0.95:
+		var root := bark.darkened(0.15)
+		root.a = alpha
+		for side in [-1.0, 1.0]:
+			var ex: float = half.x * side
+			for r in range(5):
+				var spread := (float(r) - 2.0) / 2.0
+				var a := Vector2(ex - side * 10.0, spread * half.y * 0.5)
+				var b := Vector2(ex + side * (2.0 + rng.randf() * 3.0), spread * half.y * (1.3 + rng.randf() * 0.5))
+				draw_line(a, b, root, 1.8, true)
+	# Knoten am Startpunkt mit Speichen (Netzmitte).
+	var hub := Vector2(o, 0.0)
+	var spoke := Color(0.4, 0.7, 0.3, alpha)
+	for i in range(7):
+		var ang := TAU * float(i) / 7.0 + rng.randf() * 0.3
+		draw_line(hub, hub + Vector2.RIGHT.rotated(ang) * thickness * 0.75 * minf(1.0, g * 2.0), spoke, 1.4, true)
+	draw_circle(hub, 4.5, Color(bark.darkened(0.2).r, bark.darkened(0.2).g, bark.darkened(0.2).b, alpha))
+	draw_circle(hub, 2.5, Color(0.42, 0.82, 0.3, alpha))
+	# Blätter und ein paar Blüten entlang der Stränge; bei wenig Leben welker.
+	var leaf := Color(0.42, 0.82, 0.30, alpha)
+	var leaf_dark := Color(0.28, 0.6, 0.22, alpha)
+	var wilted := Color(0.6, 0.55, 0.25, alpha)
+	var count := int(length / 9.0)
+	for i in range(count):
+		var k := rng.randi() % 3
+		var t := rng.randf()
+		var keep := rng.randf()
+		var flower := rng.randf() < 0.08
+		var pts := strands[k]
+		if pts.size() < 2:
+			continue
+		var x := lerpf(-half.x, half.x, t)
+		if x < x0 or x > x1:
+			continue
+		if keep > 0.35 + frac * 0.65:
+			continue
+		var p := pts[clampi(int((x - x0) / maxf(1.0, x1 - x0) * float(steps)), 0, pts.size() - 1)]
+		var sway := sin(_anim_time * 2.4 + float(i)) * 1.2
+		var dir := 1.0 if i % 2 == 0 else -1.0
+		if flower:
+			var petal := Color(1.0, 0.62, 0.78, alpha) if i % 3 != 0 else Color(1.0, 0.95, 0.8, alpha)
+			for q in range(5):
+				draw_circle(p + Vector2.RIGHT.rotated(TAU * float(q) / 5.0) * 2.4, 1.8, petal)
+			draw_circle(p, 1.4, Color(1.0, 0.85, 0.3, alpha))
+			continue
+		var c := (leaf if i % 3 != 0 else leaf_dark) if frac > 0.33 else wilted
+		var tip := p + Vector2(3.0 + sway, dir * (5.5 + absf(sway)))
+		draw_colored_polygon(PackedVector2Array([p, p + Vector2(4.5, dir * 1.5), tip, p + Vector2(0.5, dir * 3.5)]), c)
