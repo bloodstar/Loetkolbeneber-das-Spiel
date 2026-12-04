@@ -407,6 +407,9 @@ const POWERUP_INFO: Dictionary = {
 	"undying": {"name": "Unsterblichkeit", "description": "Stirbst du in den nächsten 10 s, stehst du nach 2 s mit halbem Leben wieder auf."},
 	"revenge": {"name": "Rache", "description": "5 s lang 100 % Dornenschaden: Angreifer erleiden den Schaden, den sie dir zufügen."},
 	"invisible": {"name": "Unsichtbar", "description": "6 s lang für Gegner unsichtbar. Deine Schüsse und Effekte bleiben sichtbar."},
+	# Nur aus den Powerup-Kisten im Wettrennen (nicht in POWERUP_KINDS, daher
+	# auch nicht im Lobby-Reiter und nicht auf normalen Karten).
+	"turbo": {"name": "Turbo", "description": "4 s lang 45 % schneller laufen."},
 }
 var disabled_powerup_kinds: Array[String] = []
 

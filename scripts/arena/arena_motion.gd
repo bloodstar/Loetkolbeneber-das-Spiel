@@ -85,6 +85,11 @@ static func apply_planar(p: Player, input: Vector2) -> void:
 		accel = 0.18
 		decel = 0.06
 	var kb := p._knockback_control_scale()
+	# Booster-Feld: ohne Eingabe weiter in Pfeilrichtung, Tempo hält länger.
+	if p.boost_pad_timer > 0.0:
+		if input == Vector2.ZERO:
+			input = p.boost_pad_dir
+		accel = maxf(accel, 0.35)
 	if input != Vector2.ZERO:
 		p.velocity = p.velocity.move_toward(input * spd, spd * accel * kb)
 	else:

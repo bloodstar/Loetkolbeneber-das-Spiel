@@ -97,6 +97,10 @@ static func build(lg: LevelGenerator, map_id: String, level_seed: int) -> void:
 		grid.add_segment(a, b, WALL_THICKNESS, 0.0, top_w)
 
 	_build_border(lg, w, h)
+	# Booster-Felder (Karten-Key "boosts").
+	var pads := ArenaBoostPads.create(data)
+	if pads != null:
+		lg.add_child(pads)
 	var spawns := spawn_positions(2, level_seed)
 	lg.p1_spawn_pos = spawns[0]
 	lg.p2_spawn_pos = spawns[1] if spawns.size() > 1 else spawns[0]

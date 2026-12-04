@@ -33,6 +33,7 @@ const POWERUP_FIELDS: Array = [
 	["rapid_fire", "powerup_rapid_fire_timer"],
 	["auto_attack", "powerup_auto_attack_timer"],
 	["multishot", "powerup_multishot_timer"],
+	["turbo", "powerup_turbo_timer"],
 	["undying", "powerup_undying_timer"],
 	["revenge", "powerup_revenge_timer"],
 	["invisible", "powerup_invisible_timer"],

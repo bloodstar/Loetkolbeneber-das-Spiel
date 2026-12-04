@@ -16,6 +16,11 @@ const SLOT_COLORS: Array[Color] = [
 ]
 ## Rennen: Tor zählt, wenn die Körpermitte im Rechteck ist.
 const RACE_RESPAWN_JITTER: float = 26.0
+# Powerup-Kisten auf der Strecke (Karten-Key "powerup_spots"): nach dem
+# Einsammeln wächst an derselben Stelle nach RACE_POWERUP_RESPAWN s ein neues.
+# Turbo kommt nur hier vor und ist häufiger als jedes einzelne andere Powerup.
+const RACE_POWERUP_RESPAWN: float = 7.0
+const RACE_TURBO_CHANCE: float = 0.4
 ## Hügel: Radius der Zone (Seitenansicht kleiner, dort steht man auf einer Plattform).
 const HILL_RADIUS_SIDE: float = 96.0
 const HILL_RADIUS_ARENA: float = 118.0
@@ -65,6 +70,9 @@ var checkpoints: Array[Rect2] = []
 var laps: int = 3
 ## So lange (s ab Rundenstart) leuchtet der Startpfeil kräftig.
 const START_ARROW_STRONG := 10.0
+var race_powerup_spots: Array[Vector2] = []
+var _race_powerups: Array = [] # pro Spot: Powerup-Knoten oder null
+var _race_powerup_t: Array[float] = [] # pro Spot: Zeit bis zum Nachwachsen
 # Hügel
 var zone_center: Vector2 = Vector2.INF
 var zone_radius: float = 0.0
@@ -122,6 +130,13 @@ func setup(main: Node, lg: LevelGenerator, id: String, seed_value: int, replica:
 			laps = int(def.get("laps", 3))
 			for r in ArenaBuilder.current_map.get("checkpoints", []):
 				checkpoints.append(_tile_rect(r))
+			var t := LevelGenerator.TILE_SIZE
+			for sp in ArenaBuilder.current_map.get("powerup_spots", []):
+				if sp is Array and (sp as Array).size() >= 2:
+					race_powerup_spots.append(Vector2(float(sp[0]) + 0.5, float(sp[1]) + 0.5) * t)
+			for i in range(race_powerup_spots.size()):
+				_race_powerups.append(null)
+				_race_powerup_t.append(0.0)
 		"ballpit":
 			for r in ArenaBuilder.current_map.get("pens", []):
 				pens.append(_tile_rect(r))
@@ -199,6 +214,7 @@ func _physics_process(delta: float) -> void:
 	_update_respawns(delta)
 	match kind:
 		"race":
+			_update_race_powerups(delta)
 			_update_race()
 		"hill":
 			_update_hill(delta)
@@ -355,6 +371,39 @@ func _update_race() -> void:
 			else:
 				SoundManager.play_sound("coin", 0.25, -6.0)
 	_recount_teams()
+
+# Powerup-Kisten: leere Spots füllen sich nach RACE_POWERUP_RESPAWN wieder.
+# Der Host erzeugt sie über den LevelGenerator (bewegliche Objekte), Clients
+# bekommen sie per Snapshot.
+func _update_race_powerups(delta: float) -> void:
+	if level == null:
+		return
+	for i in range(race_powerup_spots.size()):
+		var node = _race_powerups[i]
+		if node != null and is_instance_valid(node) and not node.is_queued_for_deletion():
+			continue
+		if node != null:
+			_race_powerups[i] = null
+			_race_powerup_t[i] = RACE_POWERUP_RESPAWN
+		_race_powerup_t[i] = maxf(0.0, _race_powerup_t[i] - delta)
+		if _race_powerup_t[i] > 0.0:
+			continue
+		var kind := _race_powerup_kind()
+		var pu := level.powerup_scene.instantiate()
+		pu.set("kind", kind)
+		pu.position = race_powerup_spots[i]
+		level._register_moving_object(pu)
+		level.add_child(pu)
+		_race_powerups[i] = pu
+
+func _race_powerup_kind() -> String:
+	var kinds: Array[String] = Global.get_active_powerup_kinds()
+	# Rache und Unsterblichkeit bringen im Rennen wenig.
+	kinds.erase("revenge")
+	kinds.erase("undying")
+	if kinds.is_empty() or _rng.randf() < RACE_TURBO_CHANCE:
+		return Powerup.KIND_TURBO
+	return kinds[_rng.randi() % kinds.size()]
 
 ## Fortschritt eines Slots: [Runde (1..laps), Tore in der Runde].
 func race_lap(slot: int) -> int:
