@@ -9,6 +9,8 @@ extends CanvasLayer
 signal closed
 signal main_menu_requested
 signal map_editor_requested
+## Editor-Testrunde: zurück in den Editor, aus dem getestet wurde.
+signal editor_return_requested
 
 var _in_game: bool = false
 var _was_paused: bool = false
@@ -53,7 +55,9 @@ func open_options(in_game: bool = false) -> void:
 		get_tree().paused = true
 	GameSettings.gameplay_input_blocked = in_game
 	_menu_btn.visible = in_game
-	_editor_btn.visible = not in_game
+	var editor_test := SideLevels.test_map_id != "" or ArenaMaps.test_map_id != ""
+	_editor_btn.visible = not in_game or (editor_test and not Global.network_mode)
+	_editor_btn.text = "ZURÜCK ZUM EDITOR" if in_game else "KARTENEDITOR"
 	if in_game and Global.network_mode:
 		_menu_btn.text = "SPIEL VERLASSEN"
 	else:
@@ -170,7 +174,11 @@ func _build_ui() -> void:
 	_editor_btn.pressed.connect(func():
 		SoundManager.play_sound("click")
 		_cancel_rebind()
-		map_editor_requested.emit()
+		if _in_game:
+			close_options()
+			editor_return_requested.emit()
+		else:
+			map_editor_requested.emit()
 	)
 	buttons.add_child(_editor_btn)
 
