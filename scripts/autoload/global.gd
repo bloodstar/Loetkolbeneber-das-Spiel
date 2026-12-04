@@ -926,7 +926,7 @@ func _setup_heroes() -> void:
 	vampire.color_tint = Color(0.72, 0.10, 0.18)
 	vampire.sprite_tile_name = "tile_0007.png"
 	vampire.version = 3
-	vampire.ability_version = 4
+	vampire.ability_version = 5 # 2026-12-04: Fledermäuse 10 HP, ohne Zeitlimit, Modell-Hitbox
 	heroes["vampire"] = vampire
 	# 9. Blutritter – Nahkampf-Vampir. Teilt sich die Blutkugeln mit allen
 	# Vampiren (Held-IDs mit "vampire" am Anfang).
@@ -1117,10 +1117,10 @@ func get_hero_ult_details(hero: HeroData) -> String:
 				int(round(Player.PHANTOM_HUNT_FIRST_HIT_MULT * 100.0)),
 			]
 		"vampire":
-			return "%d Fledermäuse, dazu eine pro Blutkugel im Vorrat und pro freier Kugel im Umkreis von %d px (höchstens %d). Jede hat %d HP, lebt %.0f s, fliegt zum nächsten Gegner und beißt alle %.1f s für %d Schaden." % [
+			return "%d Fledermäuse, dazu eine pro Blutkugel im Vorrat und pro freier Kugel im Umkreis von %d px (höchstens %d). Jede hat nur %d HP, bleibt ohne Zeitlimit, fliegt zum nächsten Gegner und beißt alle %.1f s für %d Schaden. Höchstens %d gleichzeitig, neue verdrängen die ältesten." % [
 				Player.VAMPIRE_ULT_MIN_BATS, int(Player.VAMPIRE_ULT_RANGE), Player.VAMPIRE_ULT_MAX_BATS,
-				int(Player.VAMPIRE_BAT_HP), Player.VAMPIRE_BAT_DURATION, Player.VAMPIRE_BAT_BITE_INTERVAL,
-				int(Player.VAMPIRE_BAT_DAMAGE),
+				int(Player.VAMPIRE_BAT_HP), Player.VAMPIRE_BAT_BITE_INTERVAL,
+				int(Player.VAMPIRE_BAT_DAMAGE), Player.VAMPIRE_ULT_MAX_BATS,
 			]
 		"vampire_melee":
 			return "Bis zu %d freie Blutkugeln im Radius %d px fliegen zu dir. Trifft eine unterwegs einen Gegner, explodiert sie für %d Schaden und heilt dich um %d HP. Erreicht sie dich, gibt sie Schild wie beim Aufsammeln. Ohne Kugel in Reichweite bleibt die Ulti geladen." % [
