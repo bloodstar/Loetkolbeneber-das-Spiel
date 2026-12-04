@@ -2,11 +2,12 @@ class_name DynamicCamera
 extends Camera2D
 
 @export var min_zoom: float = 0.65
-# Untergrenze für große Karten ohne Scrollen (88 x 50 Kacheln). Dort würde die
-# Kamera sonst bis etwa 0.44 herauszoomen, damit die ganze Karte ins Bild
-# passt; das war zu weit weg. Stehen Spieler weiter auseinander, als bei diesem
-# Zoom ins Bild passt, zeigen Randpfeile, wo sie sind.
-@export var big_map_min_zoom: float = 0.55
+# Untergrenze für große Karten ohne Scrollen (88 x 50 Kacheln), die bei
+# min_zoom nicht ganz ins Bild passen. Die Kamera zoomt dort nie weiter heraus;
+# stehen die Spieler weiter auseinander, folgt sie den eigenen (lokalen)
+# Spielern wie in Scroll-Levels, und Randpfeile zeigen die übrigen.
+# 0.75 statt vorher 0.55 (Jochen 2026-12-04: immer noch zu weit weg).
+@export var big_map_min_zoom: float = 0.75
 # Nächste Zoomstufe der Arena-Kamera. 0.96 statt 1.25 (rund 30 % weiter
 # draußen), damit zwei nah kämpfende Spieler nicht zu groß im Bild sind.
 @export var max_zoom: float = 0.96
@@ -235,6 +236,23 @@ func _process(delta: float) -> void:
 	var target_zoom = clampf(minf(width_zoom, height_zoom), _effective_min_zoom(screen_size), scroll_max_zoom if scroll_mode else max_zoom)
 	if ArenaMode.active:
 		target_zoom = arena_zoom
+	elif _is_big_map(screen_size):
+		# Große Karte: Passen nicht alle Spieler ins Bild, folgt die Kamera den
+		# eigenen Spielern; die übrigen zeigen Randpfeile.
+		if minf(width_zoom, height_zoom) < big_map_min_zoom:
+			var own_found := false
+			var own := Rect2()
+			for t in focus_targets:
+				if not is_instance_valid(t) or not t.visible or not targets.has(t):
+					continue
+				if not own_found:
+					own = Rect2(t.global_position, Vector2.ZERO)
+					own_found = true
+				else:
+					own = own.expand(t.global_position)
+			if own_found:
+				target_center = own.get_center()
+		target_center = _big_map_clamp_center(target_center, target_zoom, screen_size)
 	# Autoscroll: Die Kamera fährt mit dem Streckenfenster, nicht mit den Spielern.
 	var scroll := AutoScroll.current
 	if scroll != null and is_instance_valid(scroll):
@@ -268,21 +286,33 @@ func _process(delta: float) -> void:
 
 ## Untergrenze des Zooms. Große Karten ohne Scrollen (z. B. die doppelt
 ## großen Sonnentempel/Serverhaus, 88 x 50) passen bei min_zoom nicht ganz ins
-## Bild; dann darf die Kamera weiter herauszoomen, aber nicht unter
-## big_map_min_zoom. Was dann nicht ins Bild passt, bekommt Randpfeile.
+## Bild; dort gilt big_map_min_zoom (siehe _process: Kamera folgt dann den
+## eigenen Spielern).
 func _effective_min_zoom(screen_size: Vector2) -> float:
-	if scroll_mode or ArenaMode.active or world_rect.size == Vector2.ZERO:
-		return min_zoom
-	var fit := minf(screen_size.x / (world_rect.size.x + zoom_margin), screen_size.y / (world_rect.size.y + zoom_margin))
-	return minf(min_zoom, maxf(fit, big_map_min_zoom))
+	if _is_big_map(screen_size):
+		return big_map_min_zoom
+	return min_zoom
 
-## Große Karte ohne Scrollen, die bei der kleinsten Zoomstufe nicht ganz ins
-## Bild passt: Dort können Spieler aus dem Bild laufen.
-func _world_exceeds_view() -> bool:
+## Große Karte ohne Scrollen, die bei min_zoom nicht ganz ins Bild passt.
+func _is_big_map(screen_size: Vector2) -> bool:
 	if scroll_mode or ArenaMode.active or world_rect.size == Vector2.ZERO:
 		return false
-	var screen := get_viewport_rect().size
-	return world_rect.size.x * big_map_min_zoom > screen.x or world_rect.size.y * big_map_min_zoom > screen.y
+	var fit := minf(screen_size.x / (world_rect.size.x + zoom_margin), screen_size.y / (world_rect.size.y + zoom_margin))
+	return fit < min_zoom
+
+## Große Karte: Dort können Spieler aus dem Bild laufen (Randpfeile).
+func _world_exceeds_view() -> bool:
+	return _is_big_map(get_viewport_rect().size)
+
+## Große Karte: Bildmitte so halten, dass höchstens ein schmaler Rand neben
+## der Karte zu sehen ist. Ist die Karte kleiner als das Bild, bleibt sie mittig.
+func _big_map_clamp_center(c: Vector2, z: float, screen: Vector2) -> Vector2:
+	var half := screen / maxf(z, 0.01) * 0.5
+	var r := world_rect.grow_individual(80.0, 160.0, 80.0, 80.0)
+	var out := c
+	out.x = r.get_center().x if r.size.x <= half.x * 2.0 else clampf(c.x, r.position.x + half.x, r.end.x - half.x)
+	out.y = r.get_center().y if r.size.y <= half.y * 2.0 else clampf(c.y, r.position.y + half.y, r.end.y - half.y)
+	return out
 
 ## Hält die Bildmitte so, dass nicht über den Kartenrand hinaus geschaut
 ## wird. Ist die Karte kleiner als das Bild, bleibt sie mittig.
