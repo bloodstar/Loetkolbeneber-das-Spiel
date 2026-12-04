@@ -45,6 +45,27 @@ func _ready() -> void:
 			print("  - " + f)
 	get_tree().quit(0 if failures.is_empty() else 1)
 
+## Begrenzte Wiederbelebungen: Spieler 3 stirbt max_respawns + 1 Mal und
+## ist danach raus, die Runde läuft weiter.
+func _check_respawn_limit(d: ChallengeDirector) -> void:
+	var max_rs := ChallengeDefs.max_respawns(d.kind)
+	for i in range(max_rs + 1):
+		var victim: Player = main.get_player(3)
+		_check(victim != null and is_instance_valid(victim) and not victim.is_dead, "Spieler 3 lebt vor Tod %d" % (i + 1))
+		if victim == null or not is_instance_valid(victim):
+			return
+		_check(d.respawns_left(3) == max_rs - i, "noch %d Wiederbelebungen" % (max_rs - i))
+		victim.take_damage(99999.0, Vector2.ZERO)
+		await _wait(0.05)
+		_check(Global.current_state == Global.GameState.PLAYING, "Runde läuft nach Tod %d weiter" % (i + 1))
+		if i < max_rs:
+			await _wait(ChallengeDefs.respawn_delay(d.kind) + 0.3)
+	await _wait(ChallengeDefs.respawn_delay(d.kind) + 0.3)
+	var gone: Player = main.get_player(3)
+	_check(d.is_out(3) and d.respawns_left(3) == 0, "Spieler 3 ist nach %d Wiederbelebungen raus" % max_rs)
+	_check(gone == null or not is_instance_valid(gone) or gone.is_dead or gone.current_health <= 0.0, "Spieler 3 kommt nicht zurück")
+	_check(not d.finished, "Runde läuft für die anderen weiter")
+
 func _run(id: String, seed: int) -> void:
 	print("== %s ==" % id)
 	Global.reset_match()
@@ -74,6 +95,8 @@ func _run(id: String, seed: int) -> void:
 		_check(d.coins.size() >= 5, "Münzen liegen (%d)" % d.coins.size())
 	if id == "ballpit":
 		_check(get_tree().get_nodes_in_group("challenge_ball").size() >= 20, "Bälle gespawnt")
+	if ChallengeDefs.max_respawns(id) >= 0:
+		await _check_respawn_limit(d)
 	# Zeitraffer bis zum Ende.
 	Engine.time_scale = SPEED
 	Engine.physics_ticks_per_second = int(60 * SPEED)

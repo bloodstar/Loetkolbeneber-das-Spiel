@@ -140,7 +140,18 @@ func _process(delta: float) -> void:
 
 	var own := Global.local_player_index if Global.network_mode else 1
 	var left := director.replica_respawn_left(own)
-	_respawn_label.text = "Wieder dabei in %d s" % int(ceil(left)) if left > 0.0 else ""
+	var lives := director.respawns_left(own)
+	if left > 0.0:
+		_respawn_label.text = "Wieder dabei in %d s" % int(ceil(left))
+		if lives >= 0:
+			_respawn_label.text += "\nNoch %d %s" % [lives, "Wiederbelebung" if lives == 1 else "Wiederbelebungen"]
+	elif director.is_out(own):
+		_respawn_label.text = "Keine Wiederbelebung mehr – du bist raus"
+	else:
+		_respawn_label.text = ""
+	# Verbleibende Wiederbelebungen klein unter der Uhr.
+	if lives >= 0 and not director.is_out(own):
+		_time_label.text += "  ·  %d× Wiederbelebung" % lives
 
 func _standings_text() -> String:
 	var teams: Array = director.scores.keys()
