@@ -49,6 +49,10 @@ const SWITCH_SHOOT_RANGE: float = 620.0
 const SWITCH_MIN_VALUE: float = 0.9
 const LASER_ESCAPE_DIST: float = 70.0
 var _switch_aim: Vector2 = Vector2.INF
+# Gegnerische Vampir-Fledermäuse: Bots schießen bzw. schlagen sie ab, sobald
+# eine nah genug ist (sie beißen sonst unbegrenzt weiter).
+const BAT_AIM_RANGE: float = 340.0
+var _bat_aim: Vector2 = Vector2.INF
 var _plate_goal: Vector2 = Vector2.INF
 var _switch_scan_timer: float = 0.0
 
@@ -88,6 +92,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_update_devil_aim()
+	_update_bat_aim()
 	_update_switch_goal(delta)
 	_handle_aim(delta)
 	_handle_navigation(delta)
@@ -136,6 +141,8 @@ func _handle_aim(delta: float) -> void:
 	var goal: Vector2 = target_pos()
 	if _devil_aim != Vector2.INF:
 		goal = _devil_aim
+	elif _bat_aim != Vector2.INF:
+		goal = _bat_aim
 	elif _switch_aim != Vector2.INF:
 		# Kleine Ziele: von der Waffe aus zielen, nicht von der Körpermitte,
 		# sonst geht die Kugel knapp über den Hebel hinweg.
@@ -188,6 +195,41 @@ func _update_devil_aim() -> void:
 	if not player.get_world_2d().direct_space_state.intersect_ray(ray).is_empty():
 		return
 	_devil_aim = pos
+
+# Nächste gegnerische Fledermaus in Reichweite mit freier Schusslinie. Wird
+# nur gewählt, wenn sie näher ist als das eigentliche Ziel; Nahkämpfer nehmen
+# nur Fledermäuse in Schlagweite, damit sie nicht in die Luft hinterherlaufen.
+func _update_bat_aim() -> void:
+	_bat_aim = Vector2.INF
+	if _devil_aim != Vector2.INF:
+		return
+	var range_limit := BAT_AIM_RANGE
+	if player.is_melee:
+		range_limit = player.get_melee_reach() * 1.1
+	var target_dist := player.global_position.distance_to(target_pos()) if is_instance_valid(target) else INF
+	var best: VampireBat = null
+	var best_dist := minf(range_limit, target_dist)
+	for node in get_tree().get_nodes_in_group(VampireBat.GROUP):
+		var bat := node as VampireBat
+		if bat == null or not bat.is_active() or bat.is_friendly_attacker(player):
+			continue
+		var d := player.global_position.distance_to(bat.global_position)
+		if d >= best_dist or not _bat_line_clear(bat):
+			continue
+		best = bat
+		best_dist = d
+	if best == null:
+		return
+	# Fledermäuse sind schnell: etwas vorhalten.
+	var lead := 0.0 if player.is_melee else best_dist / maxf(player.bullet_speed, 1.0)
+	_bat_aim = best.global_position + best.velocity * minf(lead, 0.4)
+
+func _bat_line_clear(bat: VampireBat) -> bool:
+	if ArenaMode.active:
+		return ArenaBot.has_line_of_sight(player, bat)
+	var ray := PhysicsRayQueryParameters2D.create(player.global_position, bat.global_position, 1)
+	ray.exclude = [player.get_rid()]
+	return player.get_world_2d().direct_space_state.intersect_ray(ray).is_empty()
 
 # true, wenn ein Schuss auf den Gegner den Teufel streifen und ihn so zum
 # eigenen (wütenden) Ziel machen würde.
@@ -590,7 +632,10 @@ func _handle_combat(_delta: float) -> void:
 	
 	# Hauptangriff: Fernkämpfer schießen, Nahkämpfer schlagen in Reichweite.
 	if player.is_melee:
-		if player.melee_cooldown_timer <= 0.0 and dist < player.get_melee_reach() and randf() < 0.5:
+		var swing_dist: float = dist
+		if _bat_aim != Vector2.INF:
+			swing_dist = player.global_position.distance_to(_bat_aim)
+		if player.melee_cooldown_timer <= 0.0 and swing_dist < player.get_melee_reach() and randf() < 0.5:
 			player.attack()
 	elif shoot_decision_timer <= 0.0:
 		# Schnellere Klassen sollen ihre höhere Feuerrate auch als Bots nutzen.
@@ -598,11 +643,15 @@ func _handle_combat(_delta: float) -> void:
 		var shot_dist: float = dist
 		if _devil_aim != Vector2.INF:
 			shot_dist = player.global_position.distance_to(_devil_aim)
+		elif _bat_aim != Vector2.INF:
+			shot_dist = player.global_position.distance_to(_bat_aim)
 		elif _switch_aim != Vector2.INF:
 			shot_dist = player.global_position.distance_to(_switch_aim)
-		var line_clear := not ArenaMode.active or _devil_aim != Vector2.INF or ArenaBot.has_line_of_sight(player, target)
+		var line_clear := not ArenaMode.active or _devil_aim != Vector2.INF or _bat_aim != Vector2.INF \
+			or ArenaBot.has_line_of_sight(player, target)
 		# Gegner im Gebüsch: erst schießen, wenn der Bot nah genug ist.
-		var bush_blind := _in_bush(target) and _devil_aim == Vector2.INF and _switch_aim == Vector2.INF
+		var bush_blind := _in_bush(target) and _devil_aim == Vector2.INF and _switch_aim == Vector2.INF \
+			and _bat_aim == Vector2.INF
 		if shot_dist < 650.0 and line_clear and not bush_blind and not _devil_in_line_of_fire():
 			player.attack()
 	
