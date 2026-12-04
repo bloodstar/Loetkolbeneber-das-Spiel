@@ -124,6 +124,10 @@ var horde_hud: HordeHud = null
 func _ready() -> void:
 	print("--- MAIN.GD: _ready() – Spiel bereit, zeige Hauptmenü. ---")
 	default_physics_ticks = Engine.physics_ticks_per_second
+	var dmg_numbers := DamageNumberSpawner.new()
+	dmg_numbers.name = "DamageNumberSpawner"
+	dmg_numbers.world = self
+	add_child(dmg_numbers)
 	# Wire signals
 	Global.round_ended.connect(_on_round_ended)
 	Global.card_selected.connect(_on_card_selected)
@@ -205,6 +209,7 @@ func _ready() -> void:
 	NetworkManager.zone_end_received.connect(_on_network_zone_end)
 	NetworkManager.fx_received.connect(_on_network_fx)
 	NetworkManager.kill_cam_received.connect(_on_network_kill_cam)
+	NetworkManager.kill_feed_received.connect(hud.add_kill_feed)
 	NetworkManager.draft_finished_received.connect(_on_network_draft_finished)
 	level_generator.tile_broken.connect(_on_level_tile_broken)
 	level_generator.tiles_fell.connect(_on_level_tiles_fell)
@@ -849,6 +854,8 @@ func _on_player_died(dead_player_index: int) -> void:
 		test_room.on_player_died(dead_player_index)
 		return
 	camera.shake(0.55)
+	if not is_network_client:
+		_report_kill_feed(dead_player_index)
 	if horde_director != null and is_instance_valid(horde_director):
 		Global.add_match_stat(dead_player_index, "deaths", 1.0)
 		if not is_network_client:
@@ -962,6 +969,18 @@ func _survivor_hp_ratios() -> Dictionary:
 	return result
 
 # --- Kill-Cam ---
+
+# Killfeed-Eintrag für einen Tod (Host/offline), Clients bekommen ihn per RPC.
+func _report_kill_feed(dead_player_index: int) -> void:
+	var killer_slot := 0
+	var dead_player := get_player(dead_player_index)
+	if dead_player != null and is_instance_valid(dead_player):
+		var killer := dead_player.last_damage_source
+		if killer != null and is_instance_valid(killer) and killer.player_index != dead_player_index:
+			killer_slot = killer.player_index
+	hud.add_kill_feed(killer_slot, dead_player_index)
+	if Global.network_mode:
+		NetworkManager.send_kill_feed(killer_slot, dead_player_index)
 
 func _start_kill_cam(winner: int, award_survival: bool, point: Vector2, killer: Player) -> void:
 	kill_cam_active = true

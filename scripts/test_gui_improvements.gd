@@ -1,0 +1,136 @@
+extends Node2D
+
+## Test GUI-Verbesserungen 2026-12-04: Ausgrauen beim Blutritter, Zahlen auf
+## den Feldern, Schadenszahlen, Killfeed, Warnung bei wenig Leben.
+
+const ID := "vampire_melee"
+var _failed: int = 0
+var shot_dir: String = ""
+
+func _check(cond: bool, text: String) -> void:
+	if cond:
+		print("[OK] ", text)
+	else:
+		_failed += 1
+		printerr("[FAIL] ", text)
+
+func _wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds).timeout
+
+func _shot(name: String) -> void:
+	if shot_dir.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(shot_dir + "/" + name + ".png")
+
+func _ready() -> void:
+	shot_dir = OS.get_environment("GUI_SHOTS")
+	CardStats.set_persistence_enabled(false)
+	CardStats.auto_evaluation_enabled = false
+	Global.lobby_autosave_enabled = false
+	get_tree().create_timer(40.0, true).timeout.connect(func():
+		printerr("[TEST] TIMEOUT")
+		get_tree().quit(1)
+	)
+	GameSettings.show_damage_numbers = true
+	GameSettings.show_kill_feed = true
+	GameSettings.low_hp_warning = true
+	Global.set_match_mode(Global.MATCH_MODE_FFA)
+	Global.set_player_count(2)
+	Global.set_player_hero(1, ID)
+	Global.set_player_hero(2, "volt")
+	Global.set_selected_map("weite")
+	Global.reset_match()
+	var main = load("res://scenes/main.tscn").instantiate()
+	main.skip_menu = true
+	main.kill_cam_enabled = false
+	add_child(main)
+	await _wait(0.3)
+	var vamp: Player = main.get_player(1)
+	var foe: Player = main.get_player(2)
+	_check(vamp != null and foe != null, "Spieler gespawnt")
+	if vamp == null or foe == null:
+		get_tree().quit(1)
+		return
+	vamp.is_bot = false
+	vamp.control_enabled = true
+	foe.is_bot = true
+	for p in [vamp, foe]:
+		var ai = p.get_node_or_null("AIController")
+		if ai:
+			ai.queue_free()
+	main.hud.setup_players(main.players)
+	await _wait(0.2)
+	for o in get_tree().get_nodes_in_group("blood_orb"):
+		o.queue_free()
+	await _wait(0.05)
+
+	var bar: AbilityBar = main.hud.ability_bars.get(1, null)
+	_check(bar != null, "Fähigkeitenleiste für den Blutritter")
+	if bar == null:
+		get_tree().quit(1)
+		return
+	var ability: AbilityBarSlot = bar._slots["ability"]
+	var ult: AbilityBarSlot = bar._slots["ult"]
+
+	# Ohne Schild ausgegraut
+	vamp.current_shield = 0.0
+	vamp.ability_timer = 0.0
+	vamp.ult_timer = 0.0
+	bar.refresh(0.0, true)
+	_check(ability.is_disabled, "Blutbersten ohne Schild ausgegraut")
+	_check(ability.tooltip_text.contains("Kein Schild"), "Tooltip nennt den Grund")
+	_check(ult.is_disabled, "Blutruf ohne Kugeln ausgegraut")
+	await _shot("1_kein_schild")
+
+	# Mit Schild nutzbar, Zahl = Schaden
+	vamp.current_shield = 75.0
+	var orb := vamp.spawn_blood_orb(vamp.global_position + Vector2(120.0, -20.0))
+	await _wait(0.05)
+	bar.refresh(0.0, true)
+	_check(not ability.is_disabled, "Blutbersten mit Schild nutzbar")
+	_check(ability.corner_text == "%d" % roundi(75.0 * vamp.ability_damage_mult), "Zahl zeigt Blutbersten-Schaden (%s)" % ability.corner_text)
+	_check(orb != null and not ult.is_disabled and ult.corner_text == "1", "Blutruf mit 1 Kugel nutzbar (%s)" % ult.corner_text)
+	ability.flash_denied()
+	await _shot("2_mit_schild")
+
+	# Schadenszahl
+	foe.take_damage(23.0, Vector2.ZERO, vamp)
+	await _wait(0.05)
+	var numbers: Array = main.get_children().filter(func(n): return n is DamageNumber)
+	_check(numbers.size() >= 1, "Schadenszahl erscheint (%d)" % numbers.size())
+	if numbers.size() >= 1:
+		_check(absf((numbers[0] as DamageNumber).amount - 23.0) < 0.5, "Schadenszahl = 23 (%.1f)" % (numbers[0] as DamageNumber).amount)
+	GameSettings.show_damage_numbers = false
+	foe.take_damage(10.0, Vector2.ZERO, vamp)
+	await _wait(0.05)
+	var numbers2: Array = main.get_children().filter(func(n): return n is DamageNumber and not n.is_queued_for_deletion())
+	_check(numbers2.size() == numbers.size(), "Abgeschaltet: keine neue Zahl")
+	GameSettings.show_damage_numbers = true
+
+	# Wenig Leben
+	vamp.current_health = vamp.max_health * 0.2
+	await _wait(0.1)
+	_check(main.hud._low_hp_vignette.visible, "Roter Rand bei wenig Leben")
+	await _shot("3_wenig_leben")
+	vamp.current_health = vamp.max_health
+	await _wait(0.1)
+	_check(not main.hud._low_hp_vignette.visible, "Kein roter Rand bei vollem Leben")
+
+	# Killfeed (Darstellung)
+	main.hud.add_kill_feed(1, 2)
+	main.hud.add_kill_feed(0, 1)
+	await _wait(0.1)
+	await _shot("5_killfeed_eintraege")
+	main.hud.clear_kill_feed()
+	await _wait(0.05)
+	# Killfeed
+	foe.current_shield = 0.0
+	foe.is_invulnerable = false
+	foe.take_damage(foe.current_health + 50.0, Vector2.ZERO, vamp)
+	await _wait(0.1)
+	_check(main.hud._kill_feed.get_child_count() >= 1, "Killfeed-Eintrag nach Kill")
+	await _shot("4_killfeed")
+
+	print("[TEST] %s" % ("ALLE OK" if _failed == 0 else "%d FEHLER" % _failed))
+	get_tree().quit(1 if _failed > 0 else 0)
