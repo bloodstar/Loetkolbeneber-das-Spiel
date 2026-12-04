@@ -2253,6 +2253,16 @@ func _build_layout(layout: Dictionary) -> void:
 		_for_mirrored(int(entry[0]), mirror, func(x: int) -> void: _spawn_jump_pad(x, int(entry[1])))
 	for entry in layout.get("spikes", []):
 		_for_mirrored(int(entry[0]), mirror, func(x: int) -> void: _spawn_spike(x, int(entry[1])))
+	# Kisten und Fässer aus dem Editor: Zellen jetzt belegen (keine Zufalls-
+	# objekte darauf), erzeugt werden sie mit den übrigen beweglichen
+	# Objekten in _spawn_map_objects (gleiche Reihenfolge auf allen Rechnern).
+	_layout_props.clear()
+	for key in ["crates", "barrels", "tnt"]:
+		for entry in layout.get(key, []):
+			var size := float(entry[2]) if key == "crates" and entry.size() > 2 else 1.0
+			_for_mirrored(int(entry[0]), mirror, func(x: int) -> void:
+				_layout_props.append([key, x, int(entry[1]), size])
+				_object_cells[Vector2i(x, int(entry[1]))] = true)
 	for entry in layout.get("reserve", []):
 		_reserve_rect(int(entry[0]), int(entry[1]), int(entry[2]), int(entry[3]))
 		if mirror:
@@ -3884,6 +3894,7 @@ func _register_moving_object(obj: Node) -> void:
 
 func _spawn_map_objects(profile: Dictionary) -> void:
 	_crate_powerup_chance = float(profile.get("crate_powerup_chance", 0.0)) * POWERUP_SPAWN_MULT
+	_spawn_layout_props()
 	if bool(profile.get("crate_fortress", false)):
 		_spawn_crate_fortress()
 	for _i in range(int(profile.get("barrels", 0))):
@@ -3980,6 +3991,33 @@ func _spawn_crate_wall(x_start: int, x_end: int, height: int) -> void:
 		for layer in range(height):
 			var y := ground_y - 18.0 - float(layer) * TILE_SIZE
 			_spawn_crate_at(Vector2((float(x) + 0.5) * TILE_SIZE, y))
+
+## Kisten/Fässer aus dem Bauplan ([Art, x, Reihe, Größe]); die Reihe ist die
+## Luftkachel, auf deren Boden das Objekt steht.
+var _layout_props: Array = []
+func _spawn_layout_props() -> void:
+	for p in _layout_props:
+		var x := int(p[1])
+		var y := int(p[2])
+		var bottom := float(y + 1) * TILE_SIZE
+		if str(p[0]) == "crates":
+			var size := clampf(float(p[3]), 0.5, 3.0)
+			var crate := crate_scene.instantiate()
+			crate.set("crate_size", size)
+			crate.set("health", 2)
+			crate.set("max_health", 2)
+			crate.connect("crate_broken", Callable(self, "_on_crate_broken"))
+			crate.position = Vector2((float(x) + 0.5) * TILE_SIZE, bottom - 18.0 * size)
+			_register_moving_object(crate)
+			add_child(crate)
+		else:
+			var barrel := barrel_scene.instantiate()
+			barrel.set("explosive", str(p[0]) == "tnt")
+			barrel.position = Vector2((float(x) + 0.5) * TILE_SIZE, bottom - 22.0)
+			_register_moving_object(barrel)
+			add_child(barrel)
+		_object_cells[Vector2i(x, y)] = true
+	_layout_props.clear()
 
 func _spawn_crate_at(world_position: Vector2) -> void:
 	var crate := crate_scene.instantiate()

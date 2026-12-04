@@ -28,6 +28,9 @@ const DRAW_TOOLS := [
 	["spikes", "Stacheln", Color(0.90, 0.30, 0.30), "cell"],
 	["pads", "Sprungfeder", Color(0.30, 0.85, 0.45), "cell"],
 	["mystery", "Mystery-Block", Color(0.98, 0.80, 0.20), "cell"],
+	["crates", "Holzkiste", Color(0.72, 0.48, 0.24), "cell"],
+	["barrels", "Fass", Color(0.62, 0.38, 0.20), "cell"],
+	["tnt", "TNT-Fass", Color(0.90, 0.20, 0.15), "cell"],
 	["pipes", "Röhrenpaar", Color(0.25, 0.75, 0.40), "pair"],
 	["ground_gaps", "Grube", Color(0.10, 0.10, 0.14), "gap"],
 ]
@@ -53,12 +56,15 @@ const OTHER_KINDS := {
 	"lasers": ["Laser", Color(1.0, 0.3, 0.3)],
 	"strikes": ["Orbitalschlag", Color(1.0, 0.5, 0.4)],
 	"bushes": ["Gebüsch/Rauch", Color(0.25, 0.6, 0.3, 0.7)],
+	"rock_mounds": ["Felsberg (natürlich)", Color(0.62, 0.42, 0.30, 0.8)],
+	"icicles": ["Eiszapfen", Color(0.75, 0.9, 1.0)],
 }
 # Welche Felder eines Eintrags x- bzw. y-Koordinaten (in Kacheln) sind.
 const COORDS := {
 	"platforms": [[0, 1], [2]], "oneway": [[0, 1], [2]], "blocks": [[0, 1], [2]],
 	"walls": [[0, 1], [2, 3]], "rocks": [[0, 1], [2, 3]], "reserve": [[0, 1], [2, 3]], "bushes": [[0, 1], [2, 3]],
 	"spikes": [[0], [1]], "pads": [[0], [1]], "mystery": [[0], [1]],
+	"crates": [[0], [1]], "barrels": [[0], [1]], "tnt": [[0], [1]],
 	"pipes": [[0, 2], [1, 3]], "ground_gaps": [[0, 1], []],
 	"houses": [[0, 1], [2]], "pyramids": [[0], [1, 2]], "stairs": [[0, 1], []],
 	"seesaws": [[0], [1]], "chains": [[0], [1]], "movers": [[0], [1]],
@@ -66,10 +72,11 @@ const COORDS := {
 	"crate_chains": [[0, 2], [1, 3]], "ramps": [[0, 2], [1, 3]],
 	"ball_rows": [[0, 2], [1, 3]], "ball_chains": [[0, 2], [1, 3]],
 	"switches": [[0], [1]], "gates": [[0, 1], [2, 3]],
+	"rock_mounds": [[0], [1, 2]], "icicles": [[0, 1], [2]],
 	"lasers": [[0, 2], [1, 3]], "strikes": [[0, 2], [1, 3]],
 }
 # Felder, die Mittelpunkte sind (Spiegelung an w statt w - 1).
-const CENTER_KINDS := ["pyramids", "seesaws", "chains", "rotators", "crate_chains", "ramps", "ball_gates", "ball_rows", "ball_chains", "ball_spawners",
+const CENTER_KINDS := ["rock_mounds", "pyramids", "seesaws", "chains", "rotators", "crate_chains", "ramps", "ball_gates", "ball_rows", "ball_chains", "ball_spawners",
 	"switches", "lasers", "strikes"]
 
 # Felder je Objektart für die Eigenschaften-Leiste:
@@ -86,6 +93,12 @@ const FIELDS := {
 	"spikes": [[0, "x", "i", -2, 200, 1], [1, "Reihe", "i", -2, 200, 1]],
 	"pads": [[0, "x", "i", -2, 200, 1], [1, "Reihe", "i", -2, 200, 1]],
 	"mystery": [[0, "x", "i", -2, 200, 1], [1, "Reihe", "i", -2, 200, 1]],
+	"crates": [[0, "x", "i", -2, 200, 1], [1, "Reihe", "i", -2, 200, 1], [2, "Größe", "f", 0.5, 3.0, 0.1]],
+	"rock_mounds": [[0, "Mitte x", "f", -2, 200, 0.5], [1, "Fußreihe", "i", -2, 200, 1], [2, "Spitzenreihe (unter Fuß = hängt)", "i", -2, 200, 1],
+		[3, "halbe Breite", "f", 0.5, 40, 0.5], [4, "Rauheit", "f", 0, 3, 0.1], [5, "gespiegelt", "b", 0, 1, 1]],
+	"icicles": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1], [2, "oberste Reihe", "i", -2, 200, 1], [3, "Länge", "i", 1, 10, 1], [4, "gespiegelt", "b", 0, 1, 1]],
+	"barrels": [[0, "x", "i", -2, 200, 1], [1, "Reihe", "i", -2, 200, 1]],
+	"tnt": [[0, "x", "i", -2, 200, 1], [1, "Reihe", "i", -2, 200, 1]],
 	"pipes": [[0, "Eingang x", "i", -2, 200, 1], [1, "Eingang Reihe", "i", -2, 200, 1], [2, "Ausgang x", "i", -2, 200, 1], [3, "Ausgang Reihe", "i", -2, 200, 1]],
 	"ground_gaps": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1]],
 	"houses": [[0, "Wand links x", "i", -2, 200, 1], [1, "Wand rechts x", "i", -2, 200, 1], [2, "Bodenreihe", "i", -2, 200, 1]],
@@ -126,7 +139,7 @@ const STRING_OPTIONS := {
 # Neue Spezialobjekte: Vorlage relativ zur angeklickten Kachel c (x, y).
 const PLACE_KINDS := ["seesaws", "chains", "movers", "rotators", "houses", "pyramids", "stairs",
 	"crate_chains", "chain_grids", "ramps", "ball_spawners", "ball_gates", "ball_rows", "ball_chains", "reserve",
-	"switches", "gates", "lasers", "strikes", "bushes"]
+	"switches", "gates", "lasers", "strikes", "bushes", "rock_mounds", "icicles"]
 
 static var _last_state: Dictionary = {}
 
@@ -155,6 +168,12 @@ var _move_last: Vector2i = Vector2i(-1, -1)
 var _moving: bool = false
 var _pipe_first: Vector2i = Vector2i(-1, -1)
 var _hover: Vector2i = Vector2i(-1, -1)
+# Pinsel: Wände/Felsen kachelweise malen (links) und radieren (rechts),
+# Einzelobjekte (Stacheln, Kisten ...) beim Ziehen auf jede Kachel setzen.
+var brush: bool = false
+var brush_size: int = 1
+var _painting: int = 0 # 0 = nein, 1 = malen, -1 = radieren
+var _painted: Dictionary = {}
 
 var _level_opt: OptionButton
 var _name_edit: LineEdit
@@ -308,8 +327,16 @@ func _rects(kind: String, e: Array) -> Array:
 			return [Rect2(float(e[0]), float(e[2]), float(e[1]) - float(e[0]) + 1.0, 0.35)]
 		"walls", "rocks", "reserve", "bushes":
 			return [Rect2(float(e[0]), float(e[2]), float(e[1]) - float(e[0]) + 1.0, float(e[3]) - float(e[2]) + 1.0)]
-		"spikes", "pads", "mystery":
+		"spikes", "pads", "mystery", "barrels", "tnt":
 			return [Rect2(float(e[0]), float(e[1]), 1.0, 1.0)]
+		"rock_mounds":
+			var top := mini(int(e[1]), int(e[2]))
+			return [Rect2(float(e[0]) - float(e[3]), float(top), float(e[3]) * 2.0, float(absi(int(e[1]) - int(e[2])) + 1))]
+		"icicles":
+			return [Rect2(float(e[0]), float(e[2]), float(e[1]) - float(e[0]) + 1.0, float(e[3]))]
+		"crates":
+			var cs := float(e[2]) if e.size() > 2 else 1.0
+			return [Rect2(float(e[0]) + 0.5 - cs * 0.5, float(e[1]) + 1.0 - cs, cs, cs)]
 		"pipes":
 			return [Rect2(float(e[0]), float(e[1]) - 1.0, 1.0, 2.0), Rect2(float(e[2]), float(e[3]) - 1.0, 1.0, 2.0)]
 		"ground_gaps":
@@ -352,6 +379,8 @@ func _rects(kind: String, e: Array) -> Array:
 ## Gespiegelter Eintrag (wie LevelGenerator ihn baut) oder [] ohne Spiegelung.
 func _mirrored(kind: String, e: Array) -> Array:
 	if not _mirror() or kind in ["pipes", "ground_gaps", "reserve", "chain_grids"]:
+		return []
+	if (kind == "rock_mounds" and e.size() > 5 and int(e[5]) == 0) or (kind == "icicles" and e.size() > 4 and int(e[4]) == 0):
 		return []
 	var m := e.duplicate(true)
 	var c: Array = COORDS.get(kind, [[], []])
@@ -625,6 +654,20 @@ func _build_ui() -> void:
 		_set_tool("place")
 	)
 	place_row.add_child(_place_opt)
+	var brush_row := HBoxContainer.new()
+	side.add_child(brush_row)
+	var brush_check := CheckBox.new()
+	brush_check.text = "Pinsel (rechts radiert)"
+	brush_check.focus_mode = Control.FOCUS_NONE
+	brush_check.tooltip_text = "Wand und Fels kachelweise malen, Stacheln, Kisten usw. beim Ziehen auf jede Kachel setzen. Rechte Maustaste radiert."
+	brush_check.toggled.connect(func(on: bool): brush = on)
+	brush_row.add_child(brush_check)
+	var size_opt := OptionButton.new()
+	size_opt.focus_mode = Control.FOCUS_NONE
+	for n in [1, 2, 3, 5]:
+		size_opt.add_item("%d x %d" % [n, n])
+	size_opt.item_selected.connect(func(i): brush_size = [1, 2, 3, 5][i])
+	brush_row.add_child(size_opt)
 	var undo_row := HBoxContainer.new()
 	side.add_child(undo_row)
 	undo_row.add_child(_button("Rückgängig", func(): undo()))
@@ -646,7 +689,7 @@ func _build_ui() -> void:
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.add_theme_font_size_override("font_size", UiTheme.FS_S)
 	help.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
-	help.text = "Plattformen, Stege, Kisten und Gruben waagrecht ziehen, Wände als Rechteck. Röhren: erst Eingang, dann Ausgang anklicken. Objekt setzen: Art wählen, dann klicken; die Werte stehen danach unter Eigenschaften. Rechtsklick löscht das Objekt unter der Maus. Auswählen: Objekt ziehen verschiebt es, Entf löscht. Blasse Objekte sind die automatische Spiegelung. Mausrad zoomt, Leertaste oder mittlere Taste + Ziehen verschiebt."
+	help.text = "Plattformen, Stege, Kisten und Gruben waagrecht ziehen, Wände und Fels als Rechteck. Mit „Pinsel“ malst du Wand und Fels kachelweise (rechte Maustaste radiert) und setzt Stacheln, Kisten und Fässer beim Ziehen auf jede Kachel. Röhren: erst Eingang, dann Ausgang anklicken. Objekt setzen: Art wählen, dann klicken; die Werte stehen danach unter Eigenschaften. Rechtsklick löscht das Objekt unter der Maus. Auswählen: Objekt ziehen verschiebt es, Entf löscht. Blasse Objekte sind die automatische Spiegelung. Mausrad zoomt, Leertaste oder mittlere Taste + Ziehen verschiebt."
 	side.add_child(help)
 
 	_canvas = Control.new()
@@ -760,6 +803,15 @@ func _canvas_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_MIDDLE or (mb.button_index == MOUSE_BUTTON_LEFT and _space_down):
 			_panning = mb.pressed
 			return
+		if mb.button_index == MOUSE_BUTTON_RIGHT and _brush_active():
+			if mb.pressed:
+				_push_undo()
+				_painting = -1
+				_painted.clear()
+				_paint_at(_cell(mb.position))
+			else:
+				_painting = 0
+			return
 		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			var hit := _hit(_tiles(mb.position))
 			if not hit.is_empty():
@@ -780,6 +832,8 @@ func _canvas_input(event: InputEvent) -> void:
 			_canvas.queue_redraw()
 			return
 		_hover = _cell(mm.position)
+		if _painting != 0:
+			_paint_at(_hover)
 		if _moving and not _selected.is_empty():
 			var c := Vector2i(int(floor(_tiles(mm.position).x)), int(floor(_tiles(mm.position).y)))
 			var d := c - _move_last
@@ -811,6 +865,12 @@ func _press(pos: Vector2) -> void:
 		_rebuild_props()
 		return
 	var kind := _tool_kind()
+	if _brush_active():
+		_push_undo()
+		_painting = 1
+		_painted.clear()
+		_paint_at(c)
+		return
 	if kind == "cell":
 		_push_undo()
 		_entries(tool).append([c.x, c.y])
@@ -828,6 +888,10 @@ func _press(pos: Vector2) -> void:
 	_canvas.queue_redraw()
 
 func _release(pos: Vector2) -> void:
+	if _painting != 0:
+		_painting = 0
+		_canvas.queue_redraw()
+		return
 	if _moving:
 		_moving = false
 		_rebuild_props()
@@ -849,10 +913,108 @@ func _release(pos: Vector2) -> void:
 	_drag_start = Vector2i(-1, -1)
 	_changed()
 
+# --- Pinsel ------------------------------------------------------------------
+
+func _brush_active() -> bool:
+	return brush and _tool_kind() in ["rect", "cell"]
+
+## Kacheln unter dem Pinsel (Quadrat brush_size, Maus oben links der Mitte).
+func _brush_cells(c: Vector2i) -> Array:
+	var out: Array = []
+	var o := (brush_size - 1) / 2
+	for dy in range(brush_size):
+		for dx in range(brush_size):
+			out.append(Vector2i(c.x - o + dx, c.y - o + dy))
+	return out
+
+func _paint_at(c: Vector2i) -> void:
+	if c.x < 0:
+		return
+	var cells := _brush_cells(c)
+	if _tool_kind() == "rect":
+		var have := _kind_cells(tool)
+		var changed := false
+		for raw in cells:
+			var v: Vector2i = raw
+			if v.x < 0 or v.y < 0 or v.x >= map_w or v.y >= map_h:
+				continue
+			if _painting > 0 and not have.has(v):
+				have[v] = true
+				changed = true
+			elif _painting < 0 and have.has(v):
+				have.erase(v)
+				changed = true
+		if changed:
+			_set_kind_cells(tool, have)
+			_changed()
+		return
+	# Einzelobjekte: je Kachel ein Eintrag, radieren entfernt sie.
+	var list := _entries(tool)
+	var changed2 := false
+	for raw in cells:
+		var v: Vector2i = raw
+		if v.x < 0 or v.y < 0 or v.x >= map_w or v.y >= map_h or _painted.has(v):
+			continue
+		_painted[v] = true
+		var found := -1
+		for i in range(list.size()):
+			if int(list[i][0]) == v.x and int(list[i][1]) == v.y:
+				found = i
+				break
+		if _painting > 0 and found < 0:
+			list.append([v.x, v.y])
+			changed2 = true
+		elif _painting < 0 and found >= 0:
+			list.remove_at(found)
+			changed2 = true
+	if changed2:
+		_changed()
+
+## Alle Kacheln der Rechteck-Einträge einer Art.
+func _kind_cells(kind: String) -> Dictionary:
+	var out := {}
+	for e in _entries(kind):
+		for y in range(int(e[2]), int(e[3]) + 1):
+			for x in range(int(e[0]), int(e[1]) + 1):
+				out[Vector2i(x, y)] = true
+	return out
+
+## Kacheln wieder zu möglichst wenigen Rechtecken zusammenfassen.
+func _set_kind_cells(kind: String, cells: Dictionary) -> void:
+	var left := cells.duplicate()
+	var rects: Array = []
+	var keys := left.keys()
+	keys.sort_custom(func(a, b): return a.y < b.y or (a.y == b.y and a.x < b.x))
+	for raw in keys:
+		var v: Vector2i = raw
+		if not left.has(v):
+			continue
+		var x1 := v.x
+		while left.has(Vector2i(x1 + 1, v.y)):
+			x1 += 1
+		var y1 := v.y
+		var grow := true
+		while grow:
+			for x in range(v.x, x1 + 1):
+				if not left.has(Vector2i(x, y1 + 1)):
+					grow = false
+					break
+			if grow:
+				y1 += 1
+		for y in range(v.y, y1 + 1):
+			for x in range(v.x, x1 + 1):
+				left.erase(Vector2i(x, y))
+		rects.append([v.x, x1, v.y, y1])
+	lay[kind] = rects
+	_selected = []
+
 func _template(kind: String, c: Vector2i) -> Array:
 	var x := float(c.x)
 	var y := float(c.y)
 	match kind:
+		"crates": return [c.x, c.y, 1.0]
+		"rock_mounds": return [x + 0.5, c.y, c.y - 5, 4.0, 1.0, 1]
+		"icicles": return [c.x, c.x + 2, c.y, 2, 1]
 		"seesaws": return [x + 0.5, c.y, 6]
 		"chains": return [x + 0.5, c.y, 5, 4]
 		"movers": return [c.x, c.y, 4, 6.0, 0.0, 6.0, 0.0]
@@ -980,6 +1142,9 @@ func _draw_canvas() -> void:
 			a.y = map_h - 2
 			h = 2
 		_canvas.draw_rect(_r(Rect2(a, Vector2(w, h))), Color(1, 1, 1, 0.9), false, 2.0)
+	elif _hover.x >= 0 and _brush_active():
+		var o := (brush_size - 1) / 2
+		_canvas.draw_rect(_r(Rect2(Vector2(_hover - Vector2i(o, o)), Vector2.ONE * brush_size)), Color(1, 0.9, 0.4, 0.9), false, 2.0)
 	elif _hover.x >= 0 and tool != "select":
 		_canvas.draw_rect(_r(Rect2(Vector2(_hover), Vector2.ONE)), Color(1, 1, 1, 0.8), false, 2.0)
 	if _pipe_first.x >= 0:
