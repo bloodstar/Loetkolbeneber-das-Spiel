@@ -25,6 +25,10 @@ const BALL_WAVE: int = 3
 const BALL_WAVE_EVERY: float = 2.0
 const BALL_CAP: int = 72
 const BALL_DAMP: float = 1.4
+## Gegnerische Ecken sind gesperrt: so weit (mal Körpergröße) bleibt die
+## Körpermitte vor dem Rand. Bots meiden Bälle, die so nah an fremden Ecken liegen.
+const PEN_BLOCK_MARGIN: float = 10.0
+const PEN_BOT_AVOID: float = 34.0
 ## Münzjagd: verlorene Münzen verschwinden nach COIN_DROP_LIFE s.
 const COIN_DROP_LIFE: float = 14.0
 const COIN_SNAPSHOT_EVERY: int = 2
@@ -83,6 +87,8 @@ static func is_active() -> bool:
 func _ready() -> void:
 	current = self
 	z_index = 3
+	# Nach den Spielern laufen, damit die Ecken-Sperre deren Bewegung korrigiert.
+	process_physics_priority = 100
 	add_to_group("round_effect")
 
 func _exit_tree() -> void:
@@ -195,6 +201,7 @@ func _physics_process(delta: float) -> void:
 		"hill":
 			_update_hill(delta)
 		"ballpit":
+			_keep_out_of_enemy_pens()
 			_update_ballpit(delta)
 		"coins":
 			_update_coins(delta)
@@ -461,6 +468,69 @@ func _update_ballpit(delta: float) -> void:
 		slot_values[s] = float(per_pen[int(pen_of[s])])
 	_recount_teams()
 
+## Ecke i ist für diesen Slot gesperrt: sie gehört jemandem, aber niemandem
+## aus dem eigenen Team. Freie Ecken (weniger Spieler als Ecken) sind offen.
+func pen_blocked_for(slot: int, i: int) -> bool:
+	var owned := false
+	var team := Global.get_team_for_slot(slot)
+	for s in pen_of.keys():
+		if int(pen_of[s]) != i:
+			continue
+		if Global.get_team_for_slot(int(s)) == team:
+			return false
+		owned = true
+	return owned
+
+## Schiebt Spieler (auch Bots) aus gegnerischen Ecken heraus und nimmt ihnen
+## die Geschwindigkeit in die Ecke hinein. Bälle rollen weiter frei hinein.
+func _keep_out_of_enemy_pens() -> void:
+	for p in _alive_players():
+		for i in range(pens.size()):
+			if not pen_blocked_for(p.player_index, i):
+				continue
+			var r := pens[i].grow(PEN_BLOCK_MARGIN * absf(p.scale.x))
+			var pos := p.global_position
+			if not r.has_point(pos):
+				continue
+			var out := _pen_exit(r, pos)
+			var n := (out - pos).normalized()
+			p.global_position = out
+			var into := -p.velocity.dot(n)
+			if into > 0.0:
+				p.velocity += n * into
+
+## Nächster Punkt knapp außerhalb von r, der in der Karte und nicht in einer Wand liegt.
+func _pen_exit(r: Rect2, pos: Vector2) -> Vector2:
+	var cands: Array[Vector2] = [
+		Vector2(r.position.x - 0.5, pos.y), Vector2(r.end.x + 0.5, pos.y),
+		Vector2(pos.x, r.position.y - 0.5), Vector2(pos.x, r.end.y + 0.5),
+	]
+	var size := level.get_map_pixel_size()
+	var grid := ArenaMode.grid
+	var best := Vector2.INF
+	var best_d := INF
+	var fallback := cands[0]
+	var fallback_d := INF
+	for c in cands:
+		var d := pos.distance_squared_to(c)
+		if d < fallback_d:
+			fallback_d = d
+			fallback = c
+		if c.x < 0.0 or c.y < 0.0 or c.x > size.x or c.y > size.y:
+			continue
+		if grid != null and not grid.is_free_cell(grid.cell_of(c)):
+			continue
+		if d < best_d:
+			best_d = d
+			best = c
+	return best if best != Vector2.INF else fallback
+
+func _in_blocked_pen(slot: int, pos: Vector2, margin: float) -> bool:
+	for i in range(pens.size()):
+		if pen_blocked_for(slot, i) and pens[i].grow(margin).has_point(pos):
+			return true
+	return false
+
 func pen_color(i: int) -> Color:
 	for s in pen_of.keys():
 		if int(pen_of[s]) == i:
@@ -644,6 +714,9 @@ func _ballpit_bot_goal(p: Player) -> Vector2:
 		var ball := b as RollingBall
 		if ball == null or not is_instance_valid(ball) or pen.has_point(ball.global_position):
 			continue
+		# Bälle in oder dicht an gegnerischen Ecken sind unerreichbar.
+		if _in_blocked_pen(p.player_index, ball.global_position, PEN_BOT_AVOID):
+			continue
 		var d := p.global_position.distance_to(ball.global_position) + ball.global_position.distance_to(home) * 0.5
 		if d < best_d:
 			best_d = d
@@ -797,6 +870,21 @@ func value_text(team: int) -> String:
 func _local_slot() -> int:
 	return Global.local_player_index if Global.network_mode else 1
 
+## Slot, aus dessen Sicht gesperrte Ecken schraffiert werden. Am geteilten
+## Bildschirm mit mehreren Menschen gibt es keine eindeutige Sicht: 0.
+func _single_viewer_slot() -> int:
+	if Global.network_mode:
+		return Global.local_player_index
+	if main_node == null:
+		return 0
+	var human := 0
+	for p in main_node.players:
+		if is_instance_valid(p) and not p.is_bot:
+			if human != 0:
+				return 0
+			human = p.player_index
+	return human
+
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	match kind:
@@ -824,10 +912,13 @@ func _draw() -> void:
 			draw_arc(zone_center, zone_radius * pulse, 0.0, TAU, 64, Color(col.r, col.g, col.b, 0.9), 4.0)
 			draw_arc(zone_center, zone_radius * 0.35, _anim, _anim + PI * 1.4, 24, Color(col.r, col.g, col.b, 0.7), 3.0)
 		"ballpit":
+			var hatch_slot := _single_viewer_slot()
 			for i in range(pens.size()):
 				var r := pens[i]
 				var col := pen_color(i)
 				draw_rect(r, Color(col.r, col.g, col.b, 0.2), true)
+				if hatch_slot > 0 and pen_blocked_for(hatch_slot, i):
+					_draw_hatch(r, Color(col.r, col.g, col.b, 0.35))
 				draw_rect(r, Color(col.r, col.g, col.b, 0.85), false, 3.0)
 				var count := 0
 				for s in pen_of.keys():
@@ -845,6 +936,21 @@ func _draw() -> void:
 			draw_colored_polygon(cloth, Color(1.0, 0.85, 0.2))
 			draw_circle(flag_pos, FLAG_REACH, Color(1.0, 0.85, 0.2, 0.12))
 			draw_arc(flag_pos, FLAG_REACH, 0.0, TAU, 40, Color(1.0, 0.85, 0.2, 0.6), 2.0)
+
+## Diagonale Schraffur: gesperrte (gegnerische) Ecke.
+func _draw_hatch(r: Rect2, col: Color) -> void:
+	var step := 22.0
+	var k := 0.0
+	while k < r.size.x + r.size.y:
+		# Linie x + y = r.position.x + r.position.y + k, auf r beschnitten.
+		var a := Vector2(r.position.x + k, r.position.y)
+		if a.x > r.end.x:
+			a = Vector2(r.end.x, r.position.y + (a.x - r.end.x))
+		var b := Vector2(r.position.x, r.position.y + k)
+		if b.y > r.end.y:
+			b = Vector2(r.position.x + (b.y - r.end.y), r.end.y)
+		draw_line(a, b, col, 3.0)
+		k += step
 
 func _draw_checker(r: Rect2) -> void:
 	var s := 18.0
