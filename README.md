@@ -386,7 +386,7 @@ Lobby-Regel **Challenge-Runden** (Regeln-Tab, unter Spielmodus & Spielfeld): *Au
 | :--- | :--- | :--- | :--- |
 | **Wettrennen** | Rundkurs (Draufsicht) | 3 Runden im Uhrzeigersinn, alle Tore der Reihe nach. Zeitlimit 3:00 | nach 2 s am letzten Tor |
 | **König des Hügels** | normale Karte | Zone halten, nur wer allein drin ist, füllt seine Leiste (20 s). Zeitlimit 1:30 | nach 2 s am Spawn |
-| **Bällebad** | Bällebad (Draufsicht) | Jeder startet in einer Ecke, die Karte wird mit Bällen geflutet. Nach 60 s gewinnt, wer die meisten Bälle in seiner Ecke hat | nach 2 s in der eigenen Ecke |
+| **Bällebad** | Bällebad (Draufsicht) | Jeder startet in einer Ecke, die Karte wird mit Bällen geflutet. Gegnerische Ecken sind gesperrt (schraffiert), Bälle rollen trotzdem hinein. Nach 60 s gewinnt, wer die meisten Bälle in seiner Ecke hat | nach 2 s in der eigenen Ecke |
 | **Münzjagd** | normale Karte | 60 s Münzen sammeln, 7 liegen immer bereit | nach 2 s, verliert die Hälfte (liegt 14 s herum) |
 | **Lava-Aufstieg** | Lavaturm | Die Lava hält nicht an. Wer zuerst die Flagge auf dem Gipfel berührt, gewinnt | raus (normales Ausscheiden) |
 | **Hordenwelle** | Arena-Karte (Draufsicht) | 75 s gegen die Horde, wer die meisten Gegner erlegt (Riese = 3), gewinnt | nach 2 s am Spawn |
