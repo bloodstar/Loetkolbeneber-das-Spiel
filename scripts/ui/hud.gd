@@ -75,6 +75,7 @@ var _event_timer: float = 0.0
 var _stamp_overlay: Control = null
 
 const TAB_REFRESH_INTERVAL: float = 0.35
+const HUD_NAME_MAX_CHARS: int = 12
 const HUD_RELOAD_RING_SIZE: float = 14.0
 const HUD_RELOAD_COLOR: Color = Color(0.35, 0.86, 1.0, 0.96)
 const MAX_UPGRADE_ICONS: int = 16
@@ -243,10 +244,17 @@ func _build_box(index: int) -> Dictionary:
 	box.add_theme_constant_override("separation", 1)
 	player_boxes.add_child(box)
 
+	# Kopfzeile: kleines Klassen-Icon + Name.
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 4)
+	box.add_child(name_row)
+	var name_icon := _make_hud_hero_icon(18)
+	name_row.add_child(name_icon)
 	var name_label := Label.new()
 	name_label.add_theme_font_size_override("font_size", UiTheme.FS_M)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	box.add_child(name_label)
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_row.add_child(name_label)
 
 	var hp_bar := ProgressBar.new()
 	hp_bar.custom_minimum_size = Vector2(0, 12)
@@ -317,6 +325,7 @@ func _build_box(index: int) -> Dictionary:
 	var ui := {
 		"box": box,
 		"name": name_label,
+		"name_icon": name_icon,
 		"hp": hp_bar,
 		"shield": shield_bar,
 		"ammo": ammo_label,
@@ -373,15 +382,16 @@ func update_all() -> void:
 		var hero: HeroData = Global.get_hero(Global.get_player_hero_id(p.player_index))
 		var tag := ""
 		if Global.is_team_mode() and not Global.is_horde_mode():
-			var member := "DU" if (Global.network_mode and p.player_index == Global.local_player_index) else ("BOT" if Global.is_bot_slot(p.player_index) else "P%d" % p.player_index)
+			var member := "DU" if (Global.network_mode and p.player_index == Global.local_player_index) else ("BOT" if Global.is_bot_slot(p.player_index) else _short_player_label(p.player_index))
 			tag = "[%s·%s] " % [Global.get_team_name(p.team_id), member]
 		elif Global.network_mode and p.player_index == Global.local_player_index:
 			tag = "[DU] "
 		elif Global.is_bot_slot(p.player_index):
 			tag = "[BOT] "
 		else:
-			tag = "[P%d] " % p.player_index
+			tag = "[%s] " % _short_player_label(p.player_index)
 		ui["name"].text = "%s%s" % [tag, hero.name]
+		_set_hud_hero_icon(ui.get("name_icon"), hero.id)
 		if Global.is_team_mode() and not Global.is_horde_mode():
 			ui["name"].add_theme_color_override("font_color", Global.get_team_color(p.team_id))
 		else:
@@ -490,6 +500,9 @@ func _build_score_bars() -> void:
 		row.add_theme_constant_override("separation", 4)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+		var icon := _make_hud_hero_icon(12)
+		row.add_child(icon)
+
 		var name_label := Label.new()
 		name_label.custom_minimum_size = Vector2(34, 0)
 		name_label.add_theme_font_size_override("font_size", UiTheme.FS_XXS)
@@ -532,6 +545,7 @@ func _build_score_bars() -> void:
 		_score_bar_rows.append({
 			"row": row,
 			"label": name_label,
+			"icon": icon,
 			"bar": bar,
 			"fill": fill,
 			"points": points_label,
@@ -554,6 +568,7 @@ func _update_score_bars() -> void:
 				continue
 			var team := i + 1
 			row.visible = true
+			_set_hud_hero_icon(data.get("icon"), "")
 			_update_score_bar_row(
 				data,
 				Global.get_team_name(team),
@@ -571,13 +586,41 @@ func _update_score_bars() -> void:
 			row.visible = false
 			continue
 		var slot := i + 1
-		var label := "P%d" % slot
-		if Global.is_bot_slot(slot):
-			label = "BOT%d" % slot
+		var label := _short_player_label(slot)
 		var hero := Global.get_hero(Global.get_player_hero_id(slot))
 		row.visible = true
+		_set_hud_hero_icon(data.get("icon"), hero.id)
 		_update_score_bar_row(data, label, hero.color_tint, Global.player_scores[i], target)
 	_score_bars.visible = Global.player_count > 0
+
+# Kurzname fürs Overlay: eingegebener Spielername, sonst wie bisher P1 / BOT2.
+func _short_player_label(slot: int) -> String:
+	if Global.is_bot_slot(slot):
+		return "BOT%d" % slot
+	var custom := Global.get_custom_player_name(slot)
+	if custom.is_empty():
+		return "P%d" % slot
+	if custom.length() > HUD_NAME_MAX_CHARS:
+		return custom.substr(0, HUD_NAME_MAX_CHARS - 1) + "…"
+	return custom
+
+func _make_hud_hero_icon(icon_size: int) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.custom_minimum_size = Vector2(icon_size, icon_size)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.visible = false
+	return icon
+
+# Leere hero_id oder fehlendes Icon: Icon ausblenden, Text bleibt wie gehabt.
+func _set_hud_hero_icon(icon: Variant, hero_id: String) -> void:
+	if not (icon is TextureRect) or not is_instance_valid(icon):
+		return
+	var tex: Texture2D = CardMechanics.get_hero_icon(hero_id) if not hero_id.is_empty() else null
+	(icon as TextureRect).texture = tex
+	(icon as TextureRect).visible = tex != null
 
 func _update_score_bar_row(data: Dictionary, label_text: String, color: Color, score: int, target: int) -> void:
 	var label: Label = data["label"]
