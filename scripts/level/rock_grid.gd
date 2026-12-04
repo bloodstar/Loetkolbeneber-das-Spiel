@@ -250,12 +250,26 @@ func _run_collapse() -> void:
 	seeds.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
 	var supported_seen: Dictionary = {}
 	var islands: Array = []
+	var taken: Dictionary = {}   # Voxel schon in einer losen Insel
 	for s in seeds:
 		if at(s.x, s.y) == EMPTY or supported_seen.has(s):
+			continue
+		if taken.has(s):
 			continue
 		var res := _flood(s, supported_seen)
 		if not res.is_empty():
 			islands.append(res)
+			for c in res:
+				taken[c] = true
+	# Gehaltene Teile: liegt der Schwerpunkt weit neben der Auflage, kippt
+	# das ganze Stück um (nur Halt von unten zählt, seitlich/oben = verankert).
+	var assessed: Dictionary = {}
+	for s in seeds:
+		if at(s.x, s.y) == EMPTY or assessed.has(s) or not supported_seen.has(s):
+			continue
+		var tip := _unstable_component(s, assessed)
+		if not tip.is_empty():
+			islands.append(tip)
 	if islands.is_empty():
 		return
 	# Unterste Inseln zuerst, damit obere auf ihnen landen können.
@@ -297,6 +311,59 @@ func _flood(s: Vector2i, supported_seen: Dictionary) -> Array:
 				return _mark_supported(seen, supported_seen)
 	return cells
 
+const STABLE_MAX_VOXELS: int = 5000   # größere Stücke gelten als Gelände
+const TIP_GRIP: float = 45.0          # Haftung je Auflagevoxel (Voxel-Masse * Hebel)
+
+## Ganze gehaltene Komponente ab s. Kippt sie (Schwerpunkt neben der Auflage,
+## Drehmoment größer als die Haftung), kommt sie zurück, sonst [].
+func _unstable_component(s: Vector2i, assessed: Dictionary) -> Array:
+	var seen: Dictionary = {s: true}
+	var stack: Array[Vector2i] = [s]
+	var cells: Array = []
+	var anchored := false
+	var sup_lo := 1 << 30
+	var sup_hi := -1
+	var sup_n := 0
+	var sum_x := 0.0
+	var dirs: Array[Vector2i] = [Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN]
+	while not stack.is_empty():
+		var c: Vector2i = stack.pop_back()
+		cells.append(c)
+		sum_x += float(c.x) + 0.5
+		if cells.size() > STABLE_MAX_VOXELS:
+			anchored = true
+		for d in dirs:
+			var nb: Vector2i = c + d
+			var inside := nb.x >= 0 and nb.x < vw and nb.y >= 0 and nb.y < vh
+			if inside and data[nb.y * vw + nb.x] != EMPTY:
+				if not seen.has(nb):
+					seen[nb] = true
+					stack.append(nb)
+				continue
+			if not _is_anchor_voxel(nb.x, nb.y):
+				continue
+			if d == Vector2i.DOWN:
+				sup_lo = mini(sup_lo, c.x)
+				sup_hi = maxi(sup_hi, c.x + 1)
+				sup_n += 1
+			else:
+				anchored = true
+	assessed.merge(seen)
+	if anchored or sup_n == 0:
+		return []
+	var cx := sum_x / float(cells.size())
+	var lever := 0.0
+	if cx < float(sup_lo):
+		lever = float(sup_lo) - cx
+	elif cx > float(sup_hi):
+		lever = cx - float(sup_hi)
+	if lever <= 0.0:
+		return []
+	if float(cells.size()) * lever <= TIP_GRIP * float(sup_n):
+		return []
+	cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+	return cells
+
 func _mark_supported(seen: Dictionary, supported_seen: Dictionary) -> Array:
 	supported_seen.merge(seen)
 	return []
@@ -310,39 +377,26 @@ func _blocked(x: int, y: int) -> bool:
 		return true
 	return _is_anchor_voxel(x, y)
 
-## Insel aus dem Raster nehmen, Fallhöhe bestimmen, logisch sofort an die
-## Landestelle setzen (PENDING) und den Fall zeigen.
+## Insel aus dem Raster nehmen, ihren Fall als starren Körper vorausrechnen
+## (Schwerpunkt, Kippen über Kanten, Drehen, Abrutschen), das Ergebnis logisch
+## sofort an die Landestelle setzen (PENDING) und den Fall zeigen.
+## Rein deterministisch: Host und Clients rechnen dasselbe.
 func _drop_island(cells: Array) -> void:
 	var ice_cells := {}
+	var occ := {}
 	for c in cells:
 		var v: Vector2i = c
 		var i := v.y * vw + v.x
 		if ice[i] != 0:
 			ice_cells[v] = true
+		occ[v] = true
 		data[i] = EMPTY
 		ice[i] = 0
 		_mark_dirty(v.x, v.y)
-	var drop := 0
-	var out := false
-	while true:
-		var next := drop + 1
-		var hit := false
-		var all_out := true
-		for c in cells:
-			var v: Vector2i = c
-			var ty := v.y + next
-			if ty < vh:
-				all_out = false
-			if _blocked(v.x, ty):
-				hit = true
-				break
-		if hit:
-			break
-		drop = next
-		if all_out:
-			out = true
-			break
-	if drop == 0:
+	var sim := _simulate_body(cells, occ)
+	var frames: Array = sim.frames
+	var moved: bool = sim.moved
+	if not moved:
 		for c in cells:
 			var v: Vector2i = c
 			data[v.y * vw + v.x] = ROCK
@@ -350,20 +404,174 @@ func _drop_island(cells: Array) -> void:
 				ice[v.y * vw + v.x] = 1
 		return
 	var landed: Array = []
-	if not out:
-		for c in cells:
-			var v: Vector2i = c
-			var t := Vector2i(v.x, v.y + drop)
-			if t.y < vh:
-				data[t.y * vw + t.x] = PENDING
-				if ice_cells.has(v):
-					ice[t.y * vw + t.x] = 1
-				landed.append(t)
-	_animate_fall(cells, drop, landed, out, ice_cells)
+	if not sim.out:
+		landed = _rasterize_body(occ, ice_cells, sim.com, sim.p, sim.a)
+	_animate_body(cells, ice_cells, sim.com, frames, landed, sim.out)
+
+# --- Starrkörper ------------------------------------------------------------------
+
+const SIM_DT: float = 1.0 / 180.0
+const SIM_MAX_STEPS: int = 180 * 6
+const SIM_FRAME_EVERY: int = 3
+const SIM_RESTITUTION: float = 0.12
+const SIM_FRICTION: float = 0.65
+const SIM_MAX_SPEED: float = 190.0   # Voxel/s
+
+## Rechnet den Fall einer Voxelinsel. Einheiten: Voxel, y nach unten.
+## Rückgabe: {moved, out, com, p, a, frames:[Vector3(px, py, a)]}.
+func _simulate_body(cells: Array, occ: Dictionary) -> Dictionary:
+	var n := cells.size()
+	var com := Vector2.ZERO
+	for c in cells:
+		com += Vector2(c) + Vector2(0.5, 0.5)
+	com /= float(n)
+	# Randvoxel als Kontaktpunkte, Trägheitsmoment über alle Voxel.
+	var pts: Array[Vector2] = []
+	var inertia := 0.0
+	var reach := 0.0
+	for c in cells:
+		var v: Vector2i = c
+		var r := Vector2(v) + Vector2(0.5, 0.5) - com
+		inertia += r.length_squared() + 1.0 / 6.0
+		reach = maxf(reach, r.length())
+		if not (occ.has(v + Vector2i.UP) and occ.has(v + Vector2i.DOWN) and occ.has(v + Vector2i.LEFT) and occ.has(v + Vector2i.RIGHT)):
+			pts.append(r)
+			# Ecken mitnehmen, damit Kanten sauber aufsetzen.
+			if not occ.has(v + Vector2i.DOWN):
+				if not occ.has(v + Vector2i.LEFT):
+					pts.append(r + Vector2(-0.45, 0.45))
+				if not occ.has(v + Vector2i.RIGHT):
+					pts.append(r + Vector2(0.45, 0.45))
+	var mass := float(n)
+	var inv_m := 1.0 / mass
+	var inv_i := 1.0 / maxf(inertia, 0.01)
+	var g := FALL_GRAVITY / V
+	var p := com
+	var a := 0.0
+	var vel := Vector2.ZERO
+	var w := 0.0
+	var frames: Array = [Vector3(p.x, p.y, a)]
+	var rest := 0
+	var out := false
+	var max_disp := 0.0
+	for step in range(SIM_MAX_STEPS):
+		vel.y += g * SIM_DT
+		if vel.length() > SIM_MAX_SPEED:
+			vel = vel.normalized() * SIM_MAX_SPEED
+		w = clampf(w, -12.0, 12.0)
+		p += vel * SIM_DT
+		a += w * SIM_DT
+		var cs := cos(a)
+		var sn := sin(a)
+		# Kontakte sammeln.
+		var contacts: Array = []
+		var corr := Vector2.ZERO
+		for r0 in pts:
+			var r := Vector2(r0.x * cs - r0.y * sn, r0.x * sn + r0.y * cs)
+			var q := p + r
+			var cx := floori(q.x)
+			var cy := floori(q.y)
+			if not _blocked(cx, cy):
+				continue
+			var nd := _contact_normal(q, cx, cy)
+			var nrm: Vector2 = nd[0]
+			contacts.append([r, nrm])
+			corr += nrm * float(nd[1])
+		if not contacts.is_empty():
+			# Lage korrigieren (gemittelt), dann Stoß-Impulse.
+			p += corr / float(contacts.size()) * 0.8
+			for _it in range(6):
+				for ct in contacts:
+					var r: Vector2 = ct[0]
+					var nrm: Vector2 = ct[1]
+					var u := vel + Vector2(-w * r.y, w * r.x)
+					var vn := u.dot(nrm)
+					if vn >= 0.0:
+						continue
+					var rn := r.x * nrm.y - r.y * nrm.x
+					var j := -(1.0 + SIM_RESTITUTION) * vn / (inv_m + rn * rn * inv_i)
+					vel += nrm * j * inv_m
+					w += rn * j * inv_i
+					# Reibung
+					var t := Vector2(-nrm.y, nrm.x)
+					var vt := (vel + Vector2(-w * r.y, w * r.x)).dot(t)
+					var rt := r.x * t.y - r.y * t.x
+					var jt := -vt / (inv_m + rt * rt * inv_i)
+					jt = clampf(jt, -SIM_FRICTION * j, SIM_FRICTION * j)
+					vel += t * jt * inv_m
+					w += rt * jt * inv_i
+		max_disp = maxf(max_disp, (p - com).length() + absf(a) * reach)
+		if (step + 1) % SIM_FRAME_EVERY == 0:
+			frames.append(Vector3(p.x, p.y, a))
+		if p.y - reach > float(vh) + 2.0:
+			out = true
+			break
+		if not contacts.is_empty() and vel.length() < 2.5 and absf(w) < 0.12:
+			rest += 1
+			if rest >= 20:
+				break
+		else:
+			rest = 0
+	frames.append(Vector3(p.x, p.y, a))
+	return {"moved": max_disp >= 0.6, "out": out, "com": com, "p": p, "a": a, "frames": frames}
+
+## Normale und Eindringtiefe für einen Punkt q in der festen Zelle (cx, cy):
+## zur nächsten freien Seite hinaus.
+func _contact_normal(q: Vector2, cx: int, cy: int) -> Array:
+	var fx := q.x - float(cx)
+	var fy := q.y - float(cy)
+	var best := Vector2(0, -1)
+	var depth := 9.0
+	if not _blocked(cx, cy - 1) and fy < depth:
+		best = Vector2(0, -1)
+		depth = fy
+	if not _blocked(cx - 1, cy) and fx < depth:
+		best = Vector2(-1, 0)
+		depth = fx
+	if not _blocked(cx + 1, cy) and 1.0 - fx < depth:
+		best = Vector2(1, 0)
+		depth = 1.0 - fx
+	if not _blocked(cx, cy + 1) and 1.0 - fy < depth:
+		best = Vector2(0, 1)
+		depth = 1.0 - fy
+	if depth > 1.0:
+		depth = fy
+	return [best, depth]
+
+## Endlage ins Raster schreiben: jede Zielzelle prüft rückwärts, welches
+## Ursprungsvoxel dort liegt. Belegte Zellen bleiben frei.
+func _rasterize_body(occ: Dictionary, ice_cells: Dictionary, com: Vector2, p: Vector2, a: float) -> Array:
+	var cs := cos(a)
+	var sn := sin(a)
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for raw in occ.keys():
+		var v: Vector2i = raw
+		for corner in [Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1)]:
+			var r: Vector2 = Vector2(v) + corner - com
+			var q := p + Vector2(r.x * cs - r.y * sn, r.x * sn + r.y * cs)
+			lo = lo.min(q)
+			hi = hi.max(q)
+	var landed: Array = []
+	for y in range(maxi(0, floori(lo.y)), mini(vh - 1, ceili(hi.y)) + 1):
+		for x in range(maxi(0, floori(lo.x)), mini(vw - 1, ceili(hi.x)) + 1):
+			var d := Vector2(float(x) + 0.5, float(y) + 0.5) - p
+			var o := com + Vector2(d.x * cs + d.y * sn, -d.x * sn + d.y * cs)
+			var src := Vector2i(floori(o.x), floori(o.y))
+			if not occ.has(src):
+				continue
+			var i := y * vw + x
+			if data[i] != EMPTY or _is_anchor_voxel(x, y):
+				continue
+			data[i] = PENDING
+			if ice_cells.has(src):
+				ice[i] = 1
+			landed.append(Vector2i(x, y))
+	return landed
 
 # --- Fall-Animation -------------------------------------------------------------
 
-func _animate_fall(cells: Array, drop: int, landed: Array, out: bool, ice_cells: Dictionary = {}) -> void:
+func _animate_body(cells: Array, ice_cells: Dictionary, com: Vector2, frames: Array, landed: Array, out: bool) -> void:
 	var min_v := Vector2i(1 << 30, 1 << 30)
 	var max_v := Vector2i(-1, -1)
 	var occ: Dictionary = {}
@@ -382,22 +590,53 @@ func _animate_fall(cells: Array, drop: int, landed: Array, out: bool, ice_cells:
 	spr.centered = false
 	spr.texture = ImageTexture.create_from_image(img)
 	spr.scale = Vector2.ONE * (float(V) / float(PX))
-	spr.position = Vector2(min_v * V)
+	# Drehpunkt = Schwerpunkt.
+	spr.offset = (Vector2(min_v) - com) * float(PX)
+	spr.position = com * V
 	add_child(spr)
-	var dist := float(drop * V)
-	var duration := sqrt(2.0 * dist / FALL_GRAVITY)
-	var tw := spr.create_tween()
-	tw.tween_property(spr, "position:x", spr.position.x + 1.5, 0.03)
-	tw.tween_property(spr, "position:x", spr.position.x - 1.5, 0.06)
-	tw.tween_property(spr, "position:x", spr.position.x, 0.03)
-	tw.tween_property(spr, "position:y", spr.position.y + dist, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	if out:
-		tw.parallel().tween_property(spr, "modulate:a", 0.0, duration)
-		tw.tween_callback(spr.queue_free)
-		return
-	tw.tween_callback(func():
+	var player := RockFallPlayer.new()
+	player.frames = frames
+	player.frame_time = SIM_DT * SIM_FRAME_EVERY
+	player.sprite = spr
+	player.voxel = V
+	player.fade = out
+	player.finished.connect(func():
 		spr.queue_free()
-		_land(landed))
+		if not out:
+			_land(landed))
+	spr.add_child(player)
+
+## Spielt die vorausberechneten Lagen eines fallenden Felsstücks ab.
+class RockFallPlayer extends Node:
+	signal finished
+	var frames: Array = []
+	var frame_time: float = 1.0 / 60.0
+	var sprite: Sprite2D
+	var voxel: float = 6.0
+	var fade: bool = false
+	var _t: float = 0.0
+	var _done: bool = false
+
+	func _process(delta: float) -> void:
+		if _done or sprite == null:
+			return
+		_t += delta
+		var f := _t / frame_time
+		var i := floori(f)
+		if i >= frames.size() - 1:
+			_apply(frames[frames.size() - 1])
+			_done = true
+			finished.emit()
+			return
+		var a: Vector3 = frames[i]
+		var b: Vector3 = frames[i + 1]
+		_apply(a.lerp(b, f - float(i)))
+		if fade:
+			sprite.modulate.a = 1.0 - float(i) / float(frames.size())
+
+	func _apply(fr: Vector3) -> void:
+		sprite.position = Vector2(fr.x, fr.y) * voxel
+		sprite.rotation = fr.z
 
 func _land(landed: Array) -> void:
 	var count := 0
