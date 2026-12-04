@@ -598,7 +598,9 @@ func _configure_camera_world() -> void:
 	# Arena: Kamera folgt wie in Scroll-Levels den lokalen Spielern (fester Zoom).
 	var scrolling := level_generator.is_scrolling_map() or ArenaMode.active
 	var local_targets: Array[Node2D] = []
-	if scrolling and not Global.is_spectator:
+	# Auch ohne Scrollen: Auf großen Karten folgt die Kamera den eigenen
+	# Spielern, wenn nicht alle ins Bild passen.
+	if not Global.is_spectator:
 		for p in players:
 			if not is_instance_valid(p):
 				continue
