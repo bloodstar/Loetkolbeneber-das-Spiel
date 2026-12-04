@@ -63,6 +63,8 @@ var hud: ChallengeHud = null
 # Rennen
 var checkpoints: Array[Rect2] = []
 var laps: int = 3
+## So lange (s ab Rundenstart) leuchtet der Startpfeil kräftig.
+const START_ARROW_STRONG := 10.0
 # Hügel
 var zone_center: Vector2 = Vector2.INF
 var zone_radius: float = 0.0
@@ -899,6 +901,7 @@ func _draw() -> void:
 				draw_rect(r, col if is_next else Color(col.r, col.g, col.b, 0.08), true)
 				draw_rect(r, col, false, 3.0 if is_next else 1.5)
 				draw_string(font, r.get_center() + Vector2(-10, 8), "Z" if i == 0 else str(i), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, col)
+			_draw_start_arrow()
 		"hill":
 			if zone_center == Vector2.INF:
 				return
@@ -936,6 +939,56 @@ func _draw() -> void:
 			draw_colored_polygon(cloth, Color(1.0, 0.85, 0.2))
 			draw_circle(flag_pos, FLAG_REACH, Color(1.0, 0.85, 0.2, 0.12))
 			draw_arc(flag_pos, FLAG_REACH, 0.0, TAU, 40, Color(1.0, 0.85, 0.2, 0.6), 2.0)
+
+## Wettrennen: großer Pfeil direkt hinter dem Start-Tor in Laufrichtung
+## (ArenaMaps.race_start_dir). Die ersten Sekunden leuchtet er kräftig und
+## schiebt Lauflichter nach vorn, danach bleibt er dezent sichtbar.
+func _draw_start_arrow() -> void:
+	if checkpoints.is_empty():
+		return
+	var gate := checkpoints[0]
+	var dir := ArenaMaps.race_start_dir(ArenaBuilder.current_map)
+	var side := Vector2(-dir.y, dir.x)
+	var t := LevelGenerator.TILE_SIZE
+	var half_len := absf(dir.x) * gate.size.x * 0.5 + absf(dir.y) * gate.size.y * 0.5
+	var cross := absf(dir.x) * gate.size.y + absf(dir.y) * gate.size.x
+	var length := t * 3.2
+	var head_w := clampf(cross * 0.55, t * 1.6, t * 3.0)
+	var shaft_w := head_w * 0.42
+	var head_len := length * 0.45
+	var tail := gate.get_center() + dir * (half_len + t * 0.5)
+	var tip := tail + dir * length
+	var neck := tip - dir * head_len
+	var strong := _anim < START_ARROW_STRONG or int(slot_values.get(_local_slot(), 0)) == 0
+	var pulse := 0.5 + 0.5 * sin(_anim * 6.0)
+	var alpha := lerpf(0.7, 1.0, pulse) if strong else 0.45
+	var fill := Color(1.0, 0.85, 0.25, alpha)
+	var poly := PackedVector2Array([
+		tail + side * shaft_w * 0.5, neck + side * shaft_w * 0.5, neck + side * head_w * 0.5, tip,
+		neck - side * head_w * 0.5, neck - side * shaft_w * 0.5, tail - side * shaft_w * 0.5,
+	])
+	var shadow := PackedVector2Array()
+	for q in poly:
+		shadow.append(q + Vector2(4, 5))
+	draw_colored_polygon(shadow, Color(0, 0, 0, 0.35 * alpha))
+	draw_colored_polygon(poly, fill)
+	var outline := poly.duplicate()
+	outline.append(poly[0])
+	draw_polyline(outline, Color(0.35, 0.2, 0.05, alpha), 3.0, true)
+	if strong:
+		# Lauflichter: drei Winkel wandern vom Schaft zur Spitze.
+		for k in range(3):
+			var f := fmod(_anim * 1.4 + float(k) / 3.0, 1.0)
+			var c := tail + dir * (length * 0.15 + (length * 0.7) * f)
+			var w := shaft_w * 0.38
+			draw_polyline(PackedVector2Array([c - dir * w + side * w, c, c - dir * w - side * w]),
+				Color(1, 1, 1, 0.85 * (1.0 - f)), 4.0, true)
+		var font := ThemeDB.fallback_font
+		var label := "START"
+		var fs := 22
+		var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string(font, tail + dir * length * 0.5 - side * (head_w * 0.5 + 14.0) - Vector2(lw * 0.5, -8.0),
+			label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.95, 0.7, alpha))
 
 ## Diagonale Schraffur: gesperrte (gegnerische) Ecke.
 func _draw_hatch(r: Rect2, col: Color) -> void:

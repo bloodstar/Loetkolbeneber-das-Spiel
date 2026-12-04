@@ -1032,3 +1032,55 @@ static func horde_map(map_id: String = HORDE_MAP_ID) -> Dictionary:
 		data["scroll"] = spec["scroll"]
 	_horde_maps[map_id] = data
 	return data
+
+# --- Wettrennen (Challenge "race") ---------------------------------------------
+# Jede Arena-Karte mit mindestens 2 Toren ("checkpoints", Kachel-Rechtecke
+# [x0, y0, x1, y1], Tor 0 = Start/Ziel) ist eine Rennstrecke. Eigene Karten aus
+# dem Karteneditor mit "race": true ersetzen den Standard-Rundkurs. Optional
+# "race_dir" ("E"/"W"/"N"/"S"): Richtung des Startpfeils, sonst automatisch.
+
+const RACE_DIRS: Dictionary = {"E": Vector2.RIGHT, "W": Vector2.LEFT, "N": Vector2.UP, "S": Vector2.DOWN}
+const RACE_DEFAULT_MAP: String = "arena_rundkurs"
+
+static func is_race_data(data: Dictionary) -> bool:
+	return (data.get("checkpoints", []) as Array).size() >= 2
+
+static func is_race_map(map_id: String) -> bool:
+	return is_arena_map(map_id) and is_race_data(get_map(map_id))
+
+## Karten für das Wettrennen: Editor-Test auf einer Rennstrecke spielt nur
+## diese, sonst eigene Karten mit "race": true, ohne solche der Rundkurs.
+static func race_map_ids() -> Array[String]:
+	var ids: Array[String] = []
+	if not test_map_id.is_empty() and is_race_map(test_map_id):
+		ids.append(test_map_id)
+		return ids
+	for id in custom_ids():
+		if id.begins_with("__"):
+			continue
+		if bool(custom[id].get("race", false)) and is_race_data(custom[id]):
+			ids.append(id)
+	if ids.is_empty():
+		ids.append(RACE_DEFAULT_MAP)
+	return ids
+
+static func _race_rect(r: Array) -> Rect2:
+	var a := Vector2(float(r[0]), float(r[1]))
+	var b := Vector2(float(r[2]), float(r[3]))
+	return Rect2(Vector2(minf(a.x, b.x), minf(a.y, b.y)), (b - a).abs())
+
+## Laufrichtung am Start (Einheitsvektor, Kachel- und Weltachsen gleich).
+## Automatisch: quer durch das schmale Start-Tor, zur Seite, auf der Tor 1 liegt.
+static func race_start_dir(data: Dictionary) -> Vector2:
+	var forced := str(data.get("race_dir", "")).to_upper()
+	if RACE_DIRS.has(forced):
+		return RACE_DIRS[forced]
+	var cps: Array = data.get("checkpoints", [])
+	if cps.is_empty():
+		return Vector2.RIGHT
+	var start := _race_rect(cps[0])
+	var nxt := _race_rect(cps[1]) if cps.size() > 1 else Rect2(start.get_center() + Vector2.RIGHT, Vector2.ZERO)
+	var d := nxt.get_center() - start.get_center()
+	if start.size.x <= start.size.y:
+		return Vector2.RIGHT if d.x >= 0.0 else Vector2.LEFT
+	return Vector2.DOWN if d.y >= 0.0 else Vector2.UP

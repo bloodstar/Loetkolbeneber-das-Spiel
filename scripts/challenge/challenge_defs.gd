@@ -25,7 +25,7 @@ const DEFS: Dictionary = {
 	"race": {
 		"name": "Wettrennen",
 		"goal": "3 Runden! Fahrt durch alle Tore, wer zuerst im Ziel ist, gewinnt.",
-		"short": "3 Runden auf dem Rundkurs (Draufsicht). Tore der Reihe nach, wer stirbt, startet am letzten Tor neu.",
+		"short": "3 Runden auf dem Rundkurs (Draufsicht). Tore der Reihe nach, wer stirbt, startet am letzten Tor neu. Eigene Strecken: Karteneditor, Tore setzen, Haken \"Im Wettrennen verwenden\".",
 		"maps": ["arena_rundkurs"],
 		"time": 180.0,
 		"respawn": 2.0,
@@ -105,6 +105,9 @@ static func is_possible(id: String, players: int) -> bool:
 ## Feste Karte der Challenge ("" = normale Karte der Runde).
 static func pick_map(id: String, level_seed: int) -> String:
 	var maps: Array = get_def(id).get("maps", [])
+	if id == "race":
+		# Eigene Rennstrecken aus dem Karteneditor ersetzen den Rundkurs.
+		maps = ArenaMaps.race_map_ids()
 	if maps.is_empty():
 		return ""
 	var rng := RandomNumberGenerator.new()

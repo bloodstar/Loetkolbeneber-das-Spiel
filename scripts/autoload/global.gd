@@ -2851,7 +2851,12 @@ func set_disabled_challenges(ids: Array) -> void:
 ## ersten Runde, nie zweimal hintereinander, nie im Stechen, in der Horde, im
 ## Testraum oder beim Editor-Test. Zufall aus dem Runden-Seed.
 func roll_challenge(level_seed: int) -> String:
-	if challenge_frequency <= 0 or is_horde_mode() or is_tiebreak() or test_room_active:
+	if is_horde_mode() or is_tiebreak() or test_room_active:
+		return ""
+	# Editor-Test einer Rennstrecke (Karte mit Toren): jede Runde ein Wettrennen.
+	if ArenaMaps.is_race_map(ArenaMaps.test_map_id) and ChallengeDefs.is_possible("race", get_round_player_indices().size()):
+		return "race"
+	if challenge_frequency <= 0:
 		return ""
 	if not ArenaMaps.test_map_id.is_empty() or not SideLevels.test_map_id.is_empty():
 		return ""
