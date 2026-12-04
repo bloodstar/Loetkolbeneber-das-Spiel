@@ -915,9 +915,9 @@ var revive_timer: float = 0.0 # >0 = liegt gerade am Boden und wird wiederbelebt
 # der Explosion, damit Kill-Credit und Doppel-KO wie bisher funktionieren.
 const MARTYR_DELAY: float = 0.6
 const MARTYR_RADIUS: float = 250.0
-const MARTYR_DAMAGE: float = 90.0
-## Schaden am Rand der Schockwelle als Anteil des Kernschadens.
-const MARTYR_EDGE_FACTOR: float = 0.4
+## Schaden in Anteilen der Max-HP des Kartenbesitzers, nach Zone (je ein
+## Drittel des Radius): Zentrum, Mitte, außen (Jochen 2026-12-04).
+const MARTYR_ZONE_DAMAGE: Array[float] = [0.75, 0.50, 0.25]
 const MARTYR_KNOCKBACK: float = 750.0
 const MARTYR_CHARGE_SCRIPT := preload("res://scripts/martyr_charge.gd")
 var martyr_timer: float = 0.0 # >0 = lädt gerade die Schockwelle auf
@@ -6913,7 +6913,8 @@ func _trigger_kamikaze() -> void:
 		var dir: Vector2 = (p.global_position - pos).normalized()
 		if dir == Vector2.ZERO:
 			dir = Vector2.UP
-		Player.deal_side_damage(p, MARTYR_DAMAGE * lerpf(1.0, MARTYR_EDGE_FACTOR, k),
+		var zone := mini(int(k * 3.0), 2)
+		Player.deal_side_damage(p, max_health * MARTYR_ZONE_DAMAGE[zone],
 				dir * MARTYR_KNOCKBACK * lerpf(1.0, 0.6, k), self)
 
 # Gummiwand: Dash und Raketensprung enden bei Kontakt, sonst überschreiben sie

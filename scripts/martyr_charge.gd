@@ -75,6 +75,9 @@ func _draw() -> void:
 	var edge_a := 0.35 + 0.45 * blink * (0.4 + 0.6 * k)
 	draw_arc(Vector2.ZERO, radius, 0.0, TAU, SEGMENTS, Color(0.15, 0.03, 0.0, 0.45 * edge_a), 6.0, true)
 	draw_arc(Vector2.ZERO, radius, 0.0, TAU, SEGMENTS, Color(1.0, 0.7, 0.25, edge_a), 2.5, true)
+	# Schadenszonen (Zentrum/Mitte/außen) als dünne Innenringe.
+	for f: float in [1.0 / 3.0, 2.0 / 3.0]:
+		draw_arc(Vector2.ZERO, radius * f, 0.0, TAU, SEGMENTS, Color(1.0, 0.6, 0.2, edge_a * 0.55), 1.5, true)
 	# Glühender Kern auf der Figur.
 	var c := _body_center()
 	var core := lerpf(10.0, 30.0, k) * (0.85 + 0.3 * blink)
