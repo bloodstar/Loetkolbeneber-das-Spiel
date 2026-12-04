@@ -52,7 +52,24 @@ var _laser_timer: float = LASER_INTERVAL
 var _meteor_timer: float = 12.0
 var _lava_timer: float = 0.0
 var _regen_timer: float = 0.5
-var _crate_timer: float = 9.0
+# Kistenregen: Wellen von 20 bis 80 Kisten (je nach Levelfläche) in
+# verschiedenen Größen. Eine Welle tröpfelt über CRATE_RAIN_DROP_TIME herab,
+# die Kisten zerfallen nach ihrer Lebenszeit wieder (Physik- und Netzlast).
+const CRATE_RAIN_FIRST: float = 6.0
+const CRATE_RAIN_INTERVAL: float = 24.0
+const CRATE_RAIN_DROP_TIME: float = 3.0
+const CRATE_RAIN_MIN: int = 20
+const CRATE_RAIN_MAX: int = 80
+const CRATE_RAIN_LIFETIME: float = 18.0
+## Größen und Gewichte: klein, mittel, normal, groß, riesig.
+const CRATE_RAIN_SIZES: Array[float] = [0.55, 0.8, 1.0, 1.3, 1.7]
+const CRATE_RAIN_WEIGHTS: Array[float] = [2.0, 3.0, 3.0, 2.0, 1.0]
+## Aufprallschaden höchstens 14 × Größe (normale Kisten: 38).
+const CRATE_RAIN_DAMAGE_PER_SIZE: float = 14.0
+var _crate_timer: float = CRATE_RAIN_FIRST
+var _crate_queue: Array[Vector2] = []   # (x, Größe) noch fallender Kisten
+var _crate_drop_rate: float = 0.0       # Kisten pro Sekunde der laufenden Welle
+var _crate_drop_acc: float = 0.0
 # Kugelregen / Kugelhagel (host-seitig, Kugeln sind Map-Objekte mit Netz-ID).
 const BALL_RAIN_INTERVAL: float = 4.0
 const BALL_RAIN_COUNT: int = 5
@@ -249,7 +266,9 @@ func start_round_modifiers(mod_ids: Array[String], main_node: Node2D, level_gen:
 	_meteor_timer = 12.0
 	_lava_timer = 0.0
 	_regen_timer = 0.5
-	_crate_timer = 9.0
+	_crate_timer = CRATE_RAIN_FIRST
+	_crate_queue.clear()
+	_crate_drop_acc = 0.0
 	_ball_rain_timer = 2.0
 	_ball_hail_timer = BALL_HAIL_FIRST
 	_flood_time = FLOOD_START_TIME
@@ -376,8 +395,9 @@ func update_physics_modifiers(delta: float, players: Array[Player]) -> void:
 	if has_modifier("crate_rain"):
 		_crate_timer -= delta
 		if _crate_timer <= 0.0:
-			_crate_timer = 9.0
+			_crate_timer = CRATE_RAIN_INTERVAL
 			_spawn_crate_rain()
+		_drop_queued_crates(delta)
 
 	# --- Kugelregen / Kugelhagel ---
 	if has_modifier("ball_rain"):
@@ -899,22 +919,98 @@ func _spawn_tnt_air_drop() -> void:
 		_level_ref._register_moving_object(barrel)
 		_level_ref.add_child(barrel)
 
+## Anzahl Kisten einer Kistenregen-Welle: 20 auf einer Standardkarte
+## (44 × 25), wächst mit der Fläche bis 80 (große 88 × 50-Karten).
+static func crate_rain_count() -> int:
+	var area := float(LevelGenerator.map_w * LevelGenerator.map_h)
+	var base := float(LevelGenerator.MAP_WIDTH * LevelGenerator.MAP_HEIGHT)
+	return clampi(roundi(float(CRATE_RAIN_MIN) * area / base), CRATE_RAIN_MIN, CRATE_RAIN_MAX)
+
+static func _random_crate_size(rng: RandomNumberGenerator) -> float:
+	var total := 0.0
+	for w in CRATE_RAIN_WEIGHTS:
+		total += w
+	var roll := rng.randf() * total
+	for i in range(CRATE_RAIN_SIZES.size()):
+		roll -= CRATE_RAIN_WEIGHTS[i]
+		if roll <= 0.0:
+			return CRATE_RAIN_SIZES[i] * rng.randf_range(0.92, 1.08)
+	return 1.0
+
+## Startet eine Welle: plant die Kisten gleichmäßig über die Breite (in
+## zufälliger Reihenfolge), sie fallen dann über CRATE_RAIN_DROP_TIME herab.
 func _spawn_crate_rain() -> void:
 	if _level_ref == null or _main_ref == null:
 		return
 	NetFx.emit(_main_ref, "sound", {"snd": ["warning", 0.05, -2.0]})
-	for i in range(3):
-		var x := randf_range(120.0, LevelGenerator.map_w * LevelGenerator.TILE_SIZE - 120.0)
-		var y := randf_range(12.0, 48.0)
-		var crate = _level_ref.crate_scene.instantiate()
-		crate.set("crate_size", randf_range(0.75, 1.05))
-		crate.set("health", 2)
-		crate.set("max_health", 2)
-		crate.connect("crate_broken", Callable(_level_ref, "_on_crate_broken"))
-		crate.position = Vector2(x, y)
-		crate.linear_velocity = Vector2(randf_range(-30, 30), randf_range(40, 100))
-		_level_ref._register_moving_object(crate)
-		_level_ref.add_child(crate)
+	var count := crate_rain_count()
+	var width := LevelGenerator.map_w * LevelGenerator.TILE_SIZE
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var wave: Array[Vector2] = []
+	for i in range(count):
+		var x := lerpf(70.0, width - 70.0, (float(i) + 0.5) / float(count)) + rng.randf_range(-18.0, 18.0)
+		wave.append(Vector2(x, _random_crate_size(rng)))
+	wave.shuffle()
+	_crate_queue.append_array(wave)
+	_crate_drop_rate = float(_crate_queue.size()) / CRATE_RAIN_DROP_TIME
+
+func _drop_queued_crates(delta: float) -> void:
+	if _crate_queue.is_empty():
+		_crate_drop_acc = 0.0
+		return
+	_crate_drop_acc += delta * _crate_drop_rate
+	while _crate_drop_acc >= 1.0 and not _crate_queue.is_empty():
+		_crate_drop_acc -= 1.0
+		var entry: Vector2 = _crate_queue.pop_front()
+		_drop_rain_crate(entry.x, entry.y)
+
+## Lässt eine Kiste oben in der Arena erscheinen. Ist dort Gelände oder ein
+## anderes Objekt im Weg, wird etwas tiefer bzw. seitlich gesucht, sonst
+## entfällt die Kiste.
+func _drop_rain_crate(x: float, size: float) -> void:
+	if _level_ref == null or not is_instance_valid(_level_ref):
+		return
+	var half := PhysicsCrate.BASE_SIZE * size * 0.5
+	var width := LevelGenerator.map_w * LevelGenerator.TILE_SIZE
+	var pos := Vector2.INF
+	for attempt in range(6):
+		var cand := Vector2(
+			clampf(x + randf_range(-30.0, 30.0) * float(attempt), half + 40.0, width - half - 40.0),
+			LevelGenerator.TILE_SIZE + half + 4.0 + float(attempt % 3) * 26.0)
+		if _crate_spot_free(cand, half):
+			pos = cand
+			break
+	if pos == Vector2.INF:
+		return
+	var crate = _level_ref.crate_scene.instantiate()
+	crate.set("crate_size", size)
+	var hp := 1 if size < 0.7 else (2 if size <= 1.1 else (3 if size <= 1.45 else 4))
+	crate.set("health", hp)
+	crate.set("max_health", hp)
+	crate.set("max_impact_damage", CRATE_RAIN_DAMAGE_PER_SIZE * size)
+	crate.set("lifetime", CRATE_RAIN_LIFETIME + randf_range(0.0, 4.0))
+	crate.connect("crate_broken", Callable(_level_ref, "_on_crate_broken"))
+	crate.position = pos
+	crate.rotation = randf_range(-0.35, 0.35)
+	crate.linear_velocity = Vector2(randf_range(-40.0, 40.0), randf_range(80.0, 180.0))
+	crate.angular_velocity = randf_range(-2.0, 2.0)
+	_level_ref._register_moving_object(crate)
+	_level_ref.add_child(crate)
+
+func _crate_spot_free(center: Vector2, half: float) -> bool:
+	var space := _level_ref.get_world_2d().direct_space_state
+	if space == null:
+		return true
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2.ONE * (half * 2.0 + 4.0)
+	var query := PhysicsShapeQueryParameters2D.new()
+	query.shape = shape
+	query.transform = Transform2D(0.0, center)
+	query.collision_mask = 1
+	query.collide_with_bodies = true
+	query.collide_with_areas = false
+	return space.intersect_shape(query, 1).is_empty()
 
 ## Lässt count Kugeln oben in der Arena erscheinen. Beim Hagel (spread) sind
 ## sie gleichmäßig über die Breite verteilt, sonst zufällig. Insgesamt höchstens
@@ -1099,6 +1195,7 @@ func clear_round() -> void:
 	if is_instance_valid(current_devil):
 		current_devil.queue_free()
 
+	_crate_queue.clear()
 	current_coin_node = null
 	current_devil = null
 	current_heal_zone = null

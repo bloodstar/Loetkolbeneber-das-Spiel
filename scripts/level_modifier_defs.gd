@@ -139,7 +139,7 @@ const MODIFIERS: Dictionary = {
 		"id": "crate_rain",
 		"title": "Kistenregen",
 		"icon": "📦",
-		"description": "Alle 9 Sekunden regnen drei Holzkisten in die Arena.",
+		"description": "Alle 24 Sekunden prasseln 20 bis 80 Kisten (je nach Levelgröße) in allen Größen herab. Treffer tun weh, große Kisten mehr!",
 		"color": Color(0.9, 0.65, 0.35),
 	},
 	"powerup_rain": {

@@ -12,6 +12,10 @@ var crate_size: float = 1.0
 var health: int = 2
 var max_health: int = 2
 var last_attacker: Node = null
+## Höchster Aufprallschaden an Spielern (Kistenregen setzt ihn je nach Größe).
+var max_impact_damage: float = 38.0
+## > 0: Kiste zerfällt nach so vielen Sekunden von selbst (Kistenregen).
+var lifetime: float = 0.0
 
 var _size_px: float = BASE_SIZE
 var _broken: bool = false
@@ -48,10 +52,19 @@ func _physics_process(delta: float) -> void:
 	# Schritt, daher erst prüfen, dann die Geschwindigkeit merken.
 	PhysicsImpact.tick_cooldowns(_hit_cooldowns, delta)
 	var source = last_attacker if is_instance_valid(last_attacker) else null
-	PhysicsImpact.check_players(self, _previous_velocity, _hit_cooldowns, crate_size, 38.0, 1.0, source)
+	PhysicsImpact.check_players(self, _previous_velocity, _hit_cooldowns, crate_size, max_impact_damage, 1.0, source)
 	_previous_velocity = linear_velocity
 	if linear_velocity.y < -900.0 or linear_velocity.y > 900.0:
 		linear_velocity.y = clampf(linear_velocity.y, -900.0, 900.0)
+	if lifetime > 0.0:
+		lifetime -= delta
+		if lifetime <= 0.0:
+			expire()
+			return
+	# Aus der Karte gefallen (offene Ränder, Gruben): entfernen.
+	if global_position.y > float(LevelGenerator.map_h + 8) * LevelGenerator.TILE_SIZE:
+		_broken = true
+		queue_free()
 
 func _build_collision() -> void:
 	_size_px = BASE_SIZE * crate_size
@@ -185,6 +198,14 @@ func _break_apart() -> void:
 	var attacker := last_attacker
 	_spawn_splinters(impact_position)
 	crate_broken.emit(impact_position, attacker)
+	queue_free()
+
+## Zerfällt ohne Angreifer und ohne Powerup-Chance (Lebenszeit abgelaufen).
+func expire() -> void:
+	if _broken:
+		return
+	_broken = true
+	_spawn_splinters(global_position)
 	queue_free()
 
 func _spawn_splinters(impact_position: Vector2) -> void:

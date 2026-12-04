@@ -764,7 +764,7 @@ Jede Runde können zufällig Modifier aktiv sein. Bei Rate 100 %: 53 % keine, 33
 | 🪂 | Luftakrobatik | +1 Sprung in der Luft für alle |
 | 🌿 | Regeneration | Alle heilen 4 HP/s |
 | 🛡 | Startschild | Bonusschild in Höhe von 30 % der Max-HP |
-| 📦 | Kistenregen | Alle 9 s drei Holzkisten |
+| 📦 | Kistenregen | Erstmals nach 6 s, dann alle 24 s fällt eine Welle aus 20 bis 80 Kisten (wächst mit der Levelfläche) in fünf Größen über 3 s verteilt herab. Aufprallschaden bis 14 × Größe (normale Kiste 14, riesige 24), große Kisten halten mehr aus, nach rund 20 s zerfallen sie |
 | 🎁 | Powerup-Regen | Etwa drei zusätzliche Powerups beim Start (vier, abzüglich 30 %) |
 | ⚪ | Kugelregen | Alle 4 s fallen fünf Kugeln (Gummi, Holz, Eisen) vom Himmel |
 | 🎳 | Kugelhagel | Alle 16 s (erstmals nach 6 s) prasseln 24 Kugeln auf einmal über die ganze Breite herab |
