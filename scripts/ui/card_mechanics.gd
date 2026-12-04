@@ -191,7 +191,7 @@ static func mechanic_notes(card: CardData) -> Array[String]:
 	if card.giant_growth > 0.0 or card.body_size_mult < 1.0:
 		notes.append("GRÖSSE: Ändert die Trefferfläche deiner Spielfigur.")
 	if card.kamikaze:
-		notes.append("KAMIKAZE: Beim K.O. explodiert die Figur und verursacht Flächenschaden.")
+		notes.append("KAMIKAZE: Beim K.O. lädt sich die Figur 0,6 s sichtbar auf (unverwundbar, ein Warnkreis zeigt den Radius) und explodiert dann. Gegner können in der Zeit noch ausweichen.")
 	if card.hp_regen_always_add > 0.0:
 		notes.append("REGENERATION: Heilt kontinuierlich, auch während du Schaden nimmst.")
 	if card.hp_regen_add > 0.0:

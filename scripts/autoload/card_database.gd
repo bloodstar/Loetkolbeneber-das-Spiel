@@ -332,9 +332,9 @@ func _init_database() -> void:
 	# 21. Kamikaze Soul (Legendary)
 	var c21 = CardData.new()
 	c21.id = "kamikaze"
-	c21.version = 2 # Seltenheit Legendary -> Epic (Duplikat-Abgleich)
+	c21.version = 3 # v2: Legendary -> Epic; v3: 0,6 s Aufladen, 250 px, 90 Schaden (Rand 40 %)
 	c21.title = "Martyrdom Shockwave"
-	c21.description = "Beim K.O. explodierst du in einer gigantischen Schockwelle, die dem Gegner schweren Schaden zufügt!"
+	c21.description = "Beim K.O. lädt sich deine Figur kurz auf und explodiert in einer gigantischen Schockwelle!\nRadius 250px, bis 90 Schaden (am Rand 36)"
 	c21.rarity = "Epic"
 	c21.color = Color(1.0, 0.8, 0.1)
 	c21.kamikaze = true

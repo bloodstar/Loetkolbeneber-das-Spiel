@@ -1633,7 +1633,7 @@ func _send_snapshot() -> void:
 func _player_snapshot(player: Player, with_appearance: bool = true) -> Dictionary:
 	if not player or not is_instance_valid(player) or not player.visible:
 		return {}
-	if player.current_health <= 0.0 and not player.is_reviving():
+	if player.current_health <= 0.0 and not player.is_reviving() and not player.is_detonating():
 		return {}
 	var data := {
 		"pos": player.global_position,
@@ -1687,6 +1687,7 @@ func _player_snapshot(player: Player, with_appearance: bool = true) -> Dictionar
 		"powerup_revenge": player.powerup_revenge_timer,
 		"powerup_invis": player.powerup_invisible_timer,
 		"revive": player.revive_timer,
+		"martyr": player.martyr_timer,
 		"melee_seq": player.melee_swing_seq,
 		# Raketensprung und Dash: Clients zeigen Funken- und Geisterspur selbst.
 		"leap": player.is_leaping,
