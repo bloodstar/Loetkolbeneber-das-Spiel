@@ -750,6 +750,7 @@ const MELEE_KNOCKBACK_LIFT: float = 0.25
 # So lange nach einem Hammertreffer zählt ein Wandaufprall als Betäubung.
 const MELEE_WALL_STUN_WINDOW: float = 0.45
 var melee_weapon: String = "iron"
+var _melee_swing_visual_until_ms: int = 0
 var melee_cooldown: float = 1.0
 var melee_cooldown_timer: float = 0.0
 # Zähler + Richtung des letzten Schlags; Clients spielen die Animation ab,
@@ -3192,6 +3193,11 @@ func _melee_auto_target_dir() -> Vector2:
 		best_dir = to_target
 	return best_dir
 
+## Läuft gerade ein Nahkampf-Schlag-Effekt? Dann blendet die Voxel-Figur
+## ihre gehaltene Waffe aus, weil der Effekt sie in Bewegung zeichnet.
+func is_melee_swinging() -> bool:
+	return Time.get_ticks_msec() < _melee_swing_visual_until_ms
+
 func _play_melee_swing(weapon_id: String, dir: Vector2) -> void:
 	if not is_inside_tree():
 		return
@@ -3206,7 +3212,9 @@ func _play_melee_swing(weapon_id: String, dir: Vector2) -> void:
 	_add_round_effect(fx)
 	fx.global_position = global_position
 	SoundManager.play_sound("slash", 0.15, -2.0 if weapon_id == "hammer" else 0.0)
-	# Der gehaltene Lötkolben verschwindet, solange die Waffe schwingt.
+	# Die gehaltene Waffe verschwindet, solange der Schlag-Effekt sie zeigt
+	# (2D-Lötkolben hier, Voxel-Waffe über is_melee_swinging()).
+	_melee_swing_visual_until_ms = Time.get_ticks_msec() + int(fx.duration * 1000.0)
 	if wand != null and is_instance_valid(wand):
 		wand.visible = false
 		var tw := create_tween()

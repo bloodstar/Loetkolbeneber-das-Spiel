@@ -21,6 +21,9 @@ extends Node3D
 ##   bottom  shorts | pants | skirt | none  Hose oder Minirock
 ##   top     none | muscle | robe | tank    Oberteil (tank = Top mit Ausschnitt)
 ##   outfit  Helden-ID (ignis, volt, ...)   feste Klassen-Kopfbedeckung
+##   weapon  iron | sword | hammer | flail  Waffe in der Hand; leer = aus dem
+##                                          Helden (Nahkämpfer: seine Waffe,
+##                                          sonst der Lötkolben)
 ##   fur, pants, accent, tip, top_color     Farben
 ##
 ## Koordinaten: 1 Voxel = VOX Pixel der 2D-Welt. +X ist vorn (Blick-
@@ -80,7 +83,7 @@ var _was_airborne: bool = false
 static func default_spec() -> Dictionary:
 	return {
 		"gender": "male", "body": "normal", "head": "normal", "snout": "normal", "ears": "up", "tusks": "small",
-		"mane": false, "tail": "curly", "bottom": "shorts", "top": "none", "outfit": "",
+		"mane": false, "tail": "curly", "bottom": "shorts", "top": "none", "outfit": "", "weapon": "",
 		"fur": Color(0.91, 0.60, 0.67), "pants": Color(0.25, 0.35, 0.8),
 		"accent": Color(1.0, 0.85, 0.3), "tip": Color(0.6, 0.85, 1.0), "top_color": Color(0.9, 0.9, 0.92),
 	}
@@ -343,7 +346,7 @@ func build(p_spec: Dictionary) -> void:
 			_iron = Node3D.new()
 			_iron.position = Vector3(0.5, -5.5, 0.5) * VOX
 			arm.add_child(_iron)
-			_add_mesh(_build_iron(), _iron)
+			_add_mesh(_build_weapon(held_weapon()), _iron)
 
 	# Kopf (Drehpunkt Hals)
 	_head_y = float(leg_len) + torso_r.y * 1.75
@@ -586,6 +589,77 @@ func _build_tail(fur: Color) -> Grid:
 			g.put(Vector3i(-2, -1, 0), c)
 			g.put(Vector3i(-2, -2, 0), c)
 			g.fill(Vector3i(-3, -5, -1), Vector3i(-2, -3, 0), fur.darkened(0.55))
+	return g
+
+## Waffe, die der Eber in der Hand hält. Nahkampfhelden tragen ihre eigene
+## Waffe (Schwert, Hammer, Flegel), alle anderen den Lötkolben.
+func held_weapon() -> String:
+	var w := str(spec.get("weapon", ""))
+	if w.is_empty():
+		w = weapon_for_hero(str(spec.get("outfit", "")))
+	return w if w in ["iron", "sword", "hammer", "flail"] else "iron"
+
+static func weapon_for_hero(hero_id: String) -> String:
+	if hero_id.is_empty():
+		return "iron"
+	var hero: HeroData = Global.heroes.get(hero_id, null)
+	if hero != null and hero.is_melee():
+		return Global.normalize_melee_weapon(hero.melee_weapon)
+	return "iron"
+
+func _build_weapon(weapon: String) -> Grid:
+	match weapon:
+		"sword":
+			return _build_sword()
+		"hammer":
+			return _build_hammer()
+		"flail":
+			return _build_flail()
+	return _build_iron()
+
+## Schwert: Ledergriff mit Knauf, Parierstange in Akzentfarbe, lange Klinge
+## mit hellem Grat. Gleiche Länge wie die Trefferfläche wirkt zu groß, darum
+## nur etwas länger als der Lötkolben.
+func _build_sword() -> Grid:
+	var g := Grid.new()
+	var accent: Color = spec["accent"]
+	var steel := Color(0.78, 0.81, 0.87)
+	g.fill(Vector3i(-2, 0, 0), Vector3i(-2, 1, 1), accent.darkened(0.2))
+	g.fill(Vector3i(-1, 0, 0), Vector3i(2, 1, 1), Color(0.30, 0.18, 0.10))
+	g.fill(Vector3i(3, -2, -1), Vector3i(3, 3, 2), accent)
+	g.fill(Vector3i(4, 0, 0), Vector3i(13, 1, 1), steel)
+	g.fill(Vector3i(4, 1, 0), Vector3i(12, 1, 1), Color(0.95, 0.97, 1.0))
+	g.fill(Vector3i(14, 0, 0), Vector3i(14, 0, 1), steel)
+	g.put(Vector3i(15, 0, 0), Color(0.95, 0.97, 1.0))
+	return g
+
+## Hammer: Holzstiel, quer stehender Stahlkopf mit Akzentband.
+func _build_hammer() -> Grid:
+	var g := Grid.new()
+	var accent: Color = spec["accent"]
+	var wood := Color(0.52, 0.32, 0.16)
+	g.fill(Vector3i(-2, 0, 0), Vector3i(8, 1, 1), wood)
+	g.fill(Vector3i(-1, 0, 0), Vector3i(1, 1, 1), wood.darkened(0.35))
+	g.fill(Vector3i(9, -3, -1), Vector3i(12, 4, 2), Color(0.52, 0.55, 0.62))
+	g.fill(Vector3i(9, -3, -1), Vector3i(12, -3, 2), Color(0.36, 0.38, 0.44))
+	g.fill(Vector3i(9, 4, -1), Vector3i(12, 4, 2), Color(0.72, 0.75, 0.82))
+	g.fill(Vector3i(13, -1, 0), Vector3i(13, 2, 1), accent)
+	return g
+
+## Flegel: kurzer Holzgriff, Kette, Stachelkugel.
+func _build_flail() -> Grid:
+	var g := Grid.new()
+	var accent: Color = spec["accent"]
+	var wood := Color(0.52, 0.32, 0.16)
+	var chain := Color(0.55, 0.57, 0.62)
+	var steel := Color(0.46, 0.48, 0.55)
+	g.fill(Vector3i(-1, 0, 0), Vector3i(4, 1, 1), wood)
+	g.fill(Vector3i(5, 0, 0), Vector3i(5, 1, 1), accent)
+	for p in [Vector3i(6, 0, 0), Vector3i(7, 0, 1), Vector3i(8, -1, 0), Vector3i(9, -1, 1), Vector3i(10, -2, 0)]:
+		g.put(p, chain)
+	g.ellipsoid(Vector3(12.5, -2.5, 0.5), Vector3(2.4, 2.4, 2.4), steel)
+	for p in [Vector3i(15, -3, 0), Vector3i(12, 0, 0), Vector3i(12, -5, 0), Vector3i(12, -3, 3), Vector3i(12, -3, -2)]:
+		g.put(p, Color(0.82, 0.84, 0.9))
 	return g
 
 func _build_iron() -> Grid:
@@ -989,6 +1063,8 @@ func sync_with_player(p: Player, delta: float) -> void:
 		if s != _bound_spec or _pose == null:
 			_bound_spec = s
 			build(s)
+	if _iron:
+		_iron.visible = not p.is_melee_swinging()
 	var pool: float = p.current_health + p.current_shield
 	if not _last_state.is_empty():
 		if pool < float(_last_state["pool"]) - 0.5:
