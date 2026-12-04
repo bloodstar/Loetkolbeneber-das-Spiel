@@ -2,6 +2,11 @@ class_name DynamicCamera
 extends Camera2D
 
 @export var min_zoom: float = 0.65
+# Untergrenze für große Karten ohne Scrollen (88 x 50 Kacheln). Dort würde die
+# Kamera sonst bis etwa 0.44 herauszoomen, damit die ganze Karte ins Bild
+# passt; das war zu weit weg. Stehen Spieler weiter auseinander, als bei diesem
+# Zoom ins Bild passt, zeigen Randpfeile, wo sie sind.
+@export var big_map_min_zoom: float = 0.55
 # Nächste Zoomstufe der Arena-Kamera. 0.96 statt 1.25 (rund 30 % weiter
 # draußen), damit zwei nah kämpfende Spieler nicht zu groß im Bild sind.
 @export var max_zoom: float = 0.96
@@ -263,13 +268,21 @@ func _process(delta: float) -> void:
 
 ## Untergrenze des Zooms. Große Karten ohne Scrollen (z. B. die doppelt
 ## großen Sonnentempel/Serverhaus, 88 x 50) passen bei min_zoom nicht ganz ins
-## Bild; dann darf die Kamera so weit herauszoomen, dass die ganze Karte zu
-## sehen ist und kein Spieler aus dem Bild läuft.
+## Bild; dann darf die Kamera weiter herauszoomen, aber nicht unter
+## big_map_min_zoom. Was dann nicht ins Bild passt, bekommt Randpfeile.
 func _effective_min_zoom(screen_size: Vector2) -> float:
 	if scroll_mode or ArenaMode.active or world_rect.size == Vector2.ZERO:
 		return min_zoom
 	var fit := minf(screen_size.x / (world_rect.size.x + zoom_margin), screen_size.y / (world_rect.size.y + zoom_margin))
-	return minf(min_zoom, fit)
+	return minf(min_zoom, maxf(fit, big_map_min_zoom))
+
+## Große Karte ohne Scrollen, die bei der kleinsten Zoomstufe nicht ganz ins
+## Bild passt: Dort können Spieler aus dem Bild laufen.
+func _world_exceeds_view() -> bool:
+	if scroll_mode or ArenaMode.active or world_rect.size == Vector2.ZERO:
+		return false
+	var screen := get_viewport_rect().size
+	return world_rect.size.x * big_map_min_zoom > screen.x or world_rect.size.y * big_map_min_zoom > screen.y
 
 ## Hält die Bildmitte so, dass nicht über den Kartenrand hinaus geschaut
 ## wird. Ist die Karte kleiner als das Bild, bleibt sie mittig.
@@ -304,10 +317,13 @@ func _apply_shake(delta: float) -> void:
 	else:
 		offset = Vector2.ZERO
 
-# Randpfeile für Spieler außerhalb des Bildes (nur in Scroll-Levels). Die
+# Randpfeile für Spieler außerhalb des Bildes (Scroll-Levels und große Karten,
+# die nicht ganz ins Bild passen; dort nicht während Intro und Kill-Cam). Die
 # Farbe ist die Teamfarbe, die Größe wächst mit der Nähe.
 func _draw_offscreen_indicators() -> void:
-	if not scroll_mode or _indicator_canvas == null:
+	if _indicator_canvas == null:
+		return
+	if not scroll_mode and (not _world_exceeds_view() or _intro_active or _kill_cam_active):
 		return
 	var vp := get_viewport()
 	if vp == null:
