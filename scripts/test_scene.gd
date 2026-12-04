@@ -1927,11 +1927,13 @@ func _ready() -> void:
 			if child is PhysicsCrate:
 				crates_before += 1
 		mod_mgr._spawn_crate_rain()
+		mod_mgr._crate_drop_rate = 1000.0
+		mod_mgr._drop_queued_crates(1.0)
 		var crates_after: int = 0
 		for child in main.level_generator.get_children():
 			if child is PhysicsCrate:
 				crates_after += 1
-		assert(crates_after >= crates_before + 3, "Crate rain should spawn three crates")
+		assert(crates_after >= crates_before + 10, "Crate rain should drop a wave of crates")
 		assert(LevelModifierDefsClass.MODIFIERS.has("powerup_rain"), "Powerup rain should be defined")
 		print("[TEST] New modifier effects verified: damage, gravity, speed, air jump, shield, regen, crates.")
 		for temp_player in temp_effect_players:
