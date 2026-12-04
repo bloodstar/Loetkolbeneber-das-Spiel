@@ -60,6 +60,10 @@ var winner_slot: int = 0
 
 var _rng := RandomNumberGenerator.new()
 var _respawns: Array = [] # {slot, t}
+## Bereits genutzte Wiederbelebungen pro Slot (für max_respawns).
+var _respawns_used: Dictionary = {}
+## Slots, die keine Wiederbelebung mehr haben und für die Runde raus sind.
+var _out_slots: Dictionary = {}
 var _slots: Array[int] = []
 var _anim: float = 0.0
 var _net_count: int = 0
@@ -229,7 +233,7 @@ func _physics_process(delta: float) -> void:
 			_update_wave()
 	if finished:
 		return
-	if time_left <= 0.0:
+	if time_left <= 0.0 or _everyone_out():
 		_finish(_leader_team())
 
 func _alive_players() -> Array[Player]:
@@ -299,8 +303,41 @@ func on_player_died(slot: int) -> bool:
 		return true
 	if kind == "coins":
 		_drop_coins_of(slot)
+	var max_rs := ChallengeDefs.max_respawns(kind)
+	if max_rs >= 0:
+		var used := int(_respawns_used.get(slot, 0))
+		if used >= max_rs:
+			# Keine Wiederbelebung mehr: raus, die Runde läuft weiter.
+			# Sind alle raus, endet sie in _physics_process nach Wertung.
+			_out_slots[slot] = true
+			return true
+		_respawns_used[slot] = used + 1
 	_respawns.append({"slot": slot, "t": delay})
 	return true
+
+## Verbleibende Wiederbelebungen eines Slots (-1 = unbegrenzt).
+func respawns_left(slot: int) -> int:
+	var max_rs := ChallengeDefs.max_respawns(kind)
+	if max_rs < 0:
+		return -1
+	if is_replica:
+		for k in _replica_lives.keys():
+			if int(k) == slot:
+				return int(_replica_lives[k])
+		return max_rs
+	if _out_slots.has(slot):
+		return 0
+	return maxi(0, max_rs - int(_respawns_used.get(slot, 0)))
+
+## Hat der Slot keine Wiederbelebung mehr und ist für die Runde raus?
+func is_out(slot: int) -> bool:
+	return _replica_out.has(slot) if is_replica else _out_slots.has(slot)
+
+## Alle Spieler ohne Wiederbelebung tot und keiner wartet auf Wiedereinstieg?
+func _everyone_out() -> bool:
+	if ChallengeDefs.max_respawns(kind) < 0 or _out_slots.is_empty():
+		return false
+	return _respawns.is_empty() and _alive_players().is_empty()
 
 func _update_respawns(delta: float) -> void:
 	var i := _respawns.size() - 1
@@ -790,6 +827,12 @@ func get_network_state() -> Dictionary:
 		"k": kind, "t": snappedf(time_left, 0.1), "r": running, "f": finished,
 		"v": slot_values, "rs": _respawn_snapshot(),
 	}
+	if ChallengeDefs.max_respawns(kind) >= 0:
+		var lives := {}
+		for sl in _slots:
+			lives[sl] = respawns_left(sl)
+		data["lv"] = lives
+		data["out"] = _out_slots.keys()
 	match kind:
 		"hill":
 			data["z"] = [zone_center.x, zone_center.y, zone_radius, zone_owner]
@@ -816,6 +859,8 @@ func _respawn_snapshot() -> Dictionary:
 	return out
 
 var _replica_respawns: Dictionary = {}
+var _replica_lives: Dictionary = {}
+var _replica_out: Dictionary = {}
 
 func apply_network_state(data: Dictionary) -> void:
 	time_left = float(data.get("t", time_left))
@@ -830,6 +875,14 @@ func apply_network_state(data: Dictionary) -> void:
 	var rs = data.get("rs", null)
 	if rs is Dictionary:
 		_replica_respawns = rs
+	var lv = data.get("lv", null)
+	if lv is Dictionary:
+		_replica_lives = lv
+	var out = data.get("out", null)
+	if out is Array:
+		_replica_out.clear()
+		for sl in out:
+			_replica_out[int(sl)] = true
 	var z = data.get("z", null)
 	if z is Array and z.size() >= 4:
 		zone_center = Vector2(float(z[0]), float(z[1]))

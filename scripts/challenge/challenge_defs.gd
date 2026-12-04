@@ -13,6 +13,9 @@ extends RefCounted
 #   time:        Zeitlimit in s. Danach gewinnt, wer vorn liegt.
 #   respawn:     s bis zum Wiedereinstieg nach einem Tod. < 0 = wer stirbt,
 #                ist für die Runde raus (normales Ausscheiden).
+#   max_respawns: so oft darf jeder Spieler höchstens wieder einsteigen
+#                (fehlt = unbegrenzt). Danach ist er für die Runde raus, die
+#                Runde läuft für die anderen weiter.
 #   min_players: so viele Spieler braucht die Challenge mindestens.
 
 const ORDER: Array[String] = ["race", "hill", "ballpit", "coins", "lava", "wave"]
@@ -74,10 +77,11 @@ const DEFS: Dictionary = {
 	"wave": {
 		"name": "Hordenwelle",
 		"goal": "Die Horde greift an! Wer die meisten Gegner erlegt, gewinnt.",
-		"short": "75 s gegen die Horde (Draufsicht), wer die meisten Gegner erlegt, gewinnt. Spieler-Kills bringen 25 % der Punkte.",
+		"short": "45 s gegen die Horde (Draufsicht), wer die meisten Gegner erlegt, gewinnt. Jeder hat 3 Wiederbelebungen, danach ist er raus. Spieler-Kills bringen 25 % der Punkte.",
 		"maps": ["arena_hof", "arena_ruinen", "arena_steppe", "arena_marktplatz"],
-		"time": 75.0,
+		"time": 45.0,
 		"respawn": 2.0,
+		"max_respawns": 3,
 		"color": Color(0.6, 1.0, 0.5),
 	},
 }
@@ -117,6 +121,10 @@ static func pick_map(id: String, level_seed: int) -> String:
 ## Respawn-Verzögerung (< 0 = kein Respawn).
 static func respawn_delay(id: String) -> float:
 	return float(get_def(id).get("respawn", -1.0))
+
+## Höchstzahl Wiederbelebungen pro Spieler (< 0 = unbegrenzt).
+static func max_respawns(id: String) -> int:
+	return int(get_def(id).get("max_respawns", -1))
 
 ## Passt die normale Karte der Runde zu einer Challenge ohne feste Karte?
 ## Keine Autoscroll-Strecken und keine Türme mit steigender Lava: Dort liefe
