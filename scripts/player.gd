@@ -898,6 +898,21 @@ const POWERUP_REVIVE_HEALTH_PERCENT: float = 0.5
 const POWERUP_REVIVE_INVULN: float = 1.0
 var powerup_undying_timer: float = 0.0
 var revive_timer: float = 0.0 # >0 = liegt gerade am Boden und wird wiederbelebt
+# Martyrium-Schockwelle (Karte "kamikaze"): Beim K.O. lädt sich die Figur
+# MARTYR_DELAY Sekunden sichtbar auf und explodiert dann. Gegner können in der
+# Zeit noch ein Stück weglaufen oder dashen. Der Tod (died) kommt erst nach
+# der Explosion, damit Kill-Credit und Doppel-KO wie bisher funktionieren.
+const MARTYR_DELAY: float = 0.6
+const MARTYR_RADIUS: float = 250.0
+const MARTYR_DAMAGE: float = 90.0
+## Schaden am Rand der Schockwelle als Anteil des Kernschadens.
+const MARTYR_EDGE_FACTOR: float = 0.4
+const MARTYR_KNOCKBACK: float = 750.0
+const MARTYR_CHARGE_SCRIPT := preload("res://scripts/martyr_charge.gd")
+var martyr_timer: float = 0.0 # >0 = lädt gerade die Schockwelle auf
+var _martyr_dies: bool = false
+var _martyr_exploded: bool = false
+var _martyr_fx: Node2D = null
 # Rache: 100 % Dornenschaden über die normale Schadensreflexion (über dem Kartendeckel).
 const POWERUP_REVENGE_DURATION: float = 5.0
 const POWERUP_REVENGE_REFLECT: float = 1.0
@@ -1627,6 +1642,10 @@ func apply_stats() -> void:
 	powerup_invisible_timer = 0.0
 	revive_timer = 0.0
 	_set_revive_visual(false)
+	martyr_timer = 0.0
+	_martyr_dies = false
+	_martyr_exploded = false
+	_stop_martyr_visual()
 	poison_damage_per_tick = 4.0 * poison_dmg_mult
 	burn_damage_per_tick = 5.0 * fire_dmg_mult
 	fire_zone_radius_mult = fire_radius_mult
@@ -2114,6 +2133,10 @@ func apply_network_state(data: Dictionary) -> void:
 	powerup_undying_timer = float(data.get("powerup_undying", powerup_undying_timer))
 	powerup_revenge_timer = float(data.get("powerup_revenge", powerup_revenge_timer))
 	powerup_invisible_timer = float(data.get("powerup_invis", powerup_invisible_timer))
+	var net_martyr := float(data.get("martyr", 0.0))
+	if net_martyr > 0.0 and martyr_timer <= 0.0:
+		_start_martyr_visual(net_martyr)
+	martyr_timer = net_martyr
 	var net_revive := float(data.get("revive", 0.0))
 	if (net_revive > 0.0) != (revive_timer > 0.0):
 		_set_revive_visual(net_revive > 0.0)
@@ -5968,6 +5991,8 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 	if current_health <= 0.0:
 		if _try_powerup_revive():
 			return
+		if _try_martyr_detonate():
+			return
 		_die()
 
 # Reflexionsanteil inklusive Rache-Bonus bei niedrigem Leben, gedeckelt.
@@ -6081,13 +6106,16 @@ func _try_powerup_revive() -> bool:
 	_set_revive_visual(true)
 	# Todes-Effekte lösen auch beim Scheintod aus (wie in _die()).
 	if kamikaze:
-		_trigger_kamikaze()
+		_start_martyr_charge(false)
 	_fx("sound", {"snd": ["death", 0.08, 2.0]})
 	emit_signal("health_changed", current_health, max_health, current_shield, max_shield)
 	return true
 
 func _finish_powerup_revive() -> void:
 	revive_timer = 0.0
+	# Beim echten Tod später soll die Schockwelle erneut zünden.
+	if martyr_timer <= 0.0:
+		_martyr_exploded = false
 	stun_timer = 0.0
 	current_health = maxf(1.0, max_health * POWERUP_REVIVE_HEALTH_PERCENT)
 	# Kurzer Schutz nach dem Aufstehen, damit man nicht sofort wieder fällt.
@@ -6333,7 +6361,7 @@ func apply_stun(duration: float, source = null) -> void:
 func stun_visual_time() -> float:
 	if is_replica:
 		return net_stun_visual
-	if revive_timer > 0.0 or time_frozen_timer > 0.0 or not _combat_stun_active:
+	if revive_timer > 0.0 or martyr_timer > 0.0 or time_frozen_timer > 0.0 or not _combat_stun_active:
 		return 0.0
 	return maxf(stun_timer, 0.0)
 
@@ -6764,20 +6792,85 @@ func _die() -> void:
 	if not is_replica:
 		ElementReactions.on_death(self)
 	_refresh_poison_visual()
-	if kamikaze:
+	# Normalfall: Die Schockwelle ist schon nach dem Aufladen explodiert.
+	# Nur falls der Tod am Aufladen vorbei kam, sofort auslösen.
+	if kamikaze and not _martyr_exploded and not is_replica:
 		_trigger_kamikaze()
 	SoundManager.play_sound("death", 0.08, -1.0)
 	Global.shake_camera(0.5)
 	emit_signal("died", player_index)
 	queue_free()
 
+# Statt sofort zu sterben: Figur bleibt mit 0 HP kurz stehen, ist unverwundbar
+# und handlungsunfähig, lädt sichtbar auf und explodiert. Nur Host/offline.
+func _try_martyr_detonate() -> bool:
+	if not kamikaze or is_replica or is_dead or martyr_timer > 0.0 or _martyr_exploded:
+		return false
+	current_health = 0.0
+	current_shield = 0.0
+	poison_ticks_left = 0
+	burn_ticks_left = 0
+	is_blocking = false
+	stun_timer = maxf(stun_timer, MARTYR_DELAY + 0.1)
+	_start_martyr_charge(true)
+	is_invulnerable = true
+	_refresh_poison_visual()
+	emit_signal("health_changed", current_health, max_health, current_shield, max_shield)
+	return true
+
+func _start_martyr_charge(dies_after: bool) -> void:
+	if martyr_timer > 0.0 or _martyr_exploded:
+		return
+	martyr_timer = MARTYR_DELAY
+	_martyr_dies = dies_after
+	_start_martyr_visual(MARTYR_DELAY)
+	_fx("sound", {"snd": ["warning", 0.05, 2.0]})
+
+## Für main.gd: Zählt im Snapshot weiter als sichtbarer Spieler.
+func is_detonating() -> bool:
+	return martyr_timer > 0.0
+
+func _start_martyr_visual(duration: float) -> void:
+	_stop_martyr_visual()
+	if not is_instance_valid(sprite):
+		return
+	var fx: Node2D = MARTYR_CHARGE_SCRIPT.new()
+	fx.setup(sprite, duration, MARTYR_RADIUS)
+	add_child(fx)
+	_martyr_fx = fx
+
+func _stop_martyr_visual() -> void:
+	if _martyr_fx != null and is_instance_valid(_martyr_fx):
+		_martyr_fx.queue_free()
+	_martyr_fx = null
+
+func _finish_martyr_charge() -> void:
+	_trigger_kamikaze()
+	_stop_martyr_visual()
+	if _martyr_dies and not is_dead:
+		_martyr_dies = false
+		_die()
+	else:
+		is_invulnerable = _has_temporary_invulnerability()
+
 func _trigger_kamikaze() -> void:
-	_fx("sound", {"snd": ["explosion", 0.2, 0.0]})
-	Seesaw.blast_all(get_tree(), global_position, 160.0, 1.5)
-	for p in _opponents_within(global_position, 160.0):
-		var dist = global_position.distance_to(p.global_position)
-		var falloff = 1.0 - (dist / 160.0)
-		Player.deal_side_damage(p, 65.0 * falloff, (p.global_position - global_position).normalized() * 500.0, self)
+	_martyr_exploded = true
+	var pos := global_position
+	# Feuerball über den ganzen Radius plus heller Kernblitz und Stoßring.
+	var blast := NetFx.with_sound(NetFx.ring_args(pos, Color(1.0, 0.5, 0.15, 0.95),
+			1.5, MARTYR_RADIUS / 8.0, 0.32, 0.5, 8, true), "explosion", 0.12, 4.0)
+	blast["shake"] = 0.8
+	_fx("ring", blast)
+	_fx("ring", NetFx.ring_args(pos, Color(1.0, 0.95, 0.75, 0.95), 2.0, MARTYR_RADIUS * 0.55 / 8.0, 0.12, 0.2, 9))
+	_fx("ring", NetFx.ring_args(pos, Color(1.0, 0.85, 0.4, 0.7), MARTYR_RADIUS * 0.7 / 8.0, MARTYR_RADIUS * 1.08 / 8.0, 0.22, 0.32, 9, true))
+	Seesaw.blast_all(get_tree(), pos, MARTYR_RADIUS, 2.0)
+	for p in _opponents_within(pos, MARTYR_RADIUS):
+		var k := clampf(pos.distance_to(p.global_position) / MARTYR_RADIUS, 0.0, 1.0)
+		var dir: Vector2 = (p.global_position - pos).normalized()
+		if dir == Vector2.ZERO:
+			dir = Vector2.UP
+		Player.deal_side_damage(p, MARTYR_DAMAGE * lerpf(1.0, MARTYR_EDGE_FACTOR, k),
+				dir * MARTYR_KNOCKBACK * lerpf(1.0, 0.6, k), self)
 
 # Gummiwand: Dash und Raketensprung enden bei Kontakt, sonst überschreiben sie
 # jeden Frame den Rückstoß und man rutscht durch. Der Sprung zündet seinen
@@ -6800,11 +6893,13 @@ func interrupt_rush() -> void:
 
 func _has_temporary_invulnerability() -> bool:
 	return (is_dashing and _dash_kind != "bastion") or glide_timer > 0.0 or is_leaping \
-		or ability_invuln_timer > 0.0 or powerup_invuln_timer > 0.0 or revive_timer > 0.0
+		or ability_invuln_timer > 0.0 or powerup_invuln_timer > 0.0 or revive_timer > 0.0 \
+		or martyr_timer > 0.0
 
 # Für den Rammbock: Er schützt nur nach vorn und macht nicht unverwundbar.
 func _has_temporary_invulnerability_except_dash() -> bool:
-	return is_leaping or ability_invuln_timer > 0.0 or powerup_invuln_timer > 0.0 or revive_timer > 0.0
+	return is_leaping or ability_invuln_timer > 0.0 or powerup_invuln_timer > 0.0 or revive_timer > 0.0 \
+		or martyr_timer > 0.0
 
 func _handle_timers(delta: float) -> void:
 	if last_damage_timer > 0.0:
@@ -6964,6 +7059,11 @@ func _handle_timers(delta: float) -> void:
 		revive_timer = maxf(0.0, revive_timer - delta)
 		if revive_timer <= 0.0 and not is_replica and not is_dead:
 			_finish_powerup_revive()
+
+	if martyr_timer > 0.0:
+		martyr_timer = maxf(0.0, martyr_timer - delta)
+		if martyr_timer <= 0.0 and not is_replica and not is_dead:
+			_finish_martyr_charge()
 
 	if powerup_auto_attack_timer > 0.0:
 		powerup_auto_attack_timer = maxf(0.0, powerup_auto_attack_timer - delta)
