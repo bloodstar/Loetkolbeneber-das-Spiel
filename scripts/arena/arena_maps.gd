@@ -18,6 +18,10 @@ extends RefCounted
 #      oberen Ende (z. B. Boden -> P).
 #
 # Optional pro Karte:
+#   "boosts": Booster-Felder [x0, y0, x1, y1, "e"|"w"|"n"|"s"] (Kachel-Rechteck,
+#            Richtung des Schubs), siehe ArenaBoostPads.
+#   "powerup_spots": [[x, y], ...] Powerup-Kisten im Wettrennen (Kachel), die
+#            nach dem Einsammeln nachwachsen (ChallengeDirector).
 #   "walls": schräge Wände [x1, y1, x2, y2, Höhenzeichen] in Kachel-Koordinaten
 #            (Eckpunkte, 0..Breite / 0..Höhe), Höhe wie oben (#, H, c).
 #   "floor_tex": grass | sand | cobble   "wall_tex": brick | rock
@@ -275,6 +279,10 @@ const MAPS: Dictionary = {
 		"floor_tex": "cobble",
 		"wall_tex": "brick",
 		"checkpoints": [[29, 0, 31, 10], [47, 16, 60, 18], [29, 24, 31, 34], [0, 16, 13, 18]],
+		# Booster-Felder (ArenaBoostPads) auf jeder Geraden, Richtung = Fahrtrichtung.
+		"boosts": [[14, 1, 18, 5, "e"], [46, 2, 50, 6, "e"], [52, 10, 56, 13, "s"], [40, 28, 44, 31, "w"], [1, 19, 5, 23, "n"]],
+		# Powerup-Kisten (Kachel x, y), wachsen nach dem Einsammeln nach.
+		"powerup_spots": [[38, 3], [38, 7], [52, 19], [55, 19], [20, 27], [20, 29], [6, 8], [9, 8]],
 		"walls": [[0, 5, 5, 0, "#"], [55, 0, 60, 5, "#"], [0, 29, 5, 34, "#"], [55, 34, 60, 29, "#"]],
 		"rows": [
 			"............................................................",

@@ -201,6 +201,10 @@ func _draw_symbol(c: Vector2, s: float, color: Color) -> void:
 			draw_arc(c, s * 0.8, PI * 0.15, PI * 0.85, 16, color, w, true)
 			draw_arc(c, s * 0.8, PI * 1.15, PI * 1.85, 16, color, w, true)
 			draw_circle(c, s * 0.25, color)
+		"turbo":
+			# Doppelpfeil nach rechts.
+			for dx in [-0.45, 0.25]:
+				_poly(c, s, [Vector2(dx - 0.35, -0.75), Vector2(dx + 0.45, 0.0), Vector2(dx - 0.35, 0.75), Vector2(dx - 0.1, 0.0)], color, fill, w)
 		"overcharge":
 			_poly(c, s, [Vector2(0.2, -1), Vector2(-0.6, 0.15), Vector2(-0.05, 0.15), Vector2(-0.25, 1), Vector2(0.6, -0.2), Vector2(0.05, -0.2)], color, fill, w)
 		"poison":

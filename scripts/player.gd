@@ -882,6 +882,16 @@ const POWERUP_MULTISHOT_DURATION: float = 8.0
 const POWERUP_MULTISHOT_EXTRA: int = 2
 const POWERUP_MULTISHOT_SPREAD_DEG: float = 20.0
 var powerup_multishot_timer: float = 0.0
+# Turbo (nur aus Powerup-Kisten im Wettrennen): schneller laufen.
+const POWERUP_TURBO_DURATION: float = 4.0
+const POWERUP_TURBO_SPEED_MULT: float = 1.45
+var powerup_turbo_timer: float = 0.0
+# Booster-Feld der Arena (ArenaBoostPads): kurzer Schub in Pfeilrichtung.
+# Klingt über die Dauer von BOOST_PAD_SPEED_MULT auf 1 ab.
+const BOOST_PAD_DURATION: float = 1.1
+const BOOST_PAD_SPEED_MULT: float = 1.9
+var boost_pad_timer: float = 0.0
+var boost_pad_dir: Vector2 = Vector2.ZERO
 # Unsterblichkeit: Wer innerhalb des Fensters stirbt, liegt kurz am Boden
 # (unverwundbar, ohne Steuerung) und steht dann mit halbem Leben wieder auf.
 # Wird beim tödlichen Treffer verbraucht.
@@ -949,6 +959,7 @@ const POWERUP_GLOW_COLORS: Dictionary = {
 	"rapid_fire": Color(1.0, 0.86, 0.3, 1.0),
 	"auto_attack": Color(0.85, 0.45, 1.0, 1.0),
 	"multishot": Color(0.3, 1.0, 0.85, 1.0),
+	"turbo": Color(0.3, 0.95, 1.0, 1.0),
 	"undying": Color(1.0, 0.96, 0.62, 1.0),
 	"revenge": Color(0.95, 0.12, 0.3, 1.0),
 	"invisible": Color(0.72, 0.74, 0.9, 1.0),
@@ -1637,6 +1648,9 @@ func apply_stats() -> void:
 	powerup_rapid_fire_timer = 0.0
 	powerup_auto_attack_timer = 0.0
 	powerup_multishot_timer = 0.0
+	powerup_turbo_timer = 0.0
+	boost_pad_timer = 0.0
+	boost_pad_dir = Vector2.ZERO
 	powerup_undying_timer = 0.0
 	powerup_revenge_timer = 0.0
 	powerup_invisible_timer = 0.0
@@ -1815,6 +1829,10 @@ func _current_ground_speed() -> float:
 		current_spd *= time_haste_mult
 	if on_deep_snow:
 		current_spd *= DEEP_SNOW_SPEED_MULT
+	if powerup_turbo_timer > 0.0:
+		current_spd *= POWERUP_TURBO_SPEED_MULT
+	if boost_pad_timer > 0.0:
+		current_spd *= lerpf(1.0, BOOST_PAD_SPEED_MULT, clampf(boost_pad_timer / BOOST_PAD_DURATION, 0.0, 1.0))
 	return current_spd
 
 # Gemeinsame horizontale Bewegung für lokale Spieler, Remote-Eingaben und die
@@ -1977,6 +1995,19 @@ func apply_speed_boost(direction: float, boost_speed: float, duration: float = 0
 	speed_boost_timer = maxf(speed_boost_timer, maxf(0.05, duration))
 	velocity.x = speed_boost_direction * speed_boost_speed
 
+## Booster-Feld der Arena: sofortiger Schub in Pfeilrichtung, danach für
+## BOOST_PAD_DURATION höheres, abklingendes Tempo. Lenken bleibt möglich.
+func apply_boost_pad(dir: Vector2) -> void:
+	if dir == Vector2.ZERO or current_health <= 0.0:
+		return
+	boost_pad_dir = dir.normalized()
+	boost_pad_timer = BOOST_PAD_DURATION
+	var spd := _current_ground_speed()
+	# Bisheriges Tempo quer zum Pfeil bleibt teilweise erhalten (Kurven).
+	var along := maxf(velocity.dot(boost_pad_dir), spd)
+	var side := velocity - boost_pad_dir * velocity.dot(boost_pad_dir)
+	velocity = boost_pad_dir * along + side * 0.5
+
 func apply_trampoline_bounce(force: float) -> void:
 	velocity.y = force
 	jumps_remaining = max_jumps
@@ -2130,6 +2161,7 @@ func apply_network_state(data: Dictionary) -> void:
 	powerup_rapid_fire_timer = float(data.get("powerup_rapid", powerup_rapid_fire_timer))
 	powerup_auto_attack_timer = float(data.get("powerup_auto", powerup_auto_attack_timer))
 	powerup_multishot_timer = float(data.get("powerup_multi", powerup_multishot_timer))
+	powerup_turbo_timer = float(data.get("powerup_turbo", powerup_turbo_timer))
 	powerup_undying_timer = float(data.get("powerup_undying", powerup_undying_timer))
 	powerup_revenge_timer = float(data.get("powerup_revenge", powerup_revenge_timer))
 	powerup_invisible_timer = float(data.get("powerup_invis", powerup_invisible_timer))
@@ -6087,6 +6119,9 @@ func apply_powerup(kind: String) -> void:
 			_flash_powerup(POWERUP_GLOW_COLORS["revenge"])
 		"invisible":
 			powerup_invisible_timer = maxf(powerup_invisible_timer, POWERUP_INVISIBLE_DURATION * powerup_strength_mult)
+		"turbo":
+			powerup_turbo_timer = maxf(powerup_turbo_timer, POWERUP_TURBO_DURATION * powerup_strength_mult)
+			_flash_powerup(POWERUP_GLOW_COLORS["turbo"])
 
 # Unsterblichkeit: statt zu sterben kurz am Boden liegen. Nur der Host (bzw.
 # offline) entscheidet; der Zustand kommt per Snapshot ("revive") zu Clients.
@@ -6278,6 +6313,7 @@ func _active_powerup_effects() -> Array:
 	for entry in [
 		["invulnerability", powerup_invuln_timer],
 		["multishot", powerup_multishot_timer],
+		["turbo", powerup_turbo_timer],
 		["undying", powerup_undying_timer],
 		["revenge", powerup_revenge_timer],
 		["invisible", powerup_invisible_timer],
@@ -7045,6 +7081,12 @@ func _handle_timers(delta: float) -> void:
 
 	if powerup_multishot_timer > 0.0:
 		powerup_multishot_timer = maxf(0.0, powerup_multishot_timer - delta)
+
+	if powerup_turbo_timer > 0.0:
+		powerup_turbo_timer = maxf(0.0, powerup_turbo_timer - delta)
+
+	if boost_pad_timer > 0.0:
+		boost_pad_timer = maxf(0.0, boost_pad_timer - delta)
 
 	if powerup_undying_timer > 0.0:
 		powerup_undying_timer = maxf(0.0, powerup_undying_timer - delta)

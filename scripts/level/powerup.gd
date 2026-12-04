@@ -10,6 +10,8 @@ const KIND_MULTISHOT: String = "multishot"
 const KIND_UNDYING: String = "undying"
 const KIND_REVENGE: String = "revenge"
 const KIND_INVISIBLE: String = "invisible"
+# Nur im Wettrennen (Powerup-Kisten der Strecke), siehe ChallengeDirector.
+const KIND_TURBO: String = "turbo"
 const KINDS: Array[String] = [
 	KIND_HEAL,
 	KIND_INVULNERABILITY,
@@ -20,6 +22,7 @@ const KINDS: Array[String] = [
 	KIND_UNDYING,
 	KIND_REVENGE,
 	KIND_INVISIBLE,
+	KIND_TURBO,
 ]
 
 var net_id: int = 0
@@ -232,6 +235,15 @@ func _build_icon(icon: Node2D, color: Color) -> void:
 			thorns.polygon = points
 			thorns.color = Color(1.0, 0.85, 0.85, 1.0)
 			icon.add_child(thorns)
+		KIND_TURBO:
+			# Zwei Pfeile nach vorn.
+			for dx in [-6.0, 3.0]:
+				var chevron := Polygon2D.new()
+				chevron.polygon = PackedVector2Array([
+					Vector2(dx - 4.0, -10), Vector2(dx + 6.0, 0), Vector2(dx - 4.0, 10), Vector2(dx - 1.0, 0),
+				])
+				chevron.color = Color(0.92, 1.0, 1.0, 1.0)
+				icon.add_child(chevron)
 		KIND_INVISIBLE:
 			# Halb durchsichtiges Auge mit Querstrich.
 			var eye := Polygon2D.new()
@@ -268,6 +280,8 @@ func _kind_color() -> Color:
 			return Color(0.9, 0.12, 0.28, 1.0)
 		KIND_INVISIBLE:
 			return Color(0.55, 0.58, 0.75, 1.0)
+		KIND_TURBO:
+			return Color(0.2, 0.85, 1.0, 1.0)
 		_:
 			return Color(0.35, 1.0, 0.48, 1.0)
 
@@ -289,6 +303,8 @@ func _kind_label() -> String:
 			return "RACHE"
 		KIND_INVISIBLE:
 			return "UNSICHTBAR"
+		KIND_TURBO:
+			return "TURBO"
 		_:
 			return "HEILUNG"
 

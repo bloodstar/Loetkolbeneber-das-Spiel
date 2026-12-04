@@ -1684,6 +1684,7 @@ func _player_snapshot(player: Player, with_appearance: bool = true) -> Dictionar
 		"melee_rmult": player.melee_range_mult,
 		"powerup_auto": player.powerup_auto_attack_timer,
 		"powerup_multi": player.powerup_multishot_timer,
+		"powerup_turbo": player.powerup_turbo_timer,
 		"powerup_undying": player.powerup_undying_timer,
 		"powerup_revenge": player.powerup_revenge_timer,
 		"powerup_invis": player.powerup_invisible_timer,

@@ -25,7 +25,7 @@ const DEFS: Dictionary = {
 	"race": {
 		"name": "Wettrennen",
 		"goal": "3 Runden! Fahrt durch alle Tore, wer zuerst im Ziel ist, gewinnt.",
-		"short": "3 Runden auf dem Rundkurs (Draufsicht). Tore der Reihe nach, wer stirbt, startet am letzten Tor neu. Eigene Strecken: Karteneditor, Tore setzen, Haken \"Im Wettrennen verwenden\".",
+		"short": "3 Runden auf dem Rundkurs (Draufsicht). Tore der Reihe nach, wer stirbt, startet am letzten Tor neu. Booster-Felder schieben an, Powerup-Kisten (auch Turbo) wachsen nach. Eigene Strecken: Karteneditor, Tore setzen, Haken \"Im Wettrennen verwenden\".",
 		"maps": ["arena_rundkurs"],
 		"time": 180.0,
 		"respawn": 2.0,

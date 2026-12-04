@@ -68,6 +68,8 @@ func _run(id: String, seed: int) -> void:
 	await _wait(0.2)
 	_check(d.running, "gestartet nach dem Countdown")
 	_check(main.sudden_death_timer.is_stopped(), "kein Sudden Death")
+	if id == "race":
+		await _check_race_extras(d)
 	if id == "coins":
 		_check(d.coins.size() >= 5, "Münzen liegen (%d)" % d.coins.size())
 	if id == "ballpit":
@@ -109,3 +111,46 @@ func _run(id: String, seed: int) -> void:
 	main.card_draft_ui.close_draft()
 	get_tree().paused = false
 	Global.current_state = Global.GameState.PLAYING
+
+# Booster-Felder und Powerup-Kisten im Wettrennen.
+func _check_race_extras(d: ChallengeDirector) -> void:
+	var pads: ArenaBoostPads = null
+	for c in main.level_generator.get_children():
+		if c is ArenaBoostPads:
+			pads = c
+	_check(pads != null and pads.pads.size() == 5, "5 Booster-Felder")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var boxes := 0
+	for pu in d._race_powerups:
+		if pu != null and is_instance_valid(pu):
+			boxes += 1
+	_check(boxes == d.race_powerup_spots.size() and boxes == 8, "Powerup-Kisten liegen (%d)" % boxes)
+	# Spieler 1 auf ein Booster-Feld stellen: Schub in Pfeilrichtung.
+	var p: Player = main.get_player(1)
+	if pads != null and p != null:
+		var pad: Dictionary = pads.pads[1]
+		var normal_speed := p._current_ground_speed()
+		p.global_position = (pad["rect"] as Rect2).get_center()
+		p.velocity = Vector2.ZERO
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		_check(p.boost_pad_timer > 0.0, "Booster löst aus")
+		_check(p.velocity.dot(pad["dir"]) > normal_speed * 1.2, "Schub in Pfeilrichtung (%.0f, normal %.0f)" % [p.velocity.dot(pad["dir"]), normal_speed])
+	# Turbo einsammeln.
+	if p != null:
+		var before := p._current_ground_speed()
+		p.apply_powerup("turbo")
+		_check(p.powerup_turbo_timer > 3.5 and p._current_ground_speed() > before * 1.2, "Turbo macht schneller")
+		p.powerup_turbo_timer = 0.0
+		p.boost_pad_timer = 0.0
+	# Eine Kiste einsammeln: nach der Wartezeit wächst sie nach.
+	var first = d._race_powerups[0]
+	if first != null and is_instance_valid(first) and p != null:
+		first._collect(p)
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		_check(d._race_powerups[0] == null, "Kiste weg nach dem Einsammeln")
+		await _wait(ChallengeDirector.RACE_POWERUP_RESPAWN + 0.3)
+		var again = d._race_powerups[0]
+		_check(again != null and is_instance_valid(again), "Kiste wächst nach")
