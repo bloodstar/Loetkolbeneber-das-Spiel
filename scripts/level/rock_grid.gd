@@ -378,48 +378,76 @@ func _blocked(x: int, y: int) -> bool:
 	return _is_anchor_voxel(x, y)
 
 ## Insel aus dem Raster nehmen, ihren Fall als starren Körper vorausrechnen
-## (Schwerpunkt, Kippen über Kanten, Drehen, Abrutschen), das Ergebnis logisch
-## sofort an die Landestelle setzen (PENDING) und den Fall zeigen.
-## Rein deterministisch: Host und Clients rechnen dasselbe.
+## (Schwerpunkt, Kippen über Kanten, Drehen, Abrutschen, Zerbrechen beim harten
+## Aufschlag), das Ergebnis logisch sofort an die Landestelle setzen (PENDING)
+## und den Fall zeigen. Rein deterministisch: Host und Clients rechnen dasselbe.
 func _drop_island(cells: Array) -> void:
 	var ice_cells := {}
-	var occ := {}
 	for c in cells:
 		var v: Vector2i = c
 		var i := v.y * vw + v.x
 		if ice[i] != 0:
 			ice_cells[v] = true
-		occ[v] = true
 		data[i] = EMPTY
 		ice[i] = 0
 		_mark_dirty(v.x, v.y)
-	var sim := _simulate_body(cells, occ)
-	var frames: Array = sim.frames
-	var moved: bool = sim.moved
-	if not moved:
+	_fall(cells, ice_cells, Vector2.ZERO, 0.0, 0.0, 0)
+
+## Ein Stück fällt (depth 0 = aus dem Raster gelöst, >0 = Bruchstück, das
+## noch nicht im Raster steht). delay: Sekunden, bis es sichtbar wird.
+func _fall(cells: Array, ice_cells: Dictionary, v0: Vector2, w0: float, delay: float, depth: int) -> void:
+	var occ := {}
+	for c in cells:
+		occ[c] = true
+	var can_break := depth < BREAK_DEPTH and cells.size() >= BREAK_MIN_VOXELS
+	var sim := _simulate_body(cells, occ, v0, w0, can_break)
+	if not sim.moved and depth == 0:
 		for c in cells:
 			var v: Vector2i = c
 			data[v.y * vw + v.x] = ROCK
 			if ice_cells.has(v):
 				ice[v.y * vw + v.x] = 1
 		return
+	if sim.broke:
+		var t_break: float = float(sim.frames.size() - 1) * SIM_DT * SIM_FRAME_EVERY
+		_animate_body(cells, ice_cells, sim.com, sim.frames, [], false, delay, sim.events, true)
+		var pieces := _fracture(occ, ice_cells, sim.com, sim.p, sim.a)
+		# Untere Stücke zuerst, damit obere auf ihnen landen.
+		pieces.sort_custom(func(x, y): return _max_y(x.cells) > _max_y(y.cells))
+		for pc in pieces:
+			var pcom := Vector2.ZERO
+			for c in pc.cells:
+				pcom += Vector2(c) + Vector2(0.5, 0.5)
+			pcom /= float(pc.cells.size())
+			var r: Vector2 = pcom - sim.p
+			var pv: Vector2 = sim.v + Vector2(-sim.w * r.y, sim.w * r.x)
+			_fall(pc.cells, pc.ice, pv * 0.55, sim.w * 0.5, delay + t_break, depth + 1)
+		return
 	var landed: Array = []
 	if not sim.out:
 		landed = _rasterize_body(occ, ice_cells, sim.com, sim.p, sim.a)
-	_animate_body(cells, ice_cells, sim.com, frames, landed, sim.out)
+	_animate_body(cells, ice_cells, sim.com, sim.frames, landed, sim.out, delay, sim.events, false)
 
 # --- Starrkörper ------------------------------------------------------------------
 
-const SIM_DT: float = 1.0 / 180.0
-const SIM_MAX_STEPS: int = 180 * 6
-const SIM_FRAME_EVERY: int = 3
-const SIM_RESTITUTION: float = 0.12
-const SIM_FRICTION: float = 0.65
-const SIM_MAX_SPEED: float = 190.0   # Voxel/s
+const SIM_DT: float = 1.0 / 120.0
+const SIM_MAX_STEPS: int = 120 * 6
+const SIM_FRAME_EVERY: int = 2
+const SIM_GRAVITY_SCALE: float = 0.85  # Fels wirkt träger als ein Spieler
+const SIM_RESTITUTION: float = 0.0     # Stein springt nicht
+const SIM_FRICTION: float = 0.95
+const SIM_MAX_SPEED: float = 170.0     # Voxel/s
+const SIM_MAX_SPIN: float = 4.5        # rad/s
+const SIM_CONTACT_DAMP: float = 0.55   # Drehung, die ein Aufschlag übrig lässt
+const IMPACT_EVENT: float = 16.0       # Voxel/s Aufprall für einen "Rumms"
+const BREAK_MIN_VOXELS: int = 90
+const BREAK_IMPACT: float = 34.0       # Voxel/s Aufprall, ab dem große Stücke brechen
+const BREAK_DEPTH: int = 2             # Bruchstücke dürfen noch einmal brechen
 
 ## Rechnet den Fall einer Voxelinsel. Einheiten: Voxel, y nach unten.
-## Rückgabe: {moved, out, com, p, a, frames:[Vector3(px, py, a)]}.
-func _simulate_body(cells: Array, occ: Dictionary) -> Dictionary:
+## Rückgabe: {moved, out, broke, com, p, a, v, w, frames:[Vector3(px, py, a)],
+## events:[Vector3(frame, Stärke, 0), Vector2 Ort]}.
+func _simulate_body(cells: Array, occ: Dictionary, v0: Vector2 = Vector2.ZERO, w0: float = 0.0, can_break: bool = false) -> Dictionary:
 	var n := cells.size()
 	var com := Vector2.ZERO
 	for c in cells:
@@ -445,20 +473,27 @@ func _simulate_body(cells: Array, occ: Dictionary) -> Dictionary:
 	var mass := float(n)
 	var inv_m := 1.0 / mass
 	var inv_i := 1.0 / maxf(inertia, 0.01)
-	var g := FALL_GRAVITY / V
+	var g := FALL_GRAVITY / V * SIM_GRAVITY_SCALE
 	var p := com
 	var a := 0.0
-	var vel := Vector2.ZERO
-	var w := 0.0
+	var vel := v0
+	var w := w0
 	var frames: Array = [Vector3(p.x, p.y, a)]
+	var events: Array = []
+	var last_event := -999
 	var rest := 0
+	var rest_p := p
+	var rest_a := 0.0
 	var out := false
+	var broke := false
 	var max_disp := 0.0
 	for step in range(SIM_MAX_STEPS):
 		vel.y += g * SIM_DT
 		if vel.length() > SIM_MAX_SPEED:
 			vel = vel.normalized() * SIM_MAX_SPEED
-		w = clampf(w, -12.0, 12.0)
+		w = clampf(w, -SIM_MAX_SPIN, SIM_MAX_SPIN)
+		var prev_p := p
+		var prev_a := a
 		p += vel * SIM_DT
 		a += w * SIM_DT
 		var cs := cos(a)
@@ -466,6 +501,8 @@ func _simulate_body(cells: Array, occ: Dictionary) -> Dictionary:
 		# Kontakte sammeln.
 		var contacts: Array = []
 		var corr := Vector2.ZERO
+		var impact := 0.0
+		var impact_at := Vector2.ZERO
 		for r0 in pts:
 			var r := Vector2(r0.x * cs - r0.y * sn, r0.x * sn + r0.y * cs)
 			var q := p + r
@@ -477,10 +514,25 @@ func _simulate_body(cells: Array, occ: Dictionary) -> Dictionary:
 			var nrm: Vector2 = nd[0]
 			contacts.append([r, nrm])
 			corr += nrm * float(nd[1])
+			var vn := (vel + Vector2(-w * r.y, w * r.x)).dot(nrm)
+			if -vn > impact:
+				impact = -vn
+				impact_at = q
 		if not contacts.is_empty():
+			if can_break and impact >= BREAK_IMPACT:
+				# Harter Aufschlag: in der Lage kurz vor dem Kontakt zerbrechen.
+				p = prev_p
+				a = prev_a
+				broke = true
+				frames.append(Vector3(p.x, p.y, a))
+				events.append([Vector3(float(frames.size() - 1), impact * 1.6, 0.0), impact_at])
+				break
+			if impact >= IMPACT_EVENT and step - last_event > 17:
+				last_event = step
+				events.append([Vector3(float(step / SIM_FRAME_EVERY + 1), impact, 0.0), impact_at])
 			# Lage korrigieren (gemittelt), dann Stoß-Impulse.
 			p += corr / float(contacts.size()) * 0.8
-			for _it in range(6):
+			for _it in range(4):
 				for ct in contacts:
 					var r: Vector2 = ct[0]
 					var nrm: Vector2 = ct[1]
@@ -500,20 +552,81 @@ func _simulate_body(cells: Array, occ: Dictionary) -> Dictionary:
 					jt = clampf(jt, -SIM_FRICTION * j, SIM_FRICTION * j)
 					vel += t * jt * inv_m
 					w += rt * jt * inv_i
+			# Stein schaukelt nicht nach: ein Aufschlag schluckt Drehung und
+			# Gleiten. Reines Abrollen über eine Kante (kaum Stoß) bleibt frei.
+			if impact > 3.0:
+				w *= SIM_CONTACT_DAMP
+				vel.x *= 0.8
 		max_disp = maxf(max_disp, (p - com).length() + absf(a) * reach)
 		if (step + 1) % SIM_FRAME_EVERY == 0:
 			frames.append(Vector3(p.x, p.y, a))
 		if p.y - reach > float(vh) + 2.0:
 			out = true
 			break
-		if not contacts.is_empty() and vel.length() < 2.5 and absf(w) < 0.12:
+		# Ruhe: langsam UND die Lage ändert sich nicht mehr (ein Stück, das
+		# gerade erst zu kippen beginnt, ist auch langsam).
+		if not contacts.is_empty() and vel.length() < 5.0 and absf(w) < 0.35:
+			if rest == 0:
+				rest_p = p
+				rest_a = a
 			rest += 1
-			if rest >= 20:
+			if (p - rest_p).length() > 0.25 or absf(a - rest_a) > 0.015:
+				rest = 0
+			elif rest >= 16:
 				break
 		else:
 			rest = 0
-	frames.append(Vector3(p.x, p.y, a))
-	return {"moved": max_disp >= 0.6, "out": out, "com": com, "p": p, "a": a, "frames": frames}
+	if not broke:
+		frames.append(Vector3(p.x, p.y, a))
+	return {"moved": broke or max_disp >= 0.6, "out": out, "broke": broke, "com": com, "p": p, "a": a,
+		"v": vel, "w": w, "frames": frames, "events": events}
+
+## Zerlegt ein Stück in seiner aktuellen Lage in 2-5 Bruchstücke (Voronoi
+## entlang der langen Achse, gezackte Risse über eine feste Hash-Störung).
+func _fracture(occ: Dictionary, ice_cells: Dictionary, com: Vector2, p: Vector2, a: float) -> Array:
+	var placed := _place_body(occ, com, p, a)
+	if placed.is_empty():
+		return []
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for e in placed:
+		lo = lo.min(Vector2(e[0]))
+		hi = hi.max(Vector2(e[0]))
+	var long_x := (hi.x - lo.x) >= (hi.y - lo.y)
+	var k := clampi(placed.size() / 110 + 1, 2, 5)
+	var seeds: Array[Vector2] = []
+	for i in range(k):
+		var f := (float(i) + 0.5) / float(k)
+		var h := _hash01(i * 7 + placed.size()) - 0.5
+		if long_x:
+			seeds.append(Vector2(lerpf(lo.x, hi.x, f), lerpf(lo.y, hi.y, 0.5 + h * 0.6)))
+		else:
+			seeds.append(Vector2(lerpf(lo.x, hi.x, 0.5 + h * 0.6), lerpf(lo.y, hi.y, f)))
+	var pieces: Array = []
+	for i in range(k):
+		pieces.append({"cells": [], "ice": {}})
+	for e in placed:
+		var t: Vector2i = e[0]
+		var best := 0
+		var bd := INF
+		for i in range(k):
+			var d := (Vector2(t) - seeds[i]).length() + _hash01(t.x * 73856093 ^ t.y * 19349663 ^ i) * 2.5
+			if d < bd:
+				bd = d
+				best = i
+		pieces[best].cells.append(t)
+		if ice_cells.has(e[1]):
+			pieces[best].ice[t] = true
+	var res: Array = []
+	for pc in pieces:
+		if pc.cells.size() >= 4:
+			res.append(pc)
+	return res
+
+func _hash01(x: int) -> float:
+	var h := (x * 1103515245 + 12345) & 0x7fffffff
+	h = (h ^ (h >> 13)) * 1274126177 & 0x7fffffff
+	return float(h % 10007) / 10007.0
 
 ## Normale und Eindringtiefe für einen Punkt q in der festen Zelle (cx, cy):
 ## zur nächsten freien Seite hinaus.
@@ -538,9 +651,10 @@ func _contact_normal(q: Vector2, cx: int, cy: int) -> Array:
 		depth = fy
 	return [best, depth]
 
-## Endlage ins Raster schreiben: jede Zielzelle prüft rückwärts, welches
-## Ursprungsvoxel dort liegt. Belegte Zellen bleiben frei.
-func _rasterize_body(occ: Dictionary, ice_cells: Dictionary, com: Vector2, p: Vector2, a: float) -> Array:
+## Lage eines Stücks im Raster: [[Zielzelle, Ursprungsvoxel], ...]. Jede
+## Zielzelle prüft rückwärts, welches Ursprungsvoxel dort liegt; belegte
+## Zellen bleiben frei.
+func _place_body(occ: Dictionary, com: Vector2, p: Vector2, a: float) -> Array:
 	var cs := cos(a)
 	var sn := sin(a)
 	var lo := Vector2(INF, INF)
@@ -552,7 +666,7 @@ func _rasterize_body(occ: Dictionary, ice_cells: Dictionary, com: Vector2, p: Ve
 			var q := p + Vector2(r.x * cs - r.y * sn, r.x * sn + r.y * cs)
 			lo = lo.min(q)
 			hi = hi.max(q)
-	var landed: Array = []
+	var res: Array = []
 	for y in range(maxi(0, floori(lo.y)), mini(vh - 1, ceili(hi.y)) + 1):
 		for x in range(maxi(0, floori(lo.x)), mini(vw - 1, ceili(hi.x)) + 1):
 			var d := Vector2(float(x) + 0.5, float(y) + 0.5) - p
@@ -560,18 +674,26 @@ func _rasterize_body(occ: Dictionary, ice_cells: Dictionary, com: Vector2, p: Ve
 			var src := Vector2i(floori(o.x), floori(o.y))
 			if not occ.has(src):
 				continue
-			var i := y * vw + x
-			if data[i] != EMPTY or _is_anchor_voxel(x, y):
+			if data[y * vw + x] != EMPTY or _is_anchor_voxel(x, y):
 				continue
-			data[i] = PENDING
-			if ice_cells.has(src):
-				ice[i] = 1
-			landed.append(Vector2i(x, y))
+			res.append([Vector2i(x, y), src])
+	return res
+
+## Endlage ins Raster schreiben (PENDING bis zur Landung).
+func _rasterize_body(occ: Dictionary, ice_cells: Dictionary, com: Vector2, p: Vector2, a: float) -> Array:
+	var landed: Array = []
+	for e in _place_body(occ, com, p, a):
+		var t: Vector2i = e[0]
+		var i := t.y * vw + t.x
+		data[i] = PENDING
+		if ice_cells.has(e[1]):
+			ice[i] = 1
+		landed.append(t)
 	return landed
 
 # --- Fall-Animation -------------------------------------------------------------
 
-func _animate_body(cells: Array, ice_cells: Dictionary, com: Vector2, frames: Array, landed: Array, out: bool) -> void:
+func _animate_body(cells: Array, ice_cells: Dictionary, com: Vector2, frames: Array, landed: Array, out: bool, delay: float = 0.0, events: Array = [], shatter: bool = false) -> void:
 	var min_v := Vector2i(1 << 30, 1 << 30)
 	var max_v := Vector2i(-1, -1)
 	var occ: Dictionary = {}
@@ -593,6 +715,7 @@ func _animate_body(cells: Array, ice_cells: Dictionary, com: Vector2, frames: Ar
 	# Drehpunkt = Schwerpunkt.
 	spr.offset = (Vector2(min_v) - com) * float(PX)
 	spr.position = com * V
+	spr.visible = delay <= 0.0
 	add_child(spr)
 	var player := RockFallPlayer.new()
 	player.frames = frames
@@ -600,31 +723,67 @@ func _animate_body(cells: Array, ice_cells: Dictionary, com: Vector2, frames: Ar
 	player.sprite = spr
 	player.voxel = V
 	player.fade = out
+	player.delay = delay
+	player.events = events
+	player.mass = cells.size()
+	player.impact.connect(_on_fall_impact)
 	player.finished.connect(func():
 		spr.queue_free()
-		if not out:
+		if not out and not shatter:
 			_land(landed))
 	spr.add_child(player)
+
+## Rumms beim Aufschlag: Staub, Geräusch und Bildwackeln nach Masse und Wucht.
+func _on_fall_impact(at_voxel: Vector2, strength: float, mass: int) -> void:
+	var weight := clampf(float(mass) / 250.0, 0.15, 1.6) * clampf(strength / 40.0, 0.4, 1.6)
+	var pos := global_position + at_voxel * V
+	_spawn_debris(pos, clampi(int(4.0 + weight * 10.0), 3, 18), RockVoxels.color(0, 0, _pal))
+	if weight > 0.7:
+		SoundManager.play_sound("explosion_big", 0.15, -10.0 + minf(weight, 1.6) * 3.0)
+	elif weight > 0.3:
+		SoundManager.play_sound("explosion", 0.2, -12.0 + weight * 4.0)
+	else:
+		SoundManager.play_sound("bounce", 0.25, -6.0)
+	Global.shake_camera(clampf(weight * 0.35, 0.05, 0.6))
 
 ## Spielt die vorausberechneten Lagen eines fallenden Felsstücks ab.
 class RockFallPlayer extends Node:
 	signal finished
+	signal impact(at_voxel: Vector2, strength: float, mass: int)
 	var frames: Array = []
 	var frame_time: float = 1.0 / 60.0
 	var sprite: Sprite2D
 	var voxel: float = 6.0
 	var fade: bool = false
+	var delay: float = 0.0
+	var events: Array = []
+	var mass: int = 0
 	var _t: float = 0.0
+	var _ev: int = 0
 	var _done: bool = false
 
 	func _process(delta: float) -> void:
 		if _done or sprite == null:
 			return
+		if delay > 0.0:
+			delay -= delta
+			if delay > 0.0:
+				return
+			sprite.visible = true
 		_t += delta
 		var f := _t / frame_time
 		var i := floori(f)
+		while _ev < events.size() and float(events[_ev][0].x) <= f:
+			impact.emit(events[_ev][1], float(events[_ev][0].y), mass)
+			_ev += 1
 		if i >= frames.size() - 1:
 			_apply(frames[frames.size() - 1])
+			while _ev < events.size():
+				impact.emit(events[_ev][1], float(events[_ev][0].y), mass)
+				_ev += 1
+			if events.is_empty() and not fade:
+				# Sanft aufgesetzt: trotzdem ein dumpfes Aufsetzen.
+				impact.emit(sprite.position / voxel, 10.0, mass)
 			_done = true
 			finished.emit()
 			return
@@ -653,9 +812,6 @@ func _land(landed: Array) -> void:
 			max_p = max_p.max(Vector2((v + Vector2i.ONE) * V))
 	if count == 0:
 		return
-	var center := global_position + (min_p + max_p) * 0.5
-	_spawn_debris(center + Vector2(0, (max_p.y - min_p.y) * 0.5), mini(12, 3 + count / 8), RockVoxels.color(0, 0, _pal))
-	SoundManager.play_sound("bounce", 0.25, -8.0)
 	if authority:
 		_crush_players(landed, count)
 
