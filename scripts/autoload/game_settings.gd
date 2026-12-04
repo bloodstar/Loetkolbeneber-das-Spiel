@@ -112,6 +112,36 @@ const ABILITY_CAST_MODE_LABELS: Dictionary = {
 	"instant": "Sofort am Mauszeiger",
 }
 var ability_cast_mode: String = "hold"
+# Mauszeiger in der Runde: Fadenkreuz mit Umriss statt Windows-Pfeil.
+# "off" = normaler Pfeil. Menüs, Draft und Endbildschirm behalten den Pfeil.
+const CROSSHAIR_SIZES: Array[String] = ["off", "normal", "large", "xlarge"]
+const CROSSHAIR_SIZE_LABELS: Dictionary = {
+	"off": "Aus (Windows-Pfeil)",
+	"normal": "Normal",
+	"large": "Groß",
+	"xlarge": "Sehr groß",
+}
+const CROSSHAIR_SIZE_PX: Dictionary = {"normal": 32, "large": 48, "xlarge": 64}
+const CROSSHAIR_COLORS: Array[String] = ["white", "yellow", "green", "cyan", "pink"]
+const CROSSHAIR_COLOR_LABELS: Dictionary = {
+	"white": "Weiß",
+	"yellow": "Gelb",
+	"green": "Neongrün",
+	"cyan": "Cyan",
+	"pink": "Pink",
+}
+const CROSSHAIR_COLOR_VALUES: Dictionary = {
+	"white": Color(1.0, 1.0, 1.0),
+	"yellow": Color(1.0, 0.92, 0.2),
+	"green": Color(0.3, 1.0, 0.35),
+	"cyan": Color(0.25, 0.95, 1.0),
+	"pink": Color(1.0, 0.35, 0.85),
+}
+const CrosshairCursor = preload("res://scripts/ui/crosshair_cursor.gd")
+var crosshair_size: String = "large"
+var crosshair_color: String = "white"
+var _crosshair_image: Image = null
+var _crosshair_active: bool = false
 # action -> serialisiertes Event (siehe _event_to_dict)
 var bindings: Dictionary = {}
 # Solange das Optionsmenü in einer Runde offen ist, ignorieren lokale
@@ -151,6 +181,12 @@ func load_settings() -> void:
 	var cast_mode := str(cfg.get_value("gameplay", "ability_cast_mode", ability_cast_mode))
 	if ABILITY_CAST_MODES.has(cast_mode):
 		ability_cast_mode = cast_mode
+	var cross_size := str(cfg.get_value("gameplay", "crosshair_size", crosshair_size))
+	if CROSSHAIR_SIZES.has(cross_size):
+		crosshair_size = cross_size
+	var cross_color := str(cfg.get_value("gameplay", "crosshair_color", crosshair_color))
+	if CROSSHAIR_COLORS.has(cross_color):
+		crosshair_color = cross_color
 	bindings.clear()
 	if cfg.has_section("controls"):
 		for action in cfg.get_section_keys("controls"):
@@ -174,6 +210,8 @@ func save_settings() -> void:
 		cfg.set_value("audio", key, volumes[key])
 	cfg.set_value("audio", "sound_set", sound_pack)
 	cfg.set_value("gameplay", "ability_cast_mode", ability_cast_mode)
+	cfg.set_value("gameplay", "crosshair_size", crosshair_size)
+	cfg.set_value("gameplay", "crosshair_color", crosshair_color)
 	for action in bindings.keys():
 		cfg.set_value("controls", action, bindings[action])
 	var err := cfg.save(SETTINGS_PATH)
@@ -401,6 +439,7 @@ func _update_fps_counter() -> void:
 func _process(_delta: float) -> void:
 	if show_fps and _fps_label != null:
 		_fps_label.text = "%d FPS" % int(Engine.get_frames_per_second())
+	_update_crosshair()
 
 func _center_window() -> void:
 	var screen := DisplayServer.window_get_current_screen()
@@ -422,6 +461,60 @@ func set_ability_cast_mode(mode: String) -> void:
 	ability_cast_mode = mode
 	save_settings()
 	settings_changed.emit()
+
+func set_crosshair_size(size_id: String) -> void:
+	if not CROSSHAIR_SIZES.has(size_id):
+		return
+	crosshair_size = size_id
+	_rebuild_crosshair()
+	save_settings()
+	settings_changed.emit()
+
+func set_crosshair_color(color_id: String) -> void:
+	if not CROSSHAIR_COLORS.has(color_id):
+		return
+	crosshair_color = color_id
+	_rebuild_crosshair()
+	save_settings()
+	settings_changed.emit()
+
+# Bild des aktuellen Fadenkreuzes in Originalgröße (null bei "Aus"),
+# z. B. für die Vorschau im Optionsmenü.
+func crosshair_image() -> Image:
+	if crosshair_size == "off":
+		return null
+	if _crosshair_image == null:
+		var px := int(CROSSHAIR_SIZE_PX.get(crosshair_size, 48))
+		var col: Color = CROSSHAIR_COLOR_VALUES.get(crosshair_color, Color.WHITE)
+		_crosshair_image = CrosshairCursor.make_image(px, col)
+	return _crosshair_image
+
+func _rebuild_crosshair() -> void:
+	_crosshair_image = null
+	# Beim nächsten _process neu setzen.
+	if _crosshair_active:
+		_crosshair_active = false
+		Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW)
+
+# Fadenkreuz nur, solange eine Runde läuft und kein Menü darüber liegt.
+func _crosshair_wanted() -> bool:
+	if crosshair_size == "off" or gameplay_input_blocked:
+		return false
+	if get_tree().paused:
+		return false
+	return Global.current_state == Global.GameState.PLAYING
+
+func _update_crosshair() -> void:
+	var wanted := _crosshair_wanted()
+	if wanted == _crosshair_active:
+		return
+	_crosshair_active = wanted
+	if wanted:
+		var img := crosshair_image()
+		var hotspot := Vector2(img.get_width(), img.get_height()) * 0.5
+		Input.set_custom_mouse_cursor(img, Input.CURSOR_ARROW, hotspot)
+	else:
+		Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW)
 
 # --- Audio ---
 

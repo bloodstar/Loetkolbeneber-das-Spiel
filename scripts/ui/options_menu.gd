@@ -25,6 +25,9 @@ var _volume_sliders: Dictionary = {}
 var _volume_labels: Dictionary = {}
 var _pack_option: OptionButton = null
 var _cast_mode_option: OptionButton = null
+var _crosshair_size_option: OptionButton = null
+var _crosshair_color_option: OptionButton = null
+var _crosshair_preview: TextureRect = null
 var _binding_buttons: Dictionary = {}
 var _status_label: Label = null
 var _back_btn: Button = null
@@ -474,6 +477,7 @@ func _build_controls_tab() -> Control:
 		GameSettings.set_ability_cast_mode(GameSettings.ABILITY_CAST_MODES[index])
 	)
 	cast_row.add_child(_cast_mode_option)
+	_build_crosshair_rows(page)
 	var hint := Label.new()
 	hint.text = "Feld anklicken, dann neue Taste oder Maustaste drücken. Esc bricht ab."
 	hint.add_theme_font_size_override("font_size", UiTheme.FS_M)
@@ -532,6 +536,56 @@ func _build_controls_tab() -> Control:
 	page.add_child(reset_btn)
 	return page
 
+# Fadenkreuz in der Runde: Größe, Farbe und eine kleine Vorschau auf grauem Grund.
+func _build_crosshair_rows(page: Control) -> void:
+	var size_row := _row(page, "Fadenkreuz")
+	_crosshair_size_option = OptionButton.new()
+	_crosshair_size_option.custom_minimum_size = Vector2(260, 44)
+	_crosshair_size_option.add_theme_font_size_override("font_size", UiTheme.FS_L)
+	_crosshair_size_option.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_crosshair_size_option.tooltip_text = "Mauszeiger während der Runde. Menüs, Kartenwahl und Endbildschirm behalten den normalen Pfeil."
+	for i in range(GameSettings.CROSSHAIR_SIZES.size()):
+		_crosshair_size_option.add_item(str(GameSettings.CROSSHAIR_SIZE_LABELS[GameSettings.CROSSHAIR_SIZES[i]]), i)
+	_crosshair_size_option.item_selected.connect(func(index: int):
+		SoundManager.play_sound("click")
+		GameSettings.set_crosshair_size(GameSettings.CROSSHAIR_SIZES[index])
+	)
+	size_row.add_child(_crosshair_size_option)
+	_crosshair_color_option = OptionButton.new()
+	_crosshair_color_option.custom_minimum_size = Vector2(200, 44)
+	_crosshair_color_option.add_theme_font_size_override("font_size", UiTheme.FS_L)
+	_crosshair_color_option.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_crosshair_color_option.tooltip_text = "Farbe des Fadenkreuzes. Der dunkle Umriss bleibt immer."
+	for i in range(GameSettings.CROSSHAIR_COLORS.size()):
+		_crosshair_color_option.add_item(str(GameSettings.CROSSHAIR_COLOR_LABELS[GameSettings.CROSSHAIR_COLORS[i]]), i)
+	_crosshair_color_option.item_selected.connect(func(index: int):
+		SoundManager.play_sound("click")
+		GameSettings.set_crosshair_color(GameSettings.CROSSHAIR_COLORS[index])
+	)
+	size_row.add_child(_crosshair_color_option)
+	# Vorschau in Originalgröße auf halbhellem Grund (zeigt Umriss und Füllung).
+	var preview_bg := PanelContainer.new()
+	var bg_style := StyleBoxFlat.new()
+	bg_style.bg_color = Color(0.45, 0.47, 0.5)
+	bg_style.set_corner_radius_all(6)
+	preview_bg.add_theme_stylebox_override("panel", bg_style)
+	preview_bg.custom_minimum_size = Vector2(72, 72)
+	preview_bg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_crosshair_preview = TextureRect.new()
+	_crosshair_preview.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	_crosshair_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preview_bg.add_child(_crosshair_preview)
+	size_row.add_child(preview_bg)
+
+func _refresh_crosshair() -> void:
+	if _crosshair_size_option == null:
+		return
+	_crosshair_size_option.select(maxi(0, GameSettings.CROSSHAIR_SIZES.find(GameSettings.crosshair_size)))
+	_crosshair_color_option.select(maxi(0, GameSettings.CROSSHAIR_COLORS.find(GameSettings.crosshair_color)))
+	_crosshair_color_option.disabled = GameSettings.crosshair_size == "off"
+	var img := GameSettings.crosshair_image()
+	_crosshair_preview.texture = ImageTexture.create_from_image(img) if img != null else null
+
 func _spacer(height: float) -> Control:
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0, height)
@@ -554,6 +608,7 @@ func _refresh() -> void:
 				_pack_option.select(i)
 	if _cast_mode_option != null:
 		_cast_mode_option.select(maxi(0, GameSettings.ABILITY_CAST_MODES.find(GameSettings.ability_cast_mode)))
+	_refresh_crosshair()
 	for key in _volume_sliders.keys():
 		var slider: HSlider = _volume_sliders[key]
 		var value := roundf(GameSettings.get_volume(key) * 100.0)
