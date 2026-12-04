@@ -148,6 +148,7 @@ func _ready() -> void:
 	options_menu.name = "OptionsMenu"
 	add_child(options_menu)
 	options_menu.main_menu_requested.connect(_on_options_main_menu_requested)
+	options_menu.editor_return_requested.connect(_return_to_editor)
 	options_menu.closed.connect(func(): card_draft_ui.set_timers_paused(false))
 	card_draft_ui.options_requested.connect(_open_ingame_options)
 	main_menu.options_requested.connect(func(): options_menu.open_options(false))
@@ -2133,6 +2134,26 @@ func _on_hud_restart_requested() -> void:
 	_apply_game_speed()
 	_leave_arena()
 	main_menu.open_menu()
+
+## ESC → ZURÜCK ZUM EDITOR während einer Editor-Testrunde: Runde abbauen,
+## ohne Win-Screen und Hauptmenü, und den Editor mit der Karte wieder öffnen.
+func _return_to_editor() -> void:
+	var side := SideLevels.test_map_id != ""
+	bot_test_token += 1
+	_end_test_room()
+	Global.reset_match()
+	Global.current_state = Global.GameState.MENU
+	_clear_running_round()
+	_apply_game_speed()
+	_leave_arena()
+	# Wie beim normalen Weg liegt das Hauptmenü unter dem Editor.
+	main_menu.open_menu()
+	if side:
+		_last_editor = "side"
+		side_editor.open_editor()
+	else:
+		_last_editor = "arena"
+		map_editor.open_editor()
 
 # Räumt eine laufende Runde vollständig ab (Zeitlupe, Overlays, Countdown,
 # Draft, Spieler, Effekte). Genutzt von "Zurück ins Menü" und F9-Neustart.
