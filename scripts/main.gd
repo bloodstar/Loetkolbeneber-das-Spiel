@@ -474,7 +474,8 @@ func _on_map_editor_test(map_id: String) -> void:
 	_leave_arena()
 	ArenaMaps.test_map_id = map_id
 	main_menu.close_menu()
-	_start_fresh_round(0, map_id)
+	# Karte mit Toren: gleich als Wettrennen testen (Startpfeil, Tore, Runden).
+	_start_fresh_round(0, map_id, Global.roll_challenge(1))
 
 # --- Testraum ---
 

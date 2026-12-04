@@ -8,7 +8,12 @@ extends CanvasLayer
 #
 # Maus: links malen, rechts radieren, Mausrad zoomen, mittlere Taste oder
 # Leertaste + Ziehen verschiebt die Ansicht.
-# Tasten: B Pinsel, R Rechteck, F Füllen, W schräge Wand, Strg+Z / Strg+Y.
+# Tasten: B Pinsel, R Rechteck, F Füllen, W schräge Wand, T Tor, Strg+Z / Strg+Y.
+#
+# Wettrennen: Tore ("checkpoints") der Reihe nach als Rechtecke ziehen, das
+# erste ist Start und Ziel. Booster-Felder ("boosts") und Powerup-Punkte
+# ("powerup_spots") liegen ebenfalls in den Kartendaten. Mit Haken "Im
+# Wettrennen verwenden" ersetzt die Karte den Standard-Rundkurs.
 
 signal closed
 signal test_requested(map_id: String)
@@ -43,6 +48,15 @@ const THEMES := [
 const FLOOR_TEXES := ["grass", "sand", "cobble"]
 const WALL_TEXES := ["brick", "rock"]
 const SYM_NAMES := ["Aus", "Links ↔ Rechts", "Oben ↔ Unten", "Vierfach", "Punkt (180°)"]
+## Kartendaten der Rennstrecke, die das Undo mitführt.
+const RACE_KEYS := ["checkpoints", "boosts", "powerup_spots"]
+const RACE_TOOLS := ["gate", "boost", "pu"]
+const DIR_ARROWS := {"E": "→", "W": "←", "N": "↑", "S": "↓"}
+const BOOST_DIRS := ["e", "w", "n", "s"]
+const RACE_DIR_ITEMS := [["", "Automatisch"], ["E", "→ rechts"], ["W", "← links"], ["N", "↑ oben"], ["S", "↓ unten"]]
+const GATE_COLOR := Color(1.0, 0.7, 0.2)
+const BOOST_COLOR := Color(0.3, 0.95, 1.0)
+const PU_COLOR := Color(0.85, 0.45, 1.0)
 
 # Zuletzt bearbeitete Karte bleibt über Testrunden hinweg erhalten.
 static var _last_state: Dictionary = {}
@@ -60,6 +74,7 @@ var ramp_dir: String = "E"
 var wall_height: String = "#"
 var brush_size: int = 1
 var symmetry: int = 0
+var boost_dir: String = "e"
 
 var _undo: Array = []
 var _redo: Array = []
@@ -96,6 +111,9 @@ var _ramp_btns: Dictionary = {}
 var _wallh_btns: Dictionary = {}
 var _brush_opt: OptionButton
 var _sym_opt: OptionButton
+var _race_check: CheckBox
+var _race_dir_opt: OptionButton
+var _boost_btns: Dictionary = {}
 var _delete_armed: bool = false
 
 func _ready() -> void:
@@ -179,6 +197,9 @@ func _load_map(id: String, as_copy: bool) -> void:
 		map_id = ""
 		meta["name"] = "%s Kopie" % str(data.get("name", id))
 		meta["in_pool"] = false
+		# Kopie einer Rennstrecke (Rundkurs): gleich fürs Wettrennen vormerken.
+		meta.erase("challenge_only")
+		meta["race"] = ArenaMaps.is_race_data(data)
 	else:
 		map_id = id
 	_undo.clear()
@@ -227,6 +248,19 @@ func _resize(w: int, h: int) -> void:
 		if maxi(wl[0], wl[2]) <= w and maxi(wl[1], wl[3]) <= h:
 			kept.append(wl)
 	walls = kept
+	for key in ["checkpoints", "boosts"]:
+		var keep: Array = []
+		for r in meta.get(key, []):
+			if maxf(float(r[0]), float(r[2])) <= w and maxf(float(r[1]), float(r[3])) <= h:
+				keep.append(r)
+		if meta.has(key):
+			meta[key] = keep
+	if meta.has("powerup_spots"):
+		var keep_pu: Array = []
+		for sp in meta["powerup_spots"]:
+			if float(sp[0]) < w and float(sp[1]) < h:
+				keep_pu.append(sp)
+		meta["powerup_spots"] = keep_pu
 	_changed()
 	_fit_view()
 
@@ -239,13 +273,23 @@ func _snapshot() -> Dictionary:
 	var wl: Array = []
 	for w in walls:
 		wl.append(w.duplicate())
-	return {"cells": c, "walls": wl, "w": map_w, "h": map_h}
+	var race := {}
+	for key in RACE_KEYS:
+		if meta.has(key):
+			race[key] = (meta[key] as Array).duplicate(true)
+	return {"cells": c, "walls": wl, "w": map_w, "h": map_h, "race": race}
 
 func _apply_snapshot(s: Dictionary) -> void:
 	cells = s["cells"]
 	walls = s["walls"]
 	map_w = s["w"]
 	map_h = s["h"]
+	var race: Dictionary = s.get("race", {})
+	for key in RACE_KEYS:
+		if race.has(key):
+			meta[key] = race[key]
+		else:
+			meta.erase(key)
 	_sync_controls()
 	_changed()
 
@@ -393,6 +437,73 @@ func _remove_wall_near(pos_tiles: Vector2) -> bool:
 	walls.remove_at(best)
 	return true
 
+# --- Rennstrecke: Tore, Booster, Powerup-Punkte ---------------------------------
+
+## Rechteck aus zwei Zellen (inklusive) als Kachel-Ecken [x0, y0, x1, y1].
+func _cells_rect(a: Vector2i, b: Vector2i) -> Array:
+	return [mini(a.x, b.x), mini(a.y, b.y), maxi(a.x, b.x) + 1, maxi(a.y, b.y) + 1]
+
+func _rect_has_cell(r: Array, c: Vector2i) -> bool:
+	return float(c.x) >= minf(float(r[0]), float(r[2])) and float(c.x) < maxf(float(r[0]), float(r[2])) \
+		and float(c.y) >= minf(float(r[1]), float(r[3])) and float(c.y) < maxf(float(r[1]), float(r[3]))
+
+func _list(key: String) -> Array:
+	if not meta.has(key) or not (meta[key] is Array):
+		meta[key] = []
+	return meta[key]
+
+func _add_race_rect(a: Vector2i, b: Vector2i) -> void:
+	var r := _cells_rect(a, b)
+	if tool == "gate":
+		_list("checkpoints").append(r)
+	elif tool == "boost":
+		r.append(boost_dir)
+		_list("boosts").append(r)
+
+## Oberstes Objekt des aktiven Werkzeugs unter der Zelle entfernen.
+func _remove_race_object(c: Vector2i) -> bool:
+	var key: String = {"gate": "checkpoints", "boost": "boosts", "pu": "powerup_spots"}[tool]
+	var arr: Array = meta.get(key, [])
+	for i in range(arr.size() - 1, -1, -1):
+		var hit := false
+		if tool == "pu":
+			hit = int(floor(float(arr[i][0]))) == c.x and int(floor(float(arr[i][1]))) == c.y
+		else:
+			hit = _rect_has_cell(arr[i], c)
+		if hit:
+			arr.remove_at(i)
+			return true
+	return false
+
+func _toggle_powerup_spot(c: Vector2i) -> void:
+	if not _remove_race_object(c):
+		_list("powerup_spots").append([c.x, c.y])
+
+## Laufrichtung umdrehen: Start-Tor bleibt, die übrigen Tore in umgekehrter Folge.
+func _reverse_gates() -> void:
+	var cps: Array = meta.get("checkpoints", [])
+	if cps.size() < 3:
+		_set_status("Zum Umdrehen braucht es mindestens 3 Tore.", true)
+		return
+	_push_undo()
+	var rest := cps.slice(1)
+	rest.reverse()
+	meta["checkpoints"] = [cps[0]] + rest
+	var forced := str(meta.get("race_dir", ""))
+	if forced != "":
+		meta["race_dir"] = {"E": "W", "W": "E", "N": "S", "S": "N"}.get(forced, "")
+	_sync_controls()
+	_changed()
+	_set_status("Laufrichtung umgedreht. Spawns ggf. auf die andere Seite des Start-Tors setzen.", false)
+
+func _clear_gates() -> void:
+	if (meta.get("checkpoints", []) as Array).is_empty():
+		return
+	_push_undo()
+	meta["checkpoints"] = []
+	_changed()
+	_set_status("Alle Tore gelöscht (Rückgängig holt sie zurück).", false)
+
 # --- Prüfung -----------------------------------------------------------------
 
 func _validate() -> void:
@@ -422,10 +533,51 @@ func _validate() -> void:
 	var bad_ramps := _ramp_problems()
 	if bad_ramps > 0:
 		lines.append("⚠ %d Rampe(n) führen nicht höher (Ende ohne Erhöhung)." % bad_ramps)
+	var race_warn := _race_problems(lines, spawns)
 	if ok:
 		lines.append("✓ Alle Spawns erreichbar.")
 	_info.text = "\n".join(lines)
-	_info.add_theme_color_override("font_color", Color(0.75, 1.0, 0.75) if ok and bad_ramps == 0 else Color(1.0, 0.8, 0.45))
+	_info.add_theme_color_override("font_color", Color(0.75, 1.0, 0.75) if ok and bad_ramps == 0 and not race_warn else Color(1.0, 0.8, 0.45))
+
+## Wettrennen-Prüfung: Anzahl Tore, Startpfeil, erreichbare Tore. true = Warnung.
+func _race_problems(lines: Array[String], spawns: Array[Vector2i]) -> bool:
+	var cps: Array = meta.get("checkpoints", [])
+	var boosts: Array = meta.get("boosts", [])
+	var pus: Array = meta.get("powerup_spots", [])
+	var want_race := bool(meta.get("race", false))
+	if cps.is_empty() and boosts.is_empty() and pus.is_empty() and not want_race:
+		return false
+	var warn := false
+	var dir := ArenaMaps.race_start_dir(meta)
+	var arrow: String = DIR_ARROWS.get(_dir_key(dir), "→")
+	lines.append("Wettrennen: %d Tore, Startpfeil %s, %d Booster, %d Powerup-Punkte" % [cps.size(), arrow, boosts.size(), pus.size()])
+	if cps.size() < 2:
+		lines.append("⚠ Mindestens 2 Tore setzen (Tor 1 = Start und Ziel).")
+		return true
+	if spawns.is_empty():
+		return warn
+	var grid := ArenaBuilder.build_grid(to_data())
+	var reached := _reachable(grid, spawns[0])
+	var bad: Array[String] = []
+	for i in range(cps.size()):
+		var r: Array = cps[i]
+		var any := false
+		for y in range(int(minf(float(r[1]), float(r[3]))), int(maxf(float(r[1]), float(r[3])))):
+			for x in range(int(minf(float(r[0]), float(r[2]))), int(maxf(float(r[0]), float(r[2])))):
+				if reached.has(Vector2i(x, y)):
+					any = true
+		if not any:
+			bad.append(str(i + 1))
+	if not bad.is_empty():
+		lines.append("⚠ Tor %s nicht erreichbar." % ", ".join(bad))
+		warn = true
+	return warn
+
+static func _dir_key(d: Vector2) -> String:
+	for k in ArenaMaps.RACE_DIRS.keys():
+		if (ArenaMaps.RACE_DIRS[k] as Vector2).is_equal_approx(d):
+			return k
+	return "E"
 
 ## Erreichbare Zellen wie bei der Bot-Wegsuche (laufen, Rampen, 1 Schicht springen).
 func _reachable(grid: ArenaGrid, start: Vector2i) -> Dictionary:
@@ -486,6 +638,9 @@ func _refresh_load_list() -> void:
 			continue
 		_load_opt.add_item(ArenaMaps.display_name(id))
 		_load_opt.set_item_metadata(_load_opt.item_count - 1, {"id": id, "copy": false})
+	# Rennstrecke zuerst: Kopie bearbeiten, Haken "Im Wettrennen verwenden".
+	_load_opt.add_item("Vorlage: %s (Wettrennen)" % ArenaMaps.display_name(ArenaMaps.RACE_DEFAULT_MAP))
+	_load_opt.set_item_metadata(_load_opt.item_count - 1, {"id": ArenaMaps.RACE_DEFAULT_MAP, "copy": true})
 	for id in ArenaMaps.MAP_IDS:
 		_load_opt.add_item("Vorlage: %s" % ArenaMaps.display_name(id))
 		_load_opt.set_item_metadata(_load_opt.item_count - 1, {"id": id, "copy": true})
@@ -655,7 +810,7 @@ func _build_ui() -> void:
 		var ch: String = e[0]
 		var b := _toggle(e[1], pal_group, func():
 			paint_char = ch
-			if tool == "wall":
+			if tool == "wall" or RACE_TOOLS.has(tool):
 				_set_tool("brush")
 		)
 		b.tooltip_text = e[3]
@@ -680,6 +835,53 @@ func _build_ui() -> void:
 		wall_row.add_child(b)
 		_wallh_btns[wh[0]] = b
 
+	# Wettrennen
+	_section(side, "Wettrennen")
+	var race_tools := HBoxContainer.new()
+	side.add_child(race_tools)
+	for t in [["gate", "Tor (T)", "Tore der Reihe nach als Rechteck quer über die Strecke ziehen. Tor 1 ist Start und Ziel. Rechtsklick löscht ein Tor."],
+			["boost", "Booster", "Booster-Feld als Rechteck ziehen, schiebt in die gewählte Richtung. Rechtsklick löscht."],
+			["pu", "Powerup", "Klick setzt oder entfernt einen Powerup-Punkt (im Rennen erscheint dort eine Kiste)."]]:
+		var b := _toggle(t[1], tool_group, func(): _set_tool(t[0]))
+		b.tooltip_text = t[2]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		race_tools.add_child(b)
+		_tool_btns[t[0]] = b
+	var boost_row := HBoxContainer.new()
+	side.add_child(boost_row)
+	boost_row.add_child(_small_label("Booster schiebt"))
+	var boost_group := ButtonGroup.new()
+	for bd in BOOST_DIRS:
+		var b := _toggle(DIR_ARROWS[bd.to_upper()], boost_group, func(): boost_dir = bd; _set_tool("boost"))
+		boost_row.add_child(b)
+		_boost_btns[bd] = b
+	var dir_row := HBoxContainer.new()
+	side.add_child(dir_row)
+	dir_row.add_child(_small_label("Startpfeil"))
+	var dir_names: Array = []
+	for it in RACE_DIR_ITEMS:
+		dir_names.append(it[1])
+	_race_dir_opt = _option(dir_names, func(i):
+		_push_undo()
+		if str(RACE_DIR_ITEMS[i][0]).is_empty():
+			meta.erase("race_dir")
+		else:
+			meta["race_dir"] = RACE_DIR_ITEMS[i][0]
+		_changed()
+	)
+	_race_dir_opt.tooltip_text = "Richtung des Pfeils am Start-Tor. Automatisch: quer durchs Start-Tor zur Seite, auf der Tor 2 liegt."
+	_race_dir_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dir_row.add_child(_race_dir_opt)
+	var gate_row := HBoxContainer.new()
+	side.add_child(gate_row)
+	gate_row.add_child(_button("Richtung umdrehen", func(): _reverse_gates()))
+	gate_row.add_child(_button("Tore löschen", func(): _clear_gates()))
+	_race_check = CheckBox.new()
+	_race_check.text = "Im Wettrennen verwenden"
+	_race_check.tooltip_text = "Gespeicherte Karten mit Haken und mindestens 2 Toren ersetzen in der Challenge Wettrennen den Standard-Rundkurs (mehrere: zufällig). TESTEN spielt eine Karte mit Toren immer als Wettrennen."
+	_race_check.toggled.connect(func(on): meta["race"] = on; _dirty = true; _validate())
+	side.add_child(_race_check)
+
 	var undo_row := HBoxContainer.new()
 	side.add_child(undo_row)
 	undo_row.add_child(_button("Rückgängig", func(): undo()))
@@ -697,7 +899,7 @@ func _build_ui() -> void:
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.add_theme_font_size_override("font_size", UiTheme.FS_S)
 	help.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
-	help.text = "Mausrad zoomt, mittlere Maustaste oder Leertaste + Ziehen verschiebt. Schräge Wände: von Ecke zu Ecke ziehen, Rechtsklick auf eine Wand löscht sie. Rampen: eine Reihe gleicher Pfeile, die an einer Erhöhung endet."
+	help.text = "Mausrad zoomt, mittlere Maustaste oder Leertaste + Ziehen verschiebt. Schräge Wände: von Ecke zu Ecke ziehen, Rechtsklick auf eine Wand löscht sie. Rampen: eine Reihe gleicher Pfeile, die an einer Erhöhung endet. Wettrennen: Tore der Reihe nach quer über die Strecke ziehen, Tor 1 ist Start und Ziel, der goldene Pfeil zeigt die Laufrichtung."
 	side.add_child(help)
 
 
@@ -717,6 +919,7 @@ func _build_ui() -> void:
 	paint_char = "#"
 	_ramp_btns["E"].button_pressed = true
 	_wallh_btns["#"].button_pressed = true
+	_boost_btns["e"].button_pressed = true
 
 func _section(parent: Control, text: String) -> void:
 	var l := Label.new()
@@ -790,6 +993,12 @@ func _sync_controls() -> void:
 	_wall_tex_opt.select(maxi(0, WALL_TEXES.find(str(meta.get("wall_tex", "brick")))))
 	_floor_col.color = meta.get("floor", Color(0.4, 0.6, 0.3))
 	_wall_col.color = meta.get("wall", Color(0.6, 0.6, 0.6))
+	_race_check.set_pressed_no_signal(bool(meta.get("race", false)))
+	var rd := 0
+	for i in range(RACE_DIR_ITEMS.size()):
+		if RACE_DIR_ITEMS[i][0] == str(meta.get("race_dir", "")):
+			rd = i
+	_race_dir_opt.select(rd)
 	_delete_armed = false
 	_delete_btn.text = "Löschen"
 
@@ -888,6 +1097,18 @@ func _begin_action(pos: Vector2, erase: bool) -> void:
 	if not _in_map(c):
 		return
 	_push_undo()
+	if RACE_TOOLS.has(tool):
+		if erase:
+			if _remove_race_object(c):
+				_changed()
+			else:
+				_undo.pop_back()
+		elif tool == "pu":
+			_toggle_powerup_spot(c)
+			_changed()
+		else:
+			_drag_start = c
+		return
 	var ch := "." if erase else _current_char()
 	match tool:
 		"brush":
@@ -908,6 +1129,12 @@ func _end_action(pos: Vector2) -> void:
 			_add_wall(_wall_start, end)
 			_changed()
 		_wall_start = Vector2i(-1, -1)
+	elif (tool == "gate" or tool == "boost") and _drag_start.x >= 0:
+		var c := _to_cell(pos)
+		c = Vector2i(clampi(c.x, 0, map_w - 1), clampi(c.y, 0, map_h - 1))
+		_add_race_rect(_drag_start, c)
+		_drag_start = Vector2i(-1, -1)
+		_changed()
 	elif tool == "rect" and _drag_start.x >= 0:
 		var c := _to_cell(pos)
 		c = Vector2i(clampi(c.x, 0, map_w - 1), clampi(c.y, 0, map_h - 1))
@@ -950,6 +1177,8 @@ func _input(event: InputEvent) -> void:
 			_set_tool("fill")
 		elif k.keycode == KEY_W:
 			_set_tool("wall")
+		elif k.keycode == KEY_T:
+			_set_tool("gate")
 		elif k.keycode == KEY_ESCAPE:
 			close_editor()
 		elif k.keycode == KEY_SPACE:
@@ -1019,16 +1248,24 @@ func _draw_canvas() -> void:
 	for w in walls:
 		var wc := _char_color(str(w[4])).lightened(0.15)
 		_canvas.draw_line(_pan + Vector2(w[0], w[1]) * z, _pan + Vector2(w[2], w[3]) * z, wc, maxf(3.0, z * 0.8))
+	_draw_race_objects(font, z)
 	# Vorschau
 	if tool == "wall":
 		if _hover_corner.x >= 0:
 			_canvas.draw_circle(_pan + Vector2(_hover_corner) * z, maxf(3.0, z * 0.18), Color(1, 1, 1, 0.8))
 		if _wall_start.x >= 0 and _hover_corner.x >= 0:
 			_canvas.draw_line(_pan + Vector2(_wall_start) * z, _pan + Vector2(_hover_corner) * z, Color(1, 1, 1, 0.7), maxf(3.0, z * 0.8))
-	elif tool == "rect" and _drag_start.x >= 0 and _hover.x >= 0:
+	elif (tool == "rect" or tool == "gate" or tool == "boost") and _drag_start.x >= 0 and _hover.x >= 0:
 		var a := Vector2(mini(_drag_start.x, _hover.x), mini(_drag_start.y, _hover.y))
 		var b := Vector2(maxi(_drag_start.x, _hover.x) + 1, maxi(_drag_start.y, _hover.y) + 1)
-		_canvas.draw_rect(Rect2(_pan + a * z, (b - a) * z), Color(1, 1, 1, 0.9), false, 2.0)
+		var pc := Color(1, 1, 1, 0.9)
+		if tool == "gate":
+			pc = GATE_COLOR
+		elif tool == "boost":
+			pc = BOOST_COLOR
+		_canvas.draw_rect(Rect2(_pan + a * z, (b - a) * z), pc, false, 2.0)
+	elif RACE_TOOLS.has(tool) and _in_map(_hover):
+		_canvas.draw_rect(Rect2(_pan + Vector2(_hover) * z, Vector2(z, z)), Color(1, 1, 1, 0.85), false, 2.0)
 	elif _in_map(_hover):
 		var r := brush_size - 1 if tool == "brush" else 0
 		for s in _sym_cells(_hover):
@@ -1038,6 +1275,67 @@ func _draw_canvas() -> void:
 		var ch: String = cells[_hover.y][_hover.x]
 		var txt := "%d, %d  %s" % [_hover.x, _hover.y, _cell_name(ch)]
 		_canvas.draw_string(font, Vector2(12, _canvas.size.y - 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.9, 0.95, 1.0))
+
+## Tore (nummeriert, Tor 1 = Start/Ziel mit Pfeil), Booster und Powerup-Punkte.
+func _draw_race_objects(font: Font, z: float) -> void:
+	var lw := maxf(2.0, z * 0.14)
+	for b in meta.get("boosts", []):
+		var r := _canvas_rect(b)
+		_canvas.draw_rect(r, Color(BOOST_COLOR.r, BOOST_COLOR.g, BOOST_COLOR.b, 0.22))
+		_canvas.draw_rect(r, BOOST_COLOR, false, lw)
+		var d: Vector2 = ArenaMaps.RACE_DIRS.get(str(b[4]).to_upper() if b.size() > 4 else "E", Vector2.RIGHT)
+		_draw_chevrons(r, d, BOOST_COLOR, z)
+	for sp in meta.get("powerup_spots", []):
+		var c := _pan + (Vector2(floor(float(sp[0])), floor(float(sp[1]))) + Vector2(0.5, 0.5)) * z
+		var k := z * 0.42
+		var dia := PackedVector2Array([c + Vector2(0, -k), c + Vector2(k, 0), c + Vector2(0, k), c + Vector2(-k, 0)])
+		_canvas.draw_colored_polygon(dia, PU_COLOR)
+		if z >= 12.0:
+			_canvas.draw_string(font, c + Vector2(-z * 0.16, z * 0.2), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, int(z * 0.55), Color(1, 1, 1))
+	var cps: Array = meta.get("checkpoints", [])
+	for i in range(cps.size()):
+		var r := _canvas_rect(cps[i])
+		var col := GATE_COLOR if i > 0 else Color(1.0, 0.95, 0.4)
+		_canvas.draw_rect(r, Color(col.r, col.g, col.b, 0.18))
+		_canvas.draw_rect(r, col, false, lw * (1.6 if i == 0 else 1.0))
+		var label := "START" if i == 0 else str(i + 1)
+		var fs := int(clampf(z * 0.9, 12.0, 28.0))
+		var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		_canvas.draw_string(font, r.get_center() + Vector2(-tw * 0.5, fs * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.95))
+	if cps.size() >= 2:
+		var gate := _canvas_rect(cps[0])
+		var d := ArenaMaps.race_start_dir(meta)
+		var side := Vector2(-d.y, d.x)
+		var half := absf(d.x) * gate.size.x * 0.5 + absf(d.y) * gate.size.y * 0.5
+		var tail := gate.get_center() + d * (half + z * 0.4)
+		var tip := tail + d * z * 3.0
+		var neck := tip - d * z * 1.2
+		var hw := z * 1.1
+		var sw := z * 0.45
+		var poly := PackedVector2Array([tail + side * sw, neck + side * sw, neck + side * hw, tip, neck - side * hw, neck - side * sw, tail - side * sw])
+		_canvas.draw_colored_polygon(poly, Color(1.0, 0.85, 0.25, 0.95))
+		var outline := poly.duplicate()
+		outline.append(poly[0])
+		_canvas.draw_polyline(outline, Color(0.3, 0.18, 0.05), 2.0, true)
+		# Verbindungslinie der Tore in Fahrreihenfolge.
+		for i in range(cps.size()):
+			var a := _canvas_rect(cps[i]).get_center()
+			var b := _canvas_rect(cps[(i + 1) % cps.size()]).get_center()
+			_canvas.draw_dashed_line(a, b, Color(GATE_COLOR.r, GATE_COLOR.g, GATE_COLOR.b, 0.45), 2.0, 10.0)
+
+func _canvas_rect(r: Array) -> Rect2:
+	var a := Vector2(minf(float(r[0]), float(r[2])), minf(float(r[1]), float(r[3])))
+	var b := Vector2(maxf(float(r[0]), float(r[2])), maxf(float(r[1]), float(r[3])))
+	return Rect2(_pan + a * _zoom, (b - a) * _zoom)
+
+func _draw_chevrons(r: Rect2, d: Vector2, col: Color, z: float) -> void:
+	var side := Vector2(-d.y, d.x)
+	var span := absf(d.x) * r.size.x + absf(d.y) * r.size.y
+	var n := maxi(1, int(span / (z * 1.2)))
+	var w := minf(z * 0.4, (absf(d.x) * r.size.y + absf(d.y) * r.size.x) * 0.4)
+	for i in range(n):
+		var c := r.get_center() + d * (span * ((float(i) + 0.5) / float(n) - 0.5))
+		_canvas.draw_polyline(PackedVector2Array([c - d * w + side * w, c, c - d * w - side * w]), col, maxf(1.5, z * 0.1))
 
 func _cell_name(ch: String) -> String:
 	if ArenaMaps.RAMP_DIRS.has(ch):
