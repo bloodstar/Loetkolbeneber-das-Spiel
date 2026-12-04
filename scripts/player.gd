@@ -3902,6 +3902,32 @@ func _vamp_melee_call_orbs() -> bool:
 		radius / 8.0, 0.5, 0.35, 0.2), "teleport", 0.08, -2.0))
 	return true
 
+# Fähigkeitenleiste: wie viele Blutkugeln der Blutruf gerade erreichen würde
+# (höchstens so viele, wie er heranzieht). Läuft auch auf Clients, dort sind
+# die Kugeln Replikate und zählen, solange sie nicht verschwunden sind.
+func vamp_melee_orbs_in_range() -> int:
+	if not is_inside_tree():
+		return 0
+	var more := _has_ability_evolution("vampm_ult_more")
+	var radius := VAMP_MELEE_ULT_RADIUS * (VAMPMEVO_ULT_RADIUS_MULT if more else 1.0)
+	var max_orbs := VAMPMEVO_ULT_MAX_ORBS if more else VAMP_MELEE_ULT_MAX_ORBS
+	var count := 0
+	for o in get_tree().get_nodes_in_group(BloodOrb.GROUP):
+		var orb := o as BloodOrb
+		if orb == null or orb.is_queued_for_deletion():
+			continue
+		if not orb.is_free() and not orb.is_replica:
+			continue
+		if global_position.distance_to(orb.global_position) <= radius:
+			count += 1
+			if count >= max_orbs:
+				break
+	return count
+
+# Fähigkeitenleiste: Schaden, den Blutbersten mit dem aktuellen Schild macht.
+func vamp_melee_burst_preview() -> float:
+	return current_shield * VAMP_MELEE_BURST_DAMAGE_PER_SHIELD * ability_damage_mult
+
 # Ein herangezogener Blutstropfen trifft einen Gegner: kleine Explosion,
 # der Blutritter heilt sich.
 func vamp_melee_bolt_hit(pos: Vector2) -> void:

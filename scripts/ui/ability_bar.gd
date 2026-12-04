@@ -25,6 +25,10 @@ const ULT_COLOR: Color = Color(1.0, 0.42, 0.85, 1.0)
 const SHIELD_COLOR: Color = Color(0.30, 0.70, 1.0, 1.0)
 const POISON_COLOR: Color = Color(0.45, 0.95, 0.30, 1.0)
 const TIME_COLOR: Color = Color(0.70, 0.62, 1.0, 1.0)
+const LOW_HP_COLOR: Color = Color(1.0, 0.16, 0.14, 1.0)
+# Unter diesem Anteil am Max-Leben pulsiert der Rahmen rot (siehe HUD-Vignette).
+const LOW_HP_RATIO: float = 0.25
+const NAME_MAX_CHARS: int = 12
 
 # Powerups in Anzeige-Reihenfolge: [Art, Timer-Feld am Player].
 const POWERUP_FIELDS: Array = [
@@ -41,6 +45,10 @@ const POWERUP_FIELDS: Array = [
 ]
 
 var player: Player = null
+var _style: StyleBoxFlat = null
+var _border_base: Color = Color.WHITE
+# Warum ein Feld gerade ausgegraut ist (für den Tooltip), kind -> Text.
+var _disabled_reason: Dictionary = {}
 var _name_label: Label = null
 var _ability_row: HBoxContainer = null
 var _status_row: HBoxContainer = null
@@ -62,6 +70,8 @@ func setup(p: Player, show_name: bool) -> void:
 	var hero: HeroData = Global.get_hero(Global.get_player_hero_id(p.player_index))
 	var tint: Color = hero.color_tint if hero != null else Color(0.5, 0.6, 0.7)
 	style.border_color = Color(tint.r, tint.g, tint.b, 0.55)
+	_style = style
+	_border_base = style.border_color
 	style.content_margin_left = 6
 	style.content_margin_right = 6
 	style.content_margin_top = 5
@@ -78,7 +88,7 @@ func setup(p: Player, show_name: bool) -> void:
 	_name_label.add_theme_color_override("font_color", tint)
 	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_name_label.visible = show_name
-	_name_label.text = "P%d · %s" % [p.player_index, hero.name if hero != null else ""]
+	_name_label.text = "%s · %s" % [_player_label(p.player_index), hero.name if hero != null else ""]
 	vbox.add_child(_name_label)
 
 	var row := HBoxContainer.new()
@@ -111,12 +121,25 @@ func setup(p: Player, show_name: bool) -> void:
 		GameSettings.settings_changed.connect(_refresh_keys)
 	refresh(0.0, true)
 
+static func _player_label(slot: int) -> String:
+	if Global.is_bot_slot(slot):
+		return "BOT%d" % slot
+	var custom := Global.get_custom_player_name(slot)
+	if custom.is_empty():
+		return "P%d" % slot
+	if custom.length() > NAME_MAX_CHARS:
+		return custom.substr(0, NAME_MAX_CHARS - 1) + "…"
+	return custom
+
+func _action_prefix() -> String:
+	return "p1_" if Global.network_mode or player.player_index == 1 else "p2_"
+
 func _refresh_keys() -> void:
 	if not is_instance_valid(player):
 		return
 	# Online spielt jeder mit der eigenen Belegung (p1_*); lokal hat Spieler 2
 	# die p2_*-Tasten (siehe Player._act).
-	var prefix := "p1_" if Global.network_mode or player.player_index == 1 else "p2_"
+	var prefix := _action_prefix()
 	for suffix in ["ability", "dash", "block", "ult"]:
 		var text: String = GameSettings.get_binding_text(prefix + suffix)
 		_key_cache[suffix] = [_short_key(text), text]
@@ -126,6 +149,24 @@ func _refresh_keys() -> void:
 
 func _process(delta: float) -> void:
 	refresh(delta)
+	_check_denied_presses()
+
+# Taste gedrückt, aber das Feld kann gerade nicht: kurz rot aufblinken.
+func _check_denied_presses() -> void:
+	if not is_instance_valid(player) or not visible or GameSettings.gameplay_input_blocked:
+		return
+	if player.is_dead or player.current_health <= 0.0 or not player.can_control():
+		return
+	var prefix := _action_prefix()
+	for kind in _slots.keys():
+		var slot: AbilityBarSlot = _slots[kind]
+		if not slot.visible:
+			continue
+		var action: String = prefix + str(slot.get_meta("action_suffix"))
+		if not InputMap.has_action(action) or not Input.is_action_just_pressed(action):
+			continue
+		if slot.is_disabled or (not slot.is_ready and not slot.is_active):
+			slot.flash_denied()
 
 func refresh(delta: float, force_tooltips: bool = false) -> void:
 	if not is_instance_valid(player):
@@ -136,8 +177,25 @@ func refresh(delta: float, force_tooltips: bool = false) -> void:
 		_tooltip_timer = TOOLTIP_REFRESH
 	var dead: bool = player.is_dead or player.current_health <= 0.0
 	modulate.a = 0.55 if dead else 1.0
+	_update_low_hp_border(dead)
 	_update_ability_slots(update_tips)
 	_update_status_slots(update_tips)
+
+func is_low_health() -> bool:
+	if not is_instance_valid(player) or player.is_dead or player.current_health <= 0.0:
+		return false
+	return player.current_health <= player.max_health * LOW_HP_RATIO
+
+func _update_low_hp_border(dead: bool) -> void:
+	if _style == null:
+		return
+	if dead or not GameSettings.low_hp_warning or not is_low_health():
+		_style.border_color = _border_base
+		_style.set_border_width_all(1)
+		return
+	var pulse: float = 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.009)
+	_style.border_color = _border_base.lerp(LOW_HP_COLOR, 0.55 + 0.45 * pulse)
+	_style.set_border_width_all(2)
 
 # --- Tasten-Fähigkeiten ---
 
@@ -206,11 +264,47 @@ func _update_ability_slots(update_tips: bool) -> void:
 	if ult.visible:
 		_set_cooldown(ult, player.ult_timer, player.ult_max_cooldown)
 
+	_apply_conditions(hero)
+
 	for kind in _slots.keys():
 		var slot: AbilityBarSlot = _slots[kind]
 		if update_tips:
 			slot.set_tooltip_if_changed(_ability_tooltip(str(kind), hero))
 		slot.queue_redraw()
+
+# Fähigkeiten mit Bedingung: ohne Schild bzw. Blutkugeln passiert beim Drücken
+# nichts (siehe Player.use_ability/use_ultimate). Das Feld wird dann
+# ausgegraut, die Zahl unten rechts zeigt Vorrat bzw. Schaden.
+func _apply_conditions(hero: HeroData) -> void:
+	_disabled_reason.clear()
+	for kind in _slots.keys():
+		var slot: AbilityBarSlot = _slots[kind]
+		slot.is_disabled = false
+		slot.corner_text = ""
+	if hero == null:
+		return
+	var ability: AbilityBarSlot = _slots["ability"]
+	var ult: AbilityBarSlot = _slots["ult"]
+	match hero.id:
+		"vampire":
+			ability.corner_text = "%d" % player.vampire_orbs
+			if player.vampire_orbs <= 0:
+				_disable(ability, "ability", "Keine Blutkugeln im Vorrat.")
+		Player.VAMP_MELEE_ID:
+			if player.current_shield >= 1.0:
+				ability.corner_text = "%d" % roundi(player.vamp_melee_burst_preview())
+			else:
+				_disable(ability, "ability", "Kein Schild. Blutkugeln aufsammeln lädt ihn auf.")
+			if ult.visible:
+				var orbs := player.vamp_melee_orbs_in_range()
+				if orbs > 0:
+					ult.corner_text = "%d" % orbs
+				else:
+					_disable(ult, "ult", "Keine Blutkugel in Reichweite.")
+
+func _disable(slot: AbilityBarSlot, kind: String, reason: String) -> void:
+	slot.is_disabled = true
+	_disabled_reason[kind] = reason
 
 func _set_cooldown(slot: AbilityBarSlot, remaining: float, total: float) -> void:
 	var left: float = maxf(0.0, remaining)
@@ -266,6 +360,10 @@ func _ability_tooltip(kind: String, hero: HeroData) -> String:
 				lines.append(hero.ult_desc)
 			lines.append("Abklingzeit: %s s" % _num(player.ult_max_cooldown))
 			lines.append(_state_line(player.ult_timer))
+	if _disabled_reason.has(kind):
+		lines.append("Nicht nutzbar: %s" % str(_disabled_reason[kind]))
+	elif kind == "ability" and hero != null and hero.id == Player.VAMP_MELEE_ID and player.current_shield >= 1.0:
+		lines.append("Schaden jetzt: %d" % roundi(player.vamp_melee_burst_preview()))
 	return "\n".join(lines)
 
 # --- Status ---

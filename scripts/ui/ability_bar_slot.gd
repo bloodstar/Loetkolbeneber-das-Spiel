@@ -13,6 +13,10 @@ const BG_COLOR: Color = Color(0.035, 0.045, 0.07, 0.92)
 const BORDER_COLOR: Color = Color(0.55, 0.62, 0.72, 0.55)
 const COOLDOWN_COLOR: Color = Color(0.0, 0.0, 0.02, 0.68)
 const TEXT_SHADOW: Color = Color(0.0, 0.0, 0.0, 0.9)
+const DISABLED_COVER: Color = Color(0.02, 0.02, 0.04, 0.55)
+# Rotes Aufblinken, wenn die Taste gedrückt wird, das Feld aber nicht kann.
+const DENY_COLOR: Color = Color(1.0, 0.18, 0.15, 1.0)
+const DENY_FLASH_MSEC: int = 280
 
 # Symbolart, siehe _draw_symbol().
 var kind: String = ""
@@ -33,6 +37,12 @@ var is_active: bool = false
 var is_disabled: bool = false
 var charges: int = 0
 var charges_max: int = 0
+var _deny_until_msec: int = 0
+
+# Kurz rot aufblinken: Taste gedrückt, aber Abklingzeit oder Bedingung fehlt.
+func flash_denied() -> void:
+	_deny_until_msec = Time.get_ticks_msec() + DENY_FLASH_MSEC
+	queue_redraw()
 
 func _init(slot_kind: String = "", slot_size: float = 46.0, status: bool = false) -> void:
 	kind = slot_kind
@@ -67,6 +77,13 @@ func _draw() -> void:
 		_draw_cooldown_fill(rect, cooldown_ratio)
 	elif is_status and status_ratio >= 0.0:
 		_draw_status_drain(rect, status_ratio)
+	if is_disabled and not is_status and not is_active:
+		# Ausgegraut: Bedingung fehlt (z. B. kein Schild für Blutbersten).
+		_draw_round_rect(rect.grow(-2.0), DISABLED_COVER, corner - 1.0)
+	var deny_left: int = _deny_until_msec - Time.get_ticks_msec()
+	var deny: float = clampf(float(deny_left) / float(DENY_FLASH_MSEC), 0.0, 1.0)
+	if deny > 0.0:
+		_draw_round_rect(rect.grow(-2.0), Color(DENY_COLOR.r, DENY_COLOR.g, DENY_COLOR.b, 0.35 * deny), corner - 1.0)
 
 	# Rahmen: bereit = Akzentfarbe, aktiv = hell pulsierend, sonst grau.
 	var border: Color = BORDER_COLOR
@@ -80,6 +97,9 @@ func _draw() -> void:
 	elif is_ready and not is_disabled:
 		border = Color(accent.r, accent.g, accent.b, 0.95)
 		width = 2.0
+	if deny > 0.0:
+		border = border.lerp(DENY_COLOR, deny)
+		width = maxf(width, 2.5)
 	_draw_round_rect_outline(rect.grow(-width * 0.5), border, width, corner)
 
 	var font: Font = get_theme_default_font()

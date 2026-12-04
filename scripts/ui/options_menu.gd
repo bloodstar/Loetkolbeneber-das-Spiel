@@ -330,6 +330,24 @@ func _build_graphics_tab() -> Control:
 		GameSettings.set_show_fps(on)
 	)
 	_graphics_refreshers.append(func(): fps_box.set_pressed_no_signal(GameSettings.show_fps))
+	var dmg_box := _check_row(list, "Schadenszahlen", "Schwebende Zahlen über getroffenen Figuren.")
+	dmg_box.toggled.connect(func(on: bool):
+		SoundManager.play_sound("click")
+		GameSettings.set_show_damage_numbers(on)
+	)
+	_graphics_refreshers.append(func(): dmg_box.set_pressed_no_signal(GameSettings.show_damage_numbers))
+	var feed_box := _check_row(list, "Killfeed", "Oben rechts: wer wen besiegt hat.")
+	feed_box.toggled.connect(func(on: bool):
+		SoundManager.play_sound("click")
+		GameSettings.set_show_kill_feed(on)
+	)
+	_graphics_refreshers.append(func(): feed_box.set_pressed_no_signal(GameSettings.show_kill_feed))
+	var low_box := _check_row(list, "Warnung bei wenig Leben", "Roter Bildschirmrand unter 25 % Leben.")
+	low_box.toggled.connect(func(on: bool):
+		SoundManager.play_sound("click")
+		GameSettings.set_low_hp_warning(on)
+	)
+	_graphics_refreshers.append(func(): low_box.set_pressed_no_signal(GameSettings.low_hp_warning))
 	return page
 
 func _hint(text: String) -> Label:

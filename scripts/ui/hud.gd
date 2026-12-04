@@ -74,6 +74,16 @@ var _event_label: Label = null
 var _event_timer: float = 0.0
 var _stamp_overlay: Control = null
 
+# Killfeed oben rechts unter der Punkteübersicht (abschaltbar in den Optionen).
+var _kill_feed: VBoxContainer = null
+const KILL_FEED_MAX: int = 5
+const KILL_FEED_LIFETIME: float = 5.0
+const KILL_FEED_FADE: float = 0.6
+
+# Roter Bildschirmrand bei wenig Leben (nur wenn genau ein Eber lokal spielt;
+# bei mehreren pulsiert stattdessen nur der Rahmen der jeweiligen Leiste).
+var _low_hp_vignette: TextureRect = null
+
 const TAB_REFRESH_INTERVAL: float = 0.35
 const HUD_NAME_MAX_CHARS: int = 12
 const HUD_RELOAD_RING_SIZE: float = 14.0
@@ -94,11 +104,13 @@ func _ready() -> void:
 	Global.card_selected.connect(_on_card_selected)
 	NetworkManager.ping_updated.connect(_update_ping)
 
+	_build_low_hp_vignette()
 	_build_upgrade_bar()
 	_build_ability_bars_root()
 	_build_tab_overlay()
 	_build_score_bars()
 	_build_modifier_ui()
+	_build_kill_feed()
 	_update_ping()
 	_update_score()
 
@@ -135,6 +147,8 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	_update_reload_indicators()
 	_update_ability_bars_layout()
+	_update_low_hp_vignette()
+	_update_kill_feed(delta)
 	_sync_score_box_layer()
 	if _event_timer > 0.0:
 		_event_timer -= delta
@@ -236,6 +250,143 @@ func _update_ability_bars_layout() -> void:
 		x = maxf(x, ABILITY_BAR_MIN_LEFT)
 	x = minf(x, view.x - bar_size.x - 12.0)
 	_ability_bars_root.position = Vector2(roundf(x), roundf(view.y - bar_size.y - ABILITY_BAR_BOTTOM))
+
+# --- Warnung bei wenig Leben ---
+
+func _build_low_hp_vignette() -> void:
+	var gradient := Gradient.new()
+	gradient.set_offset(0, 0.0)
+	gradient.set_color(0, Color(0.9, 0.05, 0.05, 0.0))
+	gradient.set_offset(1, 1.0)
+	gradient.set_color(1, Color(0.9, 0.05, 0.05, 0.5))
+	gradient.add_point(0.78, Color(0.9, 0.05, 0.05, 0.0))
+	var tex := GradientTexture2D.new()
+	tex.gradient = gradient
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.05, 0.5)
+	tex.width = 256
+	tex.height = 256
+	_low_hp_vignette = TextureRect.new()
+	_low_hp_vignette.name = "LowHpVignette"
+	_low_hp_vignette.texture = tex
+	_low_hp_vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_low_hp_vignette.stretch_mode = TextureRect.STRETCH_SCALE
+	_low_hp_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_low_hp_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_low_hp_vignette.visible = false
+	add_child(_low_hp_vignette)
+	move_child(_low_hp_vignette, 0)
+
+func _update_low_hp_vignette() -> void:
+	if _low_hp_vignette == null:
+		return
+	var show := false
+	if GameSettings.low_hp_warning and ability_bars.size() == 1 and _ability_bars_root != null and _ability_bars_root.visible:
+		var bar: AbilityBar = ability_bars.values()[0]
+		show = is_instance_valid(bar) and bar.is_low_health()
+	_low_hp_vignette.visible = show
+	if show:
+		var pulse: float = 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.006)
+		_low_hp_vignette.modulate.a = 0.55 + 0.45 * pulse
+
+# --- Killfeed ---
+
+func _build_kill_feed() -> void:
+	if _kill_feed != null:
+		return
+	_kill_feed = VBoxContainer.new()
+	_kill_feed.name = "KillFeed"
+	_kill_feed.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_kill_feed.anchor_left = 1.0
+	_kill_feed.anchor_right = 1.0
+	_kill_feed.offset_left = -420.0
+	_kill_feed.offset_right = -52.0
+	_kill_feed.offset_top = 132.0
+	_kill_feed.offset_bottom = 300.0
+	_kill_feed.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_kill_feed.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_kill_feed.add_theme_constant_override("separation", 3)
+	_kill_feed.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_kill_feed)
+
+## Neuer Eintrag im Killfeed. killer_slot 0 = kein Spieler (Umgebung, Gegner
+## im Horden-Modus, Selbstverschulden). Host und offline rufen das aus
+## main._on_player_died auf, Clients über NetworkManager.kill_feed_received.
+func add_kill_feed(killer_slot: int, victim_slot: int) -> void:
+	if _kill_feed == null or not GameSettings.show_kill_feed or victim_slot < 1:
+		return
+	var entry := PanelContainer.new()
+	entry.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	entry.size_flags_horizontal = Control.SIZE_SHRINK_END
+	entry.set_meta("age", 0.0)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.03, 0.04, 0.07, 0.72)
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 2
+	style.content_margin_bottom = 3
+	var local_slot := Global.local_player_index if Global.network_mode else -1
+	if local_slot > 0 and (killer_slot == local_slot or victim_slot == local_slot):
+		style.set_border_width_all(1)
+		style.border_color = Color(UiTheme.GOLD.r, UiTheme.GOLD.g, UiTheme.GOLD.b, 0.8)
+	entry.add_theme_stylebox_override("panel", style)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	entry.add_child(row)
+	if killer_slot > 0 and killer_slot != victim_slot:
+		_add_feed_name(row, killer_slot)
+		_add_feed_text(row, "besiegt", UiTheme.TEXT_MUTED)
+		_add_feed_name(row, victim_slot)
+	else:
+		_add_feed_name(row, victim_slot)
+		_add_feed_text(row, "ist gefallen", UiTheme.TEXT_MUTED)
+	_kill_feed.add_child(entry)
+	while _kill_feed.get_child_count() > KILL_FEED_MAX:
+		var oldest := _kill_feed.get_child(0)
+		_kill_feed.remove_child(oldest)
+		oldest.queue_free()
+
+func _add_feed_name(row: HBoxContainer, slot: int) -> void:
+	var hero_id := Global.get_player_hero_id(slot)
+	var icon := _make_hud_hero_icon(16)
+	_set_hud_hero_icon(icon, hero_id)
+	row.add_child(icon)
+	var hero: HeroData = Global.get_hero(hero_id)
+	var color: Color = hero.color_tint.lerp(Color.WHITE, 0.35) if hero != null else Color.WHITE
+	if Global.is_team_mode():
+		color = Global.get_team_color(Global.get_team_for_slot(slot)).lerp(Color.WHITE, 0.2)
+	_add_feed_text(row, _short_player_label(slot), color)
+
+func _add_feed_text(row: HBoxContainer, text: String, color: Color) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", UiTheme.FS_S)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	label.add_theme_constant_override("outline_size", 3)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(label)
+
+func _update_kill_feed(delta: float) -> void:
+	if _kill_feed == null:
+		return
+	_kill_feed.visible = GameSettings.show_kill_feed and not _is_draft_active() and not game_over_panel.visible
+	for entry in _kill_feed.get_children():
+		var age: float = float(entry.get_meta("age", 0.0)) + delta
+		entry.set_meta("age", age)
+		if age >= KILL_FEED_LIFETIME:
+			entry.queue_free()
+			continue
+		var left := KILL_FEED_LIFETIME - age
+		(entry as CanvasItem).modulate.a = clampf(left / KILL_FEED_FADE, 0.0, 1.0)
+
+func clear_kill_feed() -> void:
+	if _kill_feed != null:
+		_clear_ui_children(_kill_feed)
 
 func _build_box(index: int) -> Dictionary:
 	var box := VBoxContainer.new()
@@ -1611,11 +1762,11 @@ func show_wind_notice(active: bool, dir: float) -> void:
 	show_modifier_event("🌪️ STURMWIND %s!" % arrow, Color(0.4, 0.85, 1.0), 3.6)
 
 func update_bounty_notice(slot: int, count: int) -> void:
-	var name_str := "P%d" % slot
+	var name_str := _short_player_label(slot)
 	show_modifier_event("🪙 %s sammelt Beutemünze #%d!" % [name_str, count], Color(1.0, 0.85, 0.2), 2.5)
 
 func update_pinata_notice(slot: int, total_dmg: float) -> void:
-	var name_str := "P%d" % slot
+	var name_str := _short_player_label(slot)
 	show_modifier_event("🦙 %s führt am Piñata-Lama (%d Schaden)!" % [name_str, int(total_dmg)], Color(1.0, 0.4, 0.8), 2.0)
 
 func show_devil_notice(slot: int, angry: bool) -> void:
