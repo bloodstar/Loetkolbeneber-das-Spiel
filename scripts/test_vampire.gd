@@ -141,9 +141,10 @@ func _ready() -> void:
 	# Fledermäuse lassen sich abschießen.
 	bats = get_tree().get_nodes_in_group(VampireBat.GROUP)
 	if bats.size() > 0:
-		bats[0].take_tower_damage(60.0, foe)
+		_check(is_equal_approx(bats[0].max_hp, Player.VAMPIRE_BAT_HP), "Fledermaus hat %d HP" % int(Player.VAMPIRE_BAT_HP))
+		bats[0].take_tower_damage(Player.VAMPIRE_BAT_HP, foe)
 		await get_tree().process_frame
-		_check(not is_instance_valid(bats[0]), "Fledermaus stirbt nach 50 Schaden")
+		_check(not is_instance_valid(bats[0]), "Fledermaus stirbt nach 10 Schaden")
 	# Ohne Kugeln der Grundschwarm.
 	for b in get_tree().get_nodes_in_group(VampireBat.GROUP):
 		b.pop()

@@ -280,8 +280,11 @@ const VAMPIRE_DASH_DAMAGE: float = 8.0
 const VAMPIRE_ULT_RANGE: float = 600.0
 const VAMPIRE_ULT_MIN_BATS: int = 2
 const VAMPIRE_ULT_MAX_BATS: int = 12
-const VAMPIRE_BAT_HP: float = 50.0
-const VAMPIRE_BAT_DURATION: float = 30.0
+# Fledermäuse leben unbegrenzt (bis Rundenende, Tod des Vampirs oder
+# Abschuss) und haben feste 10 HP (Jochen 2026-12-04). Damit sich nicht
+# endlos viele ansammeln, hat jeder Vampir höchstens VAMPIRE_ULT_MAX_BATS
+# gleichzeitig; neue verdrängen die ältesten.
+const VAMPIRE_BAT_HP: float = 10.0
 const VAMPIRE_BAT_SPEED: float = 270.0
 const VAMPIRE_BAT_DAMAGE: float = 8.0
 const VAMPIRE_BAT_BITE_INTERVAL: float = 0.7
@@ -4947,6 +4950,15 @@ func _vampire_bat_swarm() -> void:
 		if spots.size() >= VAMPIRE_ULT_MAX_BATS:
 			break
 		spots.append(orb.take())
+	# Höchstens VAMPIRE_ULT_MAX_BATS eigene Fledermäuse gleichzeitig: die
+	# ältesten machen Platz für den neuen Schwarm.
+	var mine: Array = []
+	for b in get_tree().get_nodes_in_group(VampireBat.GROUP):
+		if b is VampireBat and (b as VampireBat).owner_player == self and (b as VampireBat).is_active():
+			mine.append(b)
+	var too_many := mine.size() + spots.size() - VAMPIRE_ULT_MAX_BATS
+	for i in range(mini(too_many, mine.size())):
+		(mine[i] as VampireBat).pop()
 	for i in range(spots.size()):
 		var pos: Vector2 = spots[i]
 		var bat := VampireBat.new()
@@ -4955,9 +4967,8 @@ func _vampire_bat_swarm() -> void:
 		bat.owner_player = self
 		bat.owner_index = player_index
 		bat.team_id = team_id
-		bat.max_hp = VAMPIRE_BAT_HP * ability_damage_mult
+		bat.max_hp = VAMPIRE_BAT_HP
 		bat.hp = bat.max_hp
-		bat.duration = VAMPIRE_BAT_DURATION * ult_duration_mult
 		bat.speed = VAMPIRE_BAT_SPEED
 		bat.bite_damage = VAMPIRE_BAT_DAMAGE * ability_damage_mult
 		bat.bite_interval = VAMPIRE_BAT_BITE_INTERVAL

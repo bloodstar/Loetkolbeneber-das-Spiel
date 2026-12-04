@@ -2644,14 +2644,13 @@ func _init_database() -> void:
 	var vp6 = CardData.new()
 	vp6.id = "vampire_fledermauskoenig"
 	vp6.title = "Fledermauskönig"
-	vp6.description = "Vampir – Fledermausschwarm: Grundschwarm %d statt %d Fledermäuse, +30%% Dauer, ihre Bisse heilen dich um die Hälfte des Schadens." % [Player.VAMPIRE_KING_MIN_BATS, Player.VAMPIRE_ULT_MIN_BATS]
+	vp6.description = "Vampir – Fledermausschwarm: Grundschwarm %d statt %d Fledermäuse, ihre Bisse heilen dich um die Hälfte des Schadens." % [Player.VAMPIRE_KING_MIN_BATS, Player.VAMPIRE_ULT_MIN_BATS]
 	vp6.rarity = "Epic"
 	vp6.pool = "Offensive"
 	vp6.color = Color(0.40, 0.08, 0.30)
 	vp6.hero_id = "vampire"
-	vp6.ult_duration_mult = 1.3
 	vp6.ability_evolution = "vampire_bat_king"
-	vp6.version = 2 # 2026-11-26: Blutkugeln kreisen, Blutgeschosse
+	vp6.version = 3 # 2026-12-04: Fledermäuse ohne Zeitlimit, +30 % Dauer entfällt
 	_register(vp6)
 
 	# --- Blutritter (Nahkampf-Vampir): Klassenkarten ---

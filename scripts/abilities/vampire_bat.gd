@@ -3,8 +3,9 @@ extends CharacterBody2D
 
 # Fledermaus aus der Vampir-Ulti "Fledermausschwarm". Jede Blutkugel in der
 # Nähe des Vampirs wird zu einer Fledermaus. Sie fliegt frei (auch über
-# Gelände) zum nächsten Gegner und beißt ihn in festen Abständen. Mit
-# wenig Leben kann man sie abschießen oder wegschlagen.
+# Gelände) zum nächsten Gegner und beißt ihn in festen Abständen. Sie lebt
+# ohne Zeitlimit, hat aber nur 10 HP; ihre Trefferfläche ist so groß wie
+# das gezeichnete Modell (Flügelspannweite), damit man sie gut trifft.
 #
 # Sie liegt auf der Turm-Ebene und nutzt dieselbe Treffer-Schnittstelle wie
 # Türme und der Phantom-Köder (hit_tower / take_tower_damage).
@@ -17,6 +18,10 @@ const BITE_RANGE: float = 22.0
 const BAR_WIDTH: float = 16.0
 # Abstand der Schwarm-Plätze vom Ziel.
 const SWARM_SPREAD: float = 16.0
+# Trefferfläche = Umriss des Modells in _draw(): Flügelspitzen bei ±13 px,
+# oben bis zur höchsten Flügelstellung (-10), unten bis Körper/Flügelrand (+5).
+const HITBOX_SIZE: Vector2 = Vector2(28.0, 16.0)
+const HITBOX_CENTER: Vector2 = Vector2(0.0, -2.5)
 
 var net_id: int = 0
 var is_replica: bool = false
@@ -24,9 +29,8 @@ var owner_player: Player = null
 var owner_index: int = 0
 var team_id: int = -1
 
-var max_hp: float = 50.0
-var hp: float = 50.0
-var duration: float = 7.0
+var max_hp: float = 10.0
+var hp: float = 10.0
 var speed: float = 270.0
 var bite_damage: float = 8.0
 var bite_interval: float = 0.7
@@ -59,9 +63,10 @@ func _ready() -> void:
 	collision_layer = 0 if is_replica else Companion.TOWER_COLLISION_LAYER
 	collision_mask = 0
 	var col := CollisionShape2D.new()
-	var shape := CircleShape2D.new()
-	shape.radius = 9.0
+	var shape := RectangleShape2D.new()
+	shape.size = HITBOX_SIZE
 	col.shape = shape
+	col.position = HITBOX_CENTER
 	add_child(col)
 	if ArenaMode.active:
 		motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
@@ -73,7 +78,7 @@ func _physics_process(delta: float) -> void:
 	if is_replica or _gone:
 		return
 	_age += delta
-	if _age >= duration or not is_instance_valid(owner_player):
+	if not is_instance_valid(owner_player):
 		pop()
 		return
 	_bite_timer = maxf(0.0, _bite_timer - delta)
