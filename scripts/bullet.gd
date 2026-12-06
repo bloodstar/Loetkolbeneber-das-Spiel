@@ -546,7 +546,7 @@ func _handle_collision(collision: KinematicCollision2D) -> void:
 	# halbiert, Gummipuffer verringert weiter). Keine Effekte wie Gift oder
 	# Lebensraub auf sich selbst.
 	if can_hit_shooter and collider == shooter and collider.has_method("take_damage"):
-		collider.take_damage(damage, calculate_knockback(), shooter)
+		Player.damage_with_cause(collider, damage, calculate_knockback(), "shot", shooter)
 		NetFx.emit(get_parent(), "sound", {"snd": ["hit", 0.2, 2.0]})
 		if piercing_left > 0:
 			piercing_left -= 1
@@ -1002,8 +1002,12 @@ func _deal_damage(body, amount: float, knockback: Vector2, side: bool = false) -
 	if tag:
 		shooter.dealing_ability_damage = true
 	if side:
+		if "pending_damage_cause" in body:
+			body.pending_damage_cause = "explosion"
 		Player.deal_side_damage(body, amount, knockback, shooter)
+		if is_instance_valid(body) and "pending_damage_cause" in body:
+			body.pending_damage_cause = ""
 	else:
-		body.take_damage(amount, knockback, shooter)
+		Player.damage_with_cause(body, amount, knockback, "shot", shooter)
 	if tag and is_instance_valid(shooter):
 		shooter.dealing_ability_damage = false

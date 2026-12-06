@@ -274,7 +274,7 @@ func _crush_players() -> void:
 		var side := signf(p.global_position.x - global_position.x)
 		if side == 0.0:
 			side = 1.0
-		player.take_damage(CRUSH_DAMAGE, Vector2(side * 260.0, -140.0))
+		Player.damage_with_cause(player, CRUSH_DAMAGE, Vector2(side * 260.0, -140.0), "crush")
 		hit = true
 	if hit:
 		break_tile()

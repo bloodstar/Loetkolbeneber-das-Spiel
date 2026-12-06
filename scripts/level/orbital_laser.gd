@@ -63,7 +63,7 @@ func _fire_blast() -> void:
 				var dir := (end_point - start_point).orthogonal().normalized()
 				if dir.dot(player.global_position - closest) < 0:
 					dir = -dir
-				player.take_damage(damage, dir * 450.0)
+				Player.damage_with_cause(player, damage, dir * 450.0, "orbital")
 
 	# Der Strahl stößt Wippen an der Stelle an, an der er sie trifft.
 	for s in get_tree().get_nodes_in_group("seesaw"):

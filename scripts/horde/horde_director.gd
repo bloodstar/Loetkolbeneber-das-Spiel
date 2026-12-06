@@ -980,7 +980,7 @@ func _update_scroll(delta: float) -> void:
 	_scroll_tick = SCROLL_TICK
 	for p in alive_targets():
 		if p.global_position.x < scroll_x + 6.0:
-			p.take_damage(SCROLL_DAMAGE * HordeDefs.damage_mult(run_time), Vector2(520.0, 0.0), null)
+			Player.damage_with_cause(p, SCROLL_DAMAGE * HordeDefs.damage_mult(run_time), Vector2(520.0, 0.0), "scroll")
 
 # --- Gebietswechsel ---
 

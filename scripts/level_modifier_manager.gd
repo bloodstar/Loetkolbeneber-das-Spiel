@@ -483,7 +483,7 @@ func update_physics_modifiers(delta: float, players: Array[Player]) -> void:
 			var floor_y := (LevelGenerator.map_h - 3.2) * LevelGenerator.TILE_SIZE
 			for p in players:
 				if is_instance_valid(p) and p.current_health > 0 and p.global_position.y >= floor_y:
-					p.take_damage(16.0, Vector2(0, -120.0))
+					Player.damage_with_cause(p, 16.0, Vector2(0, -120.0), "lava")
 
 # Bezugshöhe der Flut: die sichtbare Arena. Auf hohen Scroll-Karten (Turm,
 # Himmelsleiter) flutet sie wie in einer normalen Arena nur den unteren Teil,
@@ -636,7 +636,7 @@ func _update_zone(delta: float, players: Array[Player]) -> void:
 	for p in players:
 		if is_instance_valid(p) and not p.is_dead and p.current_health > 0.0 \
 				and p.global_position.distance_to(_zone_center) > _zone_radius:
-			p.take_damage(damage, Vector2.ZERO)
+			Player.damage_with_cause(p, damage, Vector2.ZERO, "zone")
 
 ## Aktuelle Zone für Bots: {"center", "radius"}, leer ohne Zone.
 func get_zone_state() -> Dictionary:

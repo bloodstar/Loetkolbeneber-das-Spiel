@@ -71,6 +71,6 @@ func _explode() -> void:
 			if d < 65.0:
 				var falloff := 1.0 - (d / 65.0)
 				var dir := (player.global_position - target_position).normalized()
-				player.take_damage(damage * falloff, dir * 450.0)
+				Player.damage_with_cause(player, damage * falloff, dir * 450.0, "meteor")
 
 	queue_free()

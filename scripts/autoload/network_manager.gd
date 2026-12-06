@@ -34,7 +34,7 @@ signal draft_gamble_flip_requested(slot: int, revealed: int)
 signal draft_finished_received()
 signal match_over_received(winner_index: int, scores: Array, stats: Array, reason: String, honors: Array)
 signal kill_cam_received(point: Vector2, killer_slot: int, duration: float)
-signal kill_feed_received(killer_slot: int, victim_slot: int)
+signal kill_feed_received(killer_slot: int, victim_slot: int, cause: String)
 signal tile_broken_received(tile_id: int)
 signal tiles_fell_received(old_ids: PackedInt32Array, drops: PackedInt32Array)
 signal rock_carve_received(center: Vector2, radius: float)
@@ -973,15 +973,15 @@ func receive_kill_cam(point: Vector2, killer_slot: int, duration: float) -> void
 	kill_cam_received.emit(point, killer_slot, duration)
 
 # Killfeed: der Host meldet jeden Tod mit Schütze (0 = keiner) an die Clients.
-func send_kill_feed(killer_slot: int, victim_slot: int) -> void:
+func send_kill_feed(killer_slot: int, victim_slot: int, cause: String) -> void:
 	if not is_host:
 		return
 	for peer_id in _broadcast_targets():
-		receive_kill_feed.rpc_id(int(peer_id), killer_slot, victim_slot)
+		receive_kill_feed.rpc_id(int(peer_id), killer_slot, victim_slot, cause)
 
 @rpc("authority", "call_remote", "reliable")
-func receive_kill_feed(killer_slot: int, victim_slot: int) -> void:
-	kill_feed_received.emit(killer_slot, victim_slot)
+func receive_kill_feed(killer_slot: int, victim_slot: int, cause: String) -> void:
+	kill_feed_received.emit(killer_slot, victim_slot, cause)
 
 # --- Spezial-Tiles (zerstörbar / Ranken) ---
 

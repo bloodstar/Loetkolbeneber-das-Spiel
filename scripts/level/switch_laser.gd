@@ -93,7 +93,7 @@ func _damage_players() -> void:
 		var push: Vector2 = p.global_position - closest
 		if push.length() < 1.0:
 			push = (point_b - point_a).orthogonal()
-		p.take_damage(TICK_DAMAGE * damage_mult, push.normalized() * KNOCKBACK, null)
+		Player.damage_with_cause(p, TICK_DAMAGE * damage_mult, push.normalized() * KNOCKBACK, "laser")
 
 func distance_to(pos: Vector2) -> float:
 	return pos.distance_to(Geometry2D.get_closest_point_to_segment(pos, point_a, point_b))
