@@ -995,6 +995,8 @@ func _report_kill_feed(dead_player_index: int) -> void:
 	entry["cause"] = cause
 	entry["streak"] = KillLog.streak_for(killer_slot, KillLog.round_index, t)
 	entry["revenge"] = KillLog.is_revenge(killer_slot, dead_player_index)
+	entry["run"] = KillLog.run_of(killer_slot) + 1 if killer_slot > 0 else 0
+	entry["ended_run"] = KillLog.run_of(dead_player_index)
 	_add_assists(entry, killer_slot, dead_player_index)
 	KillLog.add(entry)
 	hud.add_kill_feed_entry(entry)

@@ -342,6 +342,12 @@ func _build_graphics_tab() -> Control:
 		GameSettings.set_show_kill_feed(on)
 	)
 	_graphics_refreshers.append(func(): feed_box.set_pressed_no_signal(GameSettings.show_kill_feed))
+	var ann_box := _check_row(list, "Kill-Ansagen", "Große Ansage bei Multikills, Kill-Serien und beendeten Serien.")
+	ann_box.toggled.connect(func(on: bool):
+		SoundManager.play_sound("click")
+		GameSettings.set_show_kill_announcements(on)
+	)
+	_graphics_refreshers.append(func(): ann_box.set_pressed_no_signal(GameSettings.show_kill_announcements))
 	var low_box := _check_row(list, "Warnung bei wenig Leben", "Roter Bildschirmrand unter 25 % Leben.")
 	low_box.toggled.connect(func(on: bool):
 		SoundManager.play_sound("click")

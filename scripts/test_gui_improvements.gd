@@ -240,5 +240,23 @@ func _ready() -> void:
 	_check(main.hud._kill_log_view._visible_indices().size() == 2, "Filter P1 + Umgebung = 2 Einträge (Lava, Kiste)")
 	await _shot("10_killlog_filter")
 
+	# Kill-Ansagen
+	KL.reset()
+	KL.begin_round("Grasarena")
+	for k in range(3):
+		_check(KL.run_of(1) == k, "Serie P1 vor Kill %d = %d" % [k + 1, k])
+		KL.add({"round": 1, "t": 2.0 + k * 10.0, "killer": 1, "victim": 2, "cause": "shot", "streak": 1, "run": k + 1})
+	_check(KL.streak_for(1, 1, 24.0) == 2 and KL.streak_for(1, 1, 26.5) == 1, "Multikill-Fenster %.0f s" % KL.MULTIKILL_WINDOW)
+	_check(KL.run_of(2) == 0, "BOT2 ohne Serie")
+	var ann: Array = HUD.kill_announcement_lines({"killer": 1, "victim": 2, "streak": 2, "run": 3, "ended_run": 0})
+	_check(ann.size() == 4 and str(ann[1][0]) == "DOPPELKILL!" and str(ann[2][0]) == "KILL-SERIE!", "Ansage Doppelkill + Serie")
+	_check(HUD.kill_announcement_lines({"killer": 1, "victim": 2, "streak": 1, "run": 2}).is_empty(), "Keine Ansage bei normalem Kill")
+	var shut: Array = HUD.kill_announcement_lines({"killer": 2, "victim": 1, "streak": 1, "run": 1, "ended_run": KL.run_of(1)})
+	_check(shut.size() == 3 and str(shut[1][0]) == "SERIE BEENDET!", "Ansage Serie beendet")
+	main.hud.game_over_panel.visible = false
+	main.hud._kill_log_view.visible = false
+	main.hud.announce_kill({"killer": 1, "victim": 2, "streak": 3, "run": 5, "ended_run": 4})
+	_check(main.hud._announce_box != null and main.hud._announce_box.visible and main.hud._announce_box.get_child_count() == 6, "Ansage gebaut")
+
 	print("[TEST] %s" % ("ALLE OK" if _failed == 0 else "%d FEHLER" % _failed))
 	get_tree().quit(1 if _failed > 0 else 0)

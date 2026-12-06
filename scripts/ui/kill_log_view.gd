@@ -323,7 +323,7 @@ func _build_rows() -> void:
 		track.build()
 
 ## Marker einer Spur: Icon (Held oder Ursache) mit Rahmen in der Spielerfarbe.
-## with_name: zusätzlich Name des Gegners und kleines Ursachen-Icon (Spieler-Filter).
+## with_name: zusätzlich kleines Ursachen-Icon (Spieler-Filter); der Spieler ist an der Rahmenfarbe erkennbar.
 func make_marker(entry_index: int, slot: int, cause: String, big: bool, streak: int, with_name: bool = false) -> Control:
 	var holder := PanelContainer.new()
 	holder.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -372,13 +372,6 @@ func make_marker(entry_index: int, slot: int, cause: String, big: bool, streak: 
 			hb.add_theme_constant_override("separation", 3)
 			hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			hb.add_child(rect)
-			var nl := Label.new()
-			nl.text = _short_name(slot)
-			nl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			nl.add_theme_font_size_override("font_size", UiTheme.FS_XXS)
-			nl.add_theme_color_override("font_color", _player_color(slot).lightened(0.25))
-			nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			hb.add_child(nl)
 			hb.add_child(_small_cause_icon(cause, size_px - 12.0))
 			holder.add_child(hb)
 		else:
@@ -655,8 +648,8 @@ class Track extends Control:
 			c.size = ms
 			var lane := int(m[2])
 			var y := 4.0 + (TRACK_H - ms.y) * 0.5 if lane == 0 else TRACK_H + 14.0 + (TRACK_H - ms.y) * 0.5
-			# Gleichzeitige Tode nicht übereinander, sondern nebeneinander.
-			var x := maxf(_x_for(float(m[1])) - ms.x * 0.5, float(right_edge[lane]) + 3.0)
+			# Linksbündig am Zeitpunkt; gleichzeitige Tode nebeneinander statt übereinander.
+			var x := maxf(_x_for(float(m[1])), float(right_edge[lane]) + 3.0)
 			c.position = Vector2(x, y)
 			right_edge[lane] = x + ms.x
 		queue_redraw()
