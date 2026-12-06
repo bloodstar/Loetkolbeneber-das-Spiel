@@ -76,6 +76,9 @@ var _prev_pos: Vector2 = Vector2.ZERO
 var _has_moved: bool = false
 
 var shooter: Node2D = null
+# Killfeed-Ursache dieser Kugel, z. B. "card:turm" für Turmschüsse. Leer =
+# normaler Schuss bzw. Explosion.
+var damage_cause: String = ""
 # Splitter aus der Heldenfähigkeit: Treffer zählen als Fähigkeitsschaden.
 var from_ability: bool = false
 var target_enemy: Node2D = null
@@ -1003,11 +1006,11 @@ func _deal_damage(body, amount: float, knockback: Vector2, side: bool = false) -
 		shooter.dealing_ability_damage = true
 	if side:
 		if "pending_damage_cause" in body:
-			body.pending_damage_cause = "explosion"
+			body.pending_damage_cause = damage_cause if damage_cause != "" else "explosion"
 		Player.deal_side_damage(body, amount, knockback, shooter)
 		if is_instance_valid(body) and "pending_damage_cause" in body:
 			body.pending_damage_cause = ""
 	else:
-		Player.damage_with_cause(body, amount, knockback, "shot", shooter)
+		Player.damage_with_cause(body, amount, knockback, damage_cause if damage_cause != "" else "shot", shooter)
 	if tag and is_instance_valid(shooter):
 		shooter.dealing_ability_damage = false

@@ -994,9 +994,12 @@ func _killer_specific_cause(killer: Player, cause: String) -> String:
 			# wurde, hat den Schaden sehr wahrscheinlich gemacht.
 			var since_ability := killer.ability_max_cooldown - killer.ability_timer if killer.ability_timer > 0.0 else INF
 			var since_ult := killer.ult_max_cooldown - killer.ult_timer if killer.has_ult() and killer.ult_timer > 0.0 else INF
+			var hero_id := Global.get_player_hero_id(killer.player_index)
 			if since_ult < since_ability:
-				return ("name:" + killer.ult_name) if killer.ult_name != "" else "ult"
-			return ("name:" + killer.ability_name) if killer.ability_name != "" else cause
+				return "hero:%s:ult" % hero_id
+			return "hero:%s:ability" % hero_id
+		"dash":
+			return "hero:%s:dash" % Global.get_player_hero_id(killer.player_index)
 		"attack":
 			return "melee" if killer.is_melee else "shot"
 	return cause

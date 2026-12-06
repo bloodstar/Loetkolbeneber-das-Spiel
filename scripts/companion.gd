@@ -253,6 +253,7 @@ func _try_fire() -> void:
 
 	var bullet = BULLET_SCENE.instantiate()
 	bullet.shooter = owner_player
+	bullet.damage_cause = "card:turm" if mode == Mode.TOWER else "card:waechterdrohne"
 	# Nur gültige, lebende Ziele setzen (Gegner kann zwischen Frames sterben).
 	bullet.target_enemy = lure if is_instance_valid(lure) else null
 	bullet.damage = owner_player.bullet_damage * damage_mult
