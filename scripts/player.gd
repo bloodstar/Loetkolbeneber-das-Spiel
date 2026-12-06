@@ -983,6 +983,11 @@ var last_damage_timer: float = 0.0
 # damage_with_cause gesetzt) und des letzten Treffers, der Schaden machte.
 var pending_damage_cause: String = ""
 var last_hit_cause: String = ""
+# Trefferverlauf für Killfeed-Tooltip und Kill-Log (nur Host/offline):
+# {ms, src, cause, dmg, raw, hp, sh}. Hält HIT_LOG_WINDOW_MS / HIT_LOG_MAX.
+var hit_log: Array = []
+const HIT_LOG_WINDOW_MS: int = 8000
+const HIT_LOG_MAX: int = 8
 
 # Countdown: Eingaben sind erst nach dem Start-Countdown erlaubt.
 var control_enabled: bool = true
@@ -6006,6 +6011,9 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 	if mark_timer > 0.0 and is_instance_valid(mark_source) and source == mark_source:
 		mitigated_amount *= 1.0 + KLINGEEVO_MARK_BONUS
 	var effective_damage := minf(mitigated_amount, current_shield + maxf(current_health, 0.0))
+	var raw_damage := mitigated_amount
+	var hp_before := maxf(current_health, 0.0)
+	var shield_before := current_shield
 	var damage_source_index := 0
 	if is_instance_valid(source) and source is Player and source != self:
 		damage_source_index = source.player_index
@@ -6030,6 +6038,7 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 
 	if effective_damage > 0.0:
 		last_hit_cause = _resolve_damage_cause(cause, source, is_reflected)
+		_log_hit(damage_source_index, last_hit_cause, effective_damage, raw_damage, hp_before, shield_before)
 		damage_received.emit(effective_damage, source, "hit")
 		if Global.get_player_hero_id(player_index) == "zeitschlaeger":
 			_zeit_damage_log.append([_zeit_clock, effective_damage])
@@ -6083,6 +6092,12 @@ static func damage_with_cause(target, amount: float, knockback: Vector2, cause: 
 	target.take_damage(amount, knockback, src, is_reflected)
 	if has_field and is_instance_valid(target):
 		target.pending_damage_cause = ""
+
+func _log_hit(src: int, cause: String, dmg: float, raw: float, hp: float, sh: float) -> void:
+	var now := Time.get_ticks_msec()
+	hit_log.append({"ms": now, "src": src, "cause": cause, "dmg": dmg, "raw": raw, "hp": hp, "sh": sh})
+	while hit_log.size() > HIT_LOG_MAX or (not hit_log.is_empty() and now - int(hit_log[0]["ms"]) > HIT_LOG_WINDOW_MS):
+		hit_log.pop_front()
 
 # Folgeschaden (deal_side_damage) mit Ursache, z. B. Mine oder Martyrium.
 static func deal_side_damage_with_cause(target, amount: float, knockback: Vector2, src, cause: String) -> void:
