@@ -9,12 +9,21 @@ extends RefCounted
 ## Eintrag: round, t (s seit Rundenstart), map, killer (0 = keiner), victim,
 ## cause, hp/sh (Leben/Schild vor dem letzten Treffer), dmg (Schaden des
 ## letzten Treffers), over (Überschaden), recap (Array {ago, src, cause, dmg},
-## ältester zuerst), streak (Kills des Schützen in Folge, je <= STREAK_GAP s),
+## ältester zuerst), streak (Multikill: Kills des Schützen in Folge, je
+## <= MULTIKILL_WINDOW s auseinander), run (Kill-Serie: Kills seit dem
+## letzten eigenen Tod, rundenübergreifend), ended_run (Serie des Opfers, die
+## dieser Kill beendet hat),
 ## killer_pct (Schadensanteil des Schützen), assists (Array {slot, pct}: andere
 ## Spieler mit Schaden im Rückblick), revenge (Opfer hatte den Schützen zuletzt
 ## besiegt).
 
-const STREAK_GAP: float = 4.0
+## Multikill: Der nächste Kill muss spätestens so viele Sekunden nach dem
+## vorigen kommen, sonst beginnt die Zählung neu.
+const MULTIKILL_WINDOW: float = 4.0
+## Kill-Serien (Kills ohne eigenen Tod), bei denen eine Ansage kommt.
+const RUN_ANNOUNCE := {3: "KILL-SERIE", 5: "AMOKLAUF", 7: "UNAUFHALTSAM", 10: "WILDSAU ENTFESSELT", 15: "LEGENDÄR"}
+## Ab dieser Serie wird das Beenden der Serie angesagt.
+const RUN_SHUTDOWN_MIN: int = 3
 
 static var entries: Array = []
 static var round_index: int = 0
@@ -46,10 +55,23 @@ static func streak_for(killer: int, round_no: int, t: float) -> int:
 		if int(e.get("round", 0)) != round_no:
 			break
 		if int(e.get("killer", 0)) == killer:
-			if t - float(e.get("t", 0.0)) <= STREAK_GAP:
+			if t - float(e.get("t", 0.0)) <= MULTIKILL_WINDOW:
 				return int(e.get("streak", 1)) + 1
 			return 1
 	return 1
+
+## Kill-Serie eines Spielers: Kills seit seinem letzten Tod im Match (ohne den neuen).
+static func run_of(slot: int) -> int:
+	if slot <= 0:
+		return 0
+	var n := 0
+	for i in range(entries.size() - 1, -1, -1):
+		var e: Dictionary = entries[i]
+		if int(e.get("victim", 0)) == slot:
+			break
+		if int(e.get("killer", 0)) == slot:
+			n += 1
+	return n
 
 ## Rache: Der letzte Tod des Schützen in diesem Match ging auf das Opfer.
 static func is_revenge(killer: int, victim: int) -> bool:
@@ -96,4 +118,9 @@ static func streak_label(streak: int) -> String:
 			return "Dreifachkill"
 		4:
 			return "Vierfachkill"
-	return "%der-Serie" % streak
+		5:
+			return "Fünffachkill"
+	return "Monsterkill ×%d" % streak
+
+static func run_label(run: int) -> String:
+	return str(RUN_ANNOUNCE.get(run, ""))

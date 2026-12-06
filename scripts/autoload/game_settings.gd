@@ -96,6 +96,7 @@ var show_fps: bool = false
 # HUD-Anzeigen (Optionen → Grafik), alle abschaltbar.
 var show_damage_numbers: bool = true
 var show_kill_feed: bool = true
+var show_kill_announcements: bool = true
 var low_hp_warning: bool = true
 # Level-Grafik der Seitenansicht: "pixel" = verspielte Pixel-Kacheln mit Deko
 # und Parallax-Hintergrund, "classic" = die alten Kacheln. Nur Optik, gilt
@@ -193,6 +194,7 @@ func load_settings() -> void:
 		crosshair_color = cross_color
 	show_damage_numbers = bool(cfg.get_value("hud", "damage_numbers", show_damage_numbers))
 	show_kill_feed = bool(cfg.get_value("hud", "kill_feed", show_kill_feed))
+	show_kill_announcements = bool(cfg.get_value("hud", "kill_announcements", show_kill_announcements))
 	low_hp_warning = bool(cfg.get_value("hud", "low_hp_warning", low_hp_warning))
 	bindings.clear()
 	if cfg.has_section("controls"):
@@ -221,6 +223,7 @@ func save_settings() -> void:
 	cfg.set_value("gameplay", "crosshair_color", crosshair_color)
 	cfg.set_value("hud", "damage_numbers", show_damage_numbers)
 	cfg.set_value("hud", "kill_feed", show_kill_feed)
+	cfg.set_value("hud", "kill_announcements", show_kill_announcements)
 	cfg.set_value("hud", "low_hp_warning", low_hp_warning)
 	for action in bindings.keys():
 		cfg.set_value("controls", action, bindings[action])
@@ -383,6 +386,11 @@ func set_show_damage_numbers(enabled: bool) -> void:
 
 func set_show_kill_feed(enabled: bool) -> void:
 	show_kill_feed = enabled
+	save_settings()
+	settings_changed.emit()
+
+func set_show_kill_announcements(enabled: bool) -> void:
+	show_kill_announcements = enabled
 	save_settings()
 	settings_changed.emit()
 

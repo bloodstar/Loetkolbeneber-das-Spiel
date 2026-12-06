@@ -84,6 +84,10 @@ var _kill_feed: VBoxContainer = null
 const KILL_FEED_MAX: int = 5
 const KILL_FEED_LIFETIME: float = 5.0
 const KILL_FEED_FADE: float = 0.6
+# Kill-Ansage (Multikill, Kill-Serie, beendete Serie) in der Bildmitte oben.
+var _announce_box: VBoxContainer = null
+var _announce_tween: Tween = null
+const ANNOUNCE_TIME: float = 2.2
 # Todesursachen (Player.last_hit_cause): [Kurzform hinter "X besiegt Y",
 # Satz ohne Schützen]. "name:<Text>" zeigt den Text direkt, "horde:<art>" den
 # Namen des Horden-Gegners, "obj:<skript>" ein Objekt. "hero:<held>:<art>"
@@ -365,6 +369,7 @@ func add_kill_feed(killer_slot: int, victim_slot: int, cause: String = "") -> vo
 func add_kill_feed_entry(data: Dictionary) -> void:
 	var killer_slot := int(data.get("killer", 0))
 	var victim_slot := int(data.get("victim", 0))
+	announce_kill(data)
 	if _kill_feed == null or not GameSettings.show_kill_feed or victim_slot < 1:
 		return
 	var entry := PanelContainer.new()
@@ -476,6 +481,10 @@ static func kill_tooltip(data: Dictionary) -> String:
 	if streak_text != "":
 		lines.append("")
 		lines.append(streak_text + "!")
+	if int(data.get("run", 0)) >= KillLogData.RUN_SHUTDOWN_MIN:
+		lines.append("Kill-Serie: %d in Folge" % int(data.get("run", 0)))
+	if int(data.get("ended_run", 0)) >= KillLogData.RUN_SHUTDOWN_MIN:
+		lines.append("Beendet die Serie von %s (%d Kills)." % [Global.get_player_name(victim_slot), int(data.get("ended_run", 0))])
 	if bool(data.get("revenge", false)):
 		lines.append("Rache! %s hatte %s zuletzt besiegt." % [Global.get_player_name(victim_slot), Global.get_player_name(killer_slot)])
 	return "\n".join(lines)
@@ -624,10 +633,81 @@ func _add_feed_text(row: HBoxContainer, text: String, color: Color) -> void:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(label)
 
+## Zeilen der Ansage für einen Kill (leer = keine Ansage). Jede Zeile [Text, Farbe, Größe].
+static func kill_announcement_lines(data: Dictionary) -> Array:
+	var lines: Array = []
+	var killer := int(data.get("killer", 0))
+	var victim := int(data.get("victim", 0))
+	if killer <= 0 or killer == victim:
+		return lines
+	var multi := KillLogData.streak_label(int(data.get("streak", 0)))
+	var run_text := KillLogData.run_label(int(data.get("run", 0)))
+	var ended := int(data.get("ended_run", 0))
+	if multi != "":
+		lines.append([multi.to_upper() + "!", UiTheme.GOLD, UiTheme.FS_DISPLAY])
+	if run_text != "":
+		lines.append([run_text + "!", Color(1.0, 0.45, 0.3), UiTheme.FS_H1 if multi != "" else UiTheme.FS_DISPLAY])
+		lines.append(["%d Kills in Folge" % int(data.get("run", 0)), Color(1, 1, 1, 0.9), UiTheme.FS_L])
+	if ended >= KillLogData.RUN_SHUTDOWN_MIN:
+		lines.append(["SERIE BEENDET!", Color(0.55, 0.85, 1.0), UiTheme.FS_H1 if not lines.is_empty() else UiTheme.FS_DISPLAY])
+		lines.append(["%s stoppt %s (%d Kills)" % [Global.get_player_name(killer), Global.get_player_name(victim), ended], Color(1, 1, 1, 0.9), UiTheme.FS_L])
+	if not lines.is_empty():
+		lines.insert(0, [Global.get_player_name(killer), player_color(killer), UiTheme.FS_H2])
+	return lines
+
+func announce_kill(data: Dictionary) -> void:
+	if not GameSettings.show_kill_announcements:
+		return
+	var lines := kill_announcement_lines(data)
+	if lines.is_empty():
+		return
+	if _announce_box == null:
+		_announce_box = VBoxContainer.new()
+		_announce_box.name = "KillAnnouncement"
+		_announce_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_announce_box.alignment = BoxContainer.ALIGNMENT_CENTER
+		_announce_box.add_theme_constant_override("separation", -4)
+		_announce_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		_announce_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		add_child(_announce_box)
+	for c in _announce_box.get_children():
+		_announce_box.remove_child(c)
+		c.queue_free()
+	for line in lines:
+		var l := Label.new()
+		l.text = str(line[0])
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", int(line[2]))
+		l.add_theme_color_override("font_color", line[1])
+		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		l.add_theme_constant_override("outline_size", 6 if int(line[2]) >= UiTheme.FS_H1 else 4)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_announce_box.add_child(l)
+	var vp := get_viewport().get_visible_rect().size if get_viewport() != null else Vector2(1600, 900)
+	_announce_box.size = Vector2.ZERO
+	var ms := _announce_box.get_combined_minimum_size()
+	_announce_box.size = ms
+	_announce_box.position = Vector2((vp.x - ms.x) * 0.5, vp.y * 0.16)
+	_announce_box.pivot_offset = ms * 0.5
+	_announce_box.visible = true
+	_announce_box.modulate.a = 1.0
+	_announce_box.scale = Vector2(1.35, 1.35)
+	if _announce_tween != null and _announce_tween.is_valid():
+		_announce_tween.kill()
+	# Läuft auch in der Kill-Cam-Zeitlupe in Echtzeit.
+	_announce_tween = create_tween().set_ignore_time_scale(true)
+	_announce_tween.tween_property(_announce_box, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_announce_tween.tween_interval(ANNOUNCE_TIME)
+	_announce_tween.tween_property(_announce_box, "modulate:a", 0.0, 0.4)
+	_announce_tween.tween_callback(func(): _announce_box.visible = false)
+	SoundManager.play_sound("countdown_go", 0.0, -3.0)
+
 func _update_kill_feed(delta: float) -> void:
 	if _kill_feed == null:
 		return
 	_kill_feed.visible = GameSettings.show_kill_feed and not _is_draft_active() and not game_over_panel.visible
+	if _announce_box != null and _announce_box.visible and (_is_draft_active() or game_over_panel.visible):
+		_announce_box.visible = false
 	for entry in _kill_feed.get_children():
 		var age: float = float(entry.get_meta("age", 0.0)) + delta
 		entry.set_meta("age", age)
