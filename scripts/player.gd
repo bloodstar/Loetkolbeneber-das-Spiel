@@ -987,7 +987,7 @@ var last_hit_cause: String = ""
 # {ms, src, cause, dmg, raw, hp, sh}. Hält HIT_LOG_WINDOW_MS / HIT_LOG_MAX.
 var hit_log: Array = []
 const HIT_LOG_WINDOW_MS: int = 8000
-const HIT_LOG_MAX: int = 8
+const HIT_LOG_MAX: int = 16
 
 # Countdown: Eingaben sind erst nach dem Start-Countdown erlaubt.
 var control_enabled: bool = true

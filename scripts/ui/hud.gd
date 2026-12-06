@@ -401,6 +401,9 @@ func build_kill_row(data: Dictionary) -> HBoxContainer:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if killer_slot > 0 and killer_slot != victim_slot:
 		_add_feed_name(row, killer_slot)
+		for a in data.get("assists", []):
+			_add_feed_text(row, "+", UiTheme.TEXT_MUTED)
+			_add_feed_assist(row, int(a.get("slot", 0)))
 		_add_feed_text(row, "besiegt", UiTheme.TEXT_MUTED)
 		_add_feed_name(row, victim_slot)
 		if _is_icon_cause(cause):
@@ -420,7 +423,16 @@ func build_kill_row(data: Dictionary) -> HBoxContainer:
 	var streak_text := KillLogData.streak_label(int(data.get("streak", 0)))
 	if streak_text != "":
 		_add_feed_text(row, streak_text.to_upper() + "!", UiTheme.GOLD)
+	if bool(data.get("revenge", false)):
+		_add_feed_text(row, "RACHE!", Color(1.0, 0.45, 0.35))
 	return row
+
+# Mithelfer klein: nur Klassen-Icon, Name im Tooltip des Eintrags.
+func _add_feed_assist(row: HBoxContainer, slot: int) -> void:
+	var icon := _make_hud_hero_icon(14)
+	_set_hud_hero_icon(icon, Global.get_player_hero_id(slot))
+	icon.modulate = Color(1, 1, 1, 0.8)
+	row.add_child(icon)
 
 ## Tooltip eines Kills: letzter Treffer (Leben/Schild davor, Schaden,
 ## Überschaden) und die Treffer der letzten Sekunden.
@@ -436,6 +448,13 @@ static func kill_tooltip(data: Dictionary) -> String:
 	if data.has("round"):
 		lines.append("Runde %d · %s s%s" % [int(data["round"]), _fmt_num(float(data.get("t", 0.0))),
 			(" · " + str(data["map"])) if str(data.get("map", "")) != "" else ""])
+	var assists: Array = data.get("assists", [])
+	if killer_slot > 0 and killer_slot != victim_slot and (data.has("killer_pct") or not assists.is_empty()):
+		lines.append("")
+		lines.append("SCHADENSANTEIL")
+		lines.append("%s: %d %%" % [Global.get_player_name(killer_slot), int(data.get("killer_pct", 0))])
+		for a in assists:
+			lines.append("%s (Mithilfe): %d %%" % [Global.get_player_name(int(a.get("slot", 0))), int(a.get("pct", 0))])
 	if data.has("dmg"):
 		var cause_text := kill_cause_short(cause)
 		lines.append("")
@@ -457,6 +476,8 @@ static func kill_tooltip(data: Dictionary) -> String:
 	if streak_text != "":
 		lines.append("")
 		lines.append(streak_text + "!")
+	if bool(data.get("revenge", false)):
+		lines.append("Rache! %s hatte %s zuletzt besiegt." % [Global.get_player_name(victim_slot), Global.get_player_name(killer_slot)])
 	return "\n".join(lines)
 
 static func _fmt_num(v: float) -> String:
