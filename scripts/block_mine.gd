@@ -226,7 +226,7 @@ func _explode() -> void:
 		var dir: Vector2 = (p.global_position - global_position).normalized()
 		if dir == Vector2.ZERO:
 			dir = Vector2.UP
-		Player.deal_side_damage(p, damage, dir * KNOCKBACK, source)
+		Player.deal_side_damage_with_cause(p, damage, dir * KNOCKBACK, source, "card:minenleger")
 	for e in _horde_enemies():
 		if global_position.distance_to(e.global_position) > radius + e.radius:
 			continue

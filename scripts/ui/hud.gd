@@ -8,6 +8,7 @@ signal restart_requested
 signal continue_requested
 
 const RadarChartScript = preload("res://scripts/ui/radar_chart.gd")
+const KillFeedAbilityMedia = preload("res://scripts/ui/ability_media.gd")
 const AbilityBarScript = preload("res://scripts/ui/ability_bar.gd")
 
 @onready var player_boxes: HBoxContainer = $Top/PlayerBoxes
@@ -80,8 +81,12 @@ const KILL_FEED_MAX: int = 5
 const KILL_FEED_LIFETIME: float = 5.0
 const KILL_FEED_FADE: float = 0.6
 # Todesursachen (Player.last_hit_cause): [Kurzform hinter "X besiegt Y",
-# Satz ohne Schützen]. "name:<Text>" zeigt den Text direkt (Fähigkeitsname),
-# "horde:<art>" den Namen des Horden-Gegners, "obj:<skript>" ein Objekt.
+# Satz ohne Schützen]. "name:<Text>" zeigt den Text direkt, "horde:<art>" den
+# Namen des Horden-Gegners, "obj:<skript>" ein Objekt. "hero:<held>:<art>"
+# (Fähigkeit, Dash, Ulti) und "card:<karten-id>" (Turm, Drohne, Mine,
+# Martyrium) erscheinen als Icon mit Tooltip, die Ulti mit Goldrahmen.
+const KILL_FEED_ICON: float = 20.0
+const KILL_FEED_ULT_GOLD: Color = Color(1.0, 0.8, 0.25, 1.0)
 const KILL_CAUSES: Dictionary = {
 	"shot": ["Schuss", "wurde erschossen"],
 	"melee": ["Nahkampf", "wurde niedergestreckt"],
@@ -373,19 +378,45 @@ func add_kill_feed(killer_slot: int, victim_slot: int, cause: String = "") -> vo
 		_add_feed_name(row, killer_slot)
 		_add_feed_text(row, "besiegt", UiTheme.TEXT_MUTED)
 		_add_feed_name(row, victim_slot)
-		var short := kill_cause_short(cause)
-		if short != "":
-			_add_feed_text(row, "· " + short, _kill_cause_color(cause))
+		if _is_icon_cause(cause):
+			_add_feed_text(row, "·", UiTheme.TEXT_MUTED)
+			_add_feed_cause_icon(row, cause)
+		else:
+			var short := kill_cause_short(cause)
+			if short != "":
+				_add_feed_text(row, "· " + short, _kill_cause_color(cause))
 	else:
 		_add_feed_name(row, victim_slot)
-		_add_feed_text(row, kill_cause_sentence(cause), UiTheme.TEXT_MUTED)
+		if _is_icon_cause(cause):
+			_add_feed_text(row, "wurde erwischt von", UiTheme.TEXT_MUTED)
+			_add_feed_cause_icon(row, cause)
+		else:
+			_add_feed_text(row, kill_cause_sentence(cause), UiTheme.TEXT_MUTED)
 	_kill_feed.add_child(entry)
 	while _kill_feed.get_child_count() > KILL_FEED_MAX:
 		var oldest := _kill_feed.get_child(0)
 		_kill_feed.remove_child(oldest)
 		oldest.queue_free()
 
+static func _is_icon_cause(cause: String) -> bool:
+	return cause.begins_with("hero:") or cause.begins_with("card:")
+
+# Name hinter einer Icon-Ursache (für Tooltip und Texte).
 static func kill_cause_short(cause: String) -> String:
+	if cause.begins_with("hero:"):
+		var parts := cause.split(":")
+		var hero: HeroData = Global.get_hero(parts[1]) if parts.size() >= 3 else null
+		if hero == null:
+			return str(KILL_CAUSES["ability"][0])
+		match parts[2]:
+			"ult":
+				return hero.ult_name if hero.ult_name != "" else "Ulti"
+			"dash":
+				return hero.dash_name if hero.dash_name != "" else "Dash"
+		return hero.ability_name if hero.ability_name != "" else "Fähigkeit"
+	if cause.begins_with("card:"):
+		var card: CardData = CardDatabase.get_card(cause.substr(5))
+		return card.title if card != null else "Karte"
 	if cause.begins_with("name:"):
 		return cause.substr(5)
 	if cause.begins_with("horde:"):
@@ -397,6 +428,8 @@ static func kill_cause_short(cause: String) -> String:
 	return ""
 
 static func kill_cause_sentence(cause: String) -> String:
+	if _is_icon_cause(cause):
+		return "wurde von %s erwischt" % kill_cause_short(cause)
 	if cause.begins_with("name:"):
 		return "wurde von %s erwischt" % cause.substr(5)
 	if cause.begins_with("horde:"):
@@ -425,6 +458,55 @@ static func _kill_cause_color(cause: String) -> Color:
 	if cause.begins_with("obj:") or cause.begins_with("horde:"):
 		return Color(1.0, 0.7, 0.35)
 	return Color(0.82, 0.86, 0.92)
+
+# Icon der Fähigkeit bzw. Karte mit Tooltip. Ulti mit Goldrahmen, Karten mit
+# Rahmen in der Seltenheitsfarbe (wie in der Upgrade-Leiste).
+func _add_feed_cause_icon(row: HBoxContainer, cause: String) -> void:
+	var holder := PanelContainer.new()
+	holder.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.07, 0.1, 0.9)
+	style.set_corner_radius_all(4)
+	style.set_border_width_all(1)
+	style.border_color = Color(1.0, 1.0, 1.0, 0.25)
+	style.content_margin_left = 1
+	style.content_margin_right = 1
+	style.content_margin_top = 1
+	style.content_margin_bottom = 1
+	holder.add_theme_stylebox_override("panel", style)
+	if cause.begins_with("card:"):
+		var card: CardData = CardDatabase.get_card(cause.substr(5))
+		if card != null:
+			style.border_color = CardDatabase.get_rarity_color(card.rarity)
+			var card_icon := CardIcon.new()
+			card_icon.setup(card, KILL_FEED_ICON, false)
+			card_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			holder.add_child(card_icon)
+			CardMechanics.apply_tooltip(holder, card, true)
+			row.add_child(holder)
+			return
+	else:
+		var parts := cause.split(":")
+		var kind := parts[2] if parts.size() >= 3 else "ability"
+		var tex: Texture2D = KillFeedAbilityMedia.icon(parts[1] if parts.size() >= 2 else "", kind)
+		if kind == "ult":
+			style.border_color = KILL_FEED_ULT_GOLD
+			style.set_border_width_all(2)
+		if tex != null:
+			var rect := TextureRect.new()
+			rect.texture = tex
+			rect.custom_minimum_size = Vector2(KILL_FEED_ICON, KILL_FEED_ICON)
+			rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			holder.add_child(rect)
+			var label := {"ult": "Ulti", "dash": "Dash"}.get(kind, "Fähigkeit") as String
+			holder.tooltip_text = "%s: %s" % [label, kill_cause_short(cause)]
+			row.add_child(holder)
+			return
+	# Kein Icon gefunden: Name als Text.
+	_add_feed_text(row, kill_cause_short(cause), _kill_cause_color(cause))
 
 func _add_feed_name(row: HBoxContainer, slot: int) -> void:
 	var hero_id := Global.get_player_hero_id(slot)

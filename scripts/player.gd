@@ -6084,11 +6084,26 @@ static func damage_with_cause(target, amount: float, knockback: Vector2, cause: 
 	if has_field and is_instance_valid(target):
 		target.pending_damage_cause = ""
 
+# Folgeschaden (deal_side_damage) mit Ursache, z. B. Mine oder Martyrium.
+static func deal_side_damage_with_cause(target, amount: float, knockback: Vector2, src, cause: String) -> void:
+	if not is_instance_valid(target):
+		return
+	var has_field: bool = "pending_damage_cause" in target
+	if has_field:
+		target.pending_damage_cause = cause
+	deal_side_damage(target, amount, knockback, src)
+	if has_field and is_instance_valid(target):
+		target.pending_damage_cause = ""
+
 # Ursache eines Treffers. Ausdrücklich gesetzte Ursachen gewinnen, sonst wird
 # sie aus der Quelle abgeleitet. Die Texte dazu stehen in HUD.KILL_CAUSES.
 func _resolve_damage_cause(cause: String, source, is_reflected: bool) -> String:
 	if is_reflected:
 		return "reflect"
+	# Karteneffekte (Turm, Drohne, Mine, Martyrium) zählen als Karte, auch
+	# wenn der Schaden über eine Fähigkeit oder als Folgeschaden kommt.
+	if cause.begins_with("card:"):
+		return cause
 	if is_instance_valid(source) and source is Player:
 		if source == self:
 			return "self" if cause == "" or cause == "shot" or cause == "explosion" else cause
@@ -6988,8 +7003,8 @@ func _trigger_kamikaze() -> void:
 		if dir == Vector2.ZERO:
 			dir = Vector2.UP
 		var zone := mini(int(k * 3.0), 2)
-		Player.deal_side_damage(p, max_health * MARTYR_ZONE_DAMAGE[zone],
-				dir * MARTYR_KNOCKBACK * lerpf(1.0, 0.6, k), self)
+		Player.deal_side_damage_with_cause(p, max_health * MARTYR_ZONE_DAMAGE[zone],
+				dir * MARTYR_KNOCKBACK * lerpf(1.0, 0.6, k), self, "card:kamikaze")
 
 # Gummiwand: Dash und Raketensprung enden bei Kontakt, sonst überschreiben sie
 # jeden Frame den Rückstoß und man rutscht durch. Der Sprung zündet seinen
