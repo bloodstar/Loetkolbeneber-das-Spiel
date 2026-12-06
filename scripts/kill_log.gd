@@ -9,7 +9,10 @@ extends RefCounted
 ## Eintrag: round, t (s seit Rundenstart), map, killer (0 = keiner), victim,
 ## cause, hp/sh (Leben/Schild vor dem letzten Treffer), dmg (Schaden des
 ## letzten Treffers), over (Überschaden), recap (Array {ago, src, cause, dmg},
-## ältester zuerst), streak (Kills des Schützen in Folge, je <= STREAK_GAP s).
+## ältester zuerst), streak (Kills des Schützen in Folge, je <= STREAK_GAP s),
+## killer_pct (Schadensanteil des Schützen), assists (Array {slot, pct}: andere
+## Spieler mit Schaden im Rückblick), revenge (Opfer hatte den Schützen zuletzt
+## besiegt).
 
 const STREAK_GAP: float = 4.0
 
@@ -47,6 +50,16 @@ static func streak_for(killer: int, round_no: int, t: float) -> int:
 				return int(e.get("streak", 1)) + 1
 			return 1
 	return 1
+
+## Rache: Der letzte Tod des Schützen in diesem Match ging auf das Opfer.
+static func is_revenge(killer: int, victim: int) -> bool:
+	if killer <= 0 or victim <= 0 or killer == victim:
+		return false
+	for i in range(entries.size() - 1, -1, -1):
+		var e: Dictionary = entries[i]
+		if int(e.get("victim", 0)) == killer:
+			return int(e.get("killer", 0)) == victim
+	return false
 
 static func add(entry: Dictionary) -> void:
 	if entry.has("map") and int(entry.get("round", 0)) > 0:

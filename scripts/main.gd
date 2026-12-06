@@ -994,6 +994,8 @@ func _report_kill_feed(dead_player_index: int) -> void:
 	entry["victim"] = dead_player_index
 	entry["cause"] = cause
 	entry["streak"] = KillLog.streak_for(killer_slot, KillLog.round_index, t)
+	entry["revenge"] = KillLog.is_revenge(killer_slot, dead_player_index)
+	_add_assists(entry, killer_slot, dead_player_index)
 	KillLog.add(entry)
 	hud.add_kill_feed_entry(entry)
 	if Global.network_mode:
@@ -1026,6 +1028,28 @@ func _kill_details(victim: Player) -> Dictionary:
 	out["dmg"] = snappedf(float(last["raw"]), 0.1)
 	out["over"] = snappedf(maxf(0.0, float(last["raw"]) - float(last["dmg"])), 0.1)
 	return out
+
+# Mithilfe: Schadensanteile aller Spieler im Rückblick. Der Schütze bekommt
+# killer_pct, alle anderen (nicht das Opfer selbst) landen in assists.
+func _add_assists(entry: Dictionary, killer_slot: int, victim_slot: int) -> void:
+	var total := 0.0
+	var by_slot := {}
+	for hit in entry.get("recap", []):
+		var dmg := float(hit.get("dmg", 0.0))
+		total += dmg
+		var src := int(hit.get("src", 0))
+		if src > 0 and src != victim_slot:
+			by_slot[src] = float(by_slot.get(src, 0.0)) + dmg
+	var assists: Array = []
+	if total > 0.0:
+		for slot in by_slot.keys():
+			var pct := roundi(float(by_slot[slot]) / total * 100.0)
+			if int(slot) == killer_slot:
+				entry["killer_pct"] = pct
+			elif pct > 0:
+				assists.append({"slot": int(slot), "pct": pct})
+	assists.sort_custom(func(a, b): return int(a["pct"]) > int(b["pct"]))
+	entry["assists"] = assists
 
 # Client: Eintrag vom Host ablegen und anzeigen.
 func _on_network_kill_feed(entry: Dictionary) -> void:

@@ -192,7 +192,14 @@ func refresh() -> void:
 func _matches_player(e: Dictionary) -> bool:
 	if focus_slot <= 0:
 		return true
-	return int(e.get("killer", 0)) == focus_slot or int(e.get("victim", 0)) == focus_slot
+	return int(e.get("killer", 0)) == focus_slot or int(e.get("victim", 0)) == focus_slot \
+		or is_assist(e, focus_slot)
+
+static func is_assist(e: Dictionary, slot: int) -> bool:
+	for a in e.get("assists", []):
+		if int(a.get("slot", 0)) == slot:
+			return true
+	return false
 
 func _matches_cause(e: Dictionary) -> bool:
 	return category == "all" or category_of(str(e.get("cause", ""))) == category
@@ -232,7 +239,7 @@ func _build_player_chips() -> void:
 	for slot in Global.get_active_player_indices():
 		var s := int(slot)
 		var chip := _chip(_short_name(s), focus_slot == s, _player_color(s), CardMechanics.get_hero_icon(Global.get_player_hero_id(s)))
-		chip.tooltip_text = "%s: Kills oben, Tode unten" % Global.get_player_name(s)
+		chip.tooltip_text = "%s: Kills oben (Mithilfe kleiner), Tode unten" % Global.get_player_name(s)
 		chip.pressed.connect(_set_focus.bind(s))
 		_player_row.add_child(chip)
 
@@ -362,7 +369,7 @@ func make_marker(entry_index: int, slot: int, cause: String, big: bool, streak: 
 	else:
 		var l := Label.new()
 		l.text = text if text != "" else "?"
-		l.custom_minimum_size = Vector2(0.0, size_px - 8.0)
+		l.custom_minimum_size = Vector2(maxf(size_px - 8.0, float(l.text.length()) * 7.0 + 6.0), size_px - 8.0)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.add_theme_font_size_override("font_size", UiTheme.FS_XXS)
@@ -551,10 +558,18 @@ class Track extends Control:
 				_add(view.make_marker(i, victim, cause, big, streak), t, 0, i)
 			elif victim == focus:
 				_add(view.make_marker(i, killer if killer != victim else 0, cause, big, 0), t, 1, i)
+			elif view.is_assist(e, focus):
+				# Mithilfe: kleiner, halb durchsichtig in der Kill-Spur.
+				var m: Control = view.make_marker(i, victim, cause, false, 0)
+				m.set_meta("assist", true)
+				m.scale = Vector2(0.75, 0.75)
+				_add(m, t, 0, i)
 			else:
 				_dots.append([t, i])
 		resized.connect(_layout)
 		_layout()
+		# Label-Größen stehen erst nach dem ersten Frame fest.
+		_layout.call_deferred()
 		update_highlight(view.selected)
 
 	func _is_last_in_round(index: int) -> bool:
@@ -585,7 +600,8 @@ class Track extends Control:
 			var c: Control = m[0]
 			var e: Dictionary = KillLog.entries[int(m[3])]
 			var on: bool = view._matches_cause(e)
-			c.modulate.a = 1.0 if on else 0.22
+			var assist: bool = c.has_meta("assist")
+			c.modulate.a = (0.6 if assist else 1.0) if on else 0.22
 			var st: StyleBoxFlat = c.get_meta("style")
 			if int(m[3]) == selected:
 				st.bg_color = Color(0.35, 0.3, 0.12, 1.0)
@@ -593,7 +609,8 @@ class Track extends Control:
 				c.pivot_offset = c.size * 0.5
 			else:
 				st.bg_color = Color(0.05, 0.06, 0.09, 0.95)
-				c.scale = Vector2.ONE
+				c.scale = Vector2(0.75, 0.75) if assist else Vector2.ONE
+				c.pivot_offset = c.size * 0.5
 		queue_redraw()
 
 	func _draw() -> void:
