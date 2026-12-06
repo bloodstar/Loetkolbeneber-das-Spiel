@@ -13,6 +13,7 @@ const KillLog = preload("res://scripts/kill_log.gd")
 const AbilityMedia = preload("res://scripts/ui/ability_media.gd")
 
 const MARKER: float = 28.0
+const MULTI_KILL_WINDOW: float = 0.3   # s: gleicher Täter = ein Angriff
 const TRACK_H: float = 38.0
 const LABEL_W: float = 150.0
 const KILL_TINT: Color = Color(0.30, 0.85, 0.45, 0.13)
@@ -288,8 +289,8 @@ func _build_rows() -> void:
 		none.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
 		_rows_box.add_child(none)
 		return
-	var top_text := "KILLS" if focus_slot > 0 else "TÄTER"
-	var bottom_text := "TODE" if focus_slot > 0 else "OPFER"
+	var top_text := "TÄTER"
+	var bottom_text := "OPFER"
 	for r in rounds:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
@@ -584,6 +585,9 @@ class Track extends Control:
 	func build() -> void:
 		mouse_filter = Control.MOUSE_FILTER_PASS
 		var focus: int = view.focus_slot
+		var names: bool = focus > 0
+		# Jeder Kill ist ein Paar: Täter oben, Opfer unten – auch im Spielerfilter.
+		var last_top: Dictionary = {}   # killer -> [t, marker] für Mehrfach-Kills
 		for i in range(KillLog.entries.size()):
 			var e: Dictionary = KillLog.entries[i]
 			if int(e.get("round", 0)) != round_no:
@@ -591,24 +595,38 @@ class Track extends Control:
 			var t := float(e.get("t", 0.0))
 			var killer := int(e.get("killer", 0))
 			var victim := int(e.get("victim", 0))
+			if killer == victim:
+				killer = 0
 			var cause := str(e.get("cause", ""))
 			var big := _is_last_in_round(i)
 			var streak := int(e.get("streak", 0))
-			if focus <= 0:
-				_add(view.make_marker(i, killer if killer != victim else 0, cause, big, streak), t, 0, i)
-				_add(view.make_marker(i, victim, cause, big, 0), t, 1, i)
-			elif killer == focus and victim != focus:
-				_add(view.make_marker(i, victim, cause, big, streak, true), t, 0, i)
-			elif victim == focus:
-				_add(view.make_marker(i, killer if killer != victim else 0, cause, big, 0, true), t, 1, i)
-			elif view.is_assist(e, focus):
-				# Mithilfe: kleiner, halb durchsichtig in der Kill-Spur.
-				var m: Control = view.make_marker(i, victim, cause, false, 0, true)
-				m.set_meta("assist", true)
-				m.scale = Vector2(0.75, 0.75)
-				_add(m, t, 0, i)
+			var assist := false
+			if focus > 0 and killer != focus and victim != focus:
+				if view.is_assist(e, focus):
+					assist = true
+				else:
+					_dots.append([t, i])
+					continue
+			# Ein Angriff tötet mehrere: Täter oben nur einmal, Opfer unten nebeneinander.
+			var prev = last_top.get(killer) if killer > 0 else null
+			if prev != null and absf(t - float(prev[0])) <= MULTI_KILL_WINDOW:
+				var pm: Control = prev[1]
+				pm.set_meta("entries", (pm.get_meta("entries", []) as Array) + [i])
+				if big:
+					var pst: StyleBoxFlat = pm.get_meta("style")
+					pst.set_border_width_all(3)
 			else:
-				_dots.append([t, i])
+				var top: Control = view.make_marker(i, killer, cause, big, streak, names)
+				top.set_meta("entries", [i])
+				if assist:
+					top.set_meta("assist", true)
+				_add(top, t, 0, i)
+				if killer > 0:
+					last_top[killer] = [t, top]
+			var bottom: Control = view.make_marker(i, victim, cause, big, 0, names)
+			if assist:
+				bottom.set_meta("assist", true)
+			_add(bottom, t, 1, i)
 		resized.connect(_layout)
 		_layout()
 		# Label-Größen stehen erst nach dem ersten Frame fest.
@@ -630,12 +648,17 @@ class Track extends Control:
 		return pad + clampf(t / maxf(1.0, length), 0.0, 1.0) * maxf(1.0, size.x - pad * 2.0)
 
 	func _layout() -> void:
+		var right_edge := [-INF, -INF]   # je Spur: rechter Rand des letzten Markers
 		for m in _markers:
 			var c: Control = m[0]
 			var ms: Vector2 = c.get_combined_minimum_size()
 			c.size = ms
-			var y := 4.0 + (TRACK_H - ms.y) * 0.5 if int(m[2]) == 0 else TRACK_H + 14.0 + (TRACK_H - ms.y) * 0.5
-			c.position = Vector2(_x_for(float(m[1])) - ms.x * 0.5, y)
+			var lane := int(m[2])
+			var y := 4.0 + (TRACK_H - ms.y) * 0.5 if lane == 0 else TRACK_H + 14.0 + (TRACK_H - ms.y) * 0.5
+			# Gleichzeitige Tode nicht übereinander, sondern nebeneinander.
+			var x := maxf(_x_for(float(m[1])) - ms.x * 0.5, float(right_edge[lane]) + 3.0)
+			c.position = Vector2(x, y)
+			right_edge[lane] = x + ms.x
 		queue_redraw()
 
 	func update_highlight(selected: int) -> void:
@@ -646,7 +669,7 @@ class Track extends Control:
 			var assist: bool = c.has_meta("assist")
 			c.modulate.a = (0.6 if assist else 1.0) if on else 0.22
 			var st: StyleBoxFlat = c.get_meta("style")
-			if int(m[3]) == selected:
+			if int(m[3]) == selected or (c.get_meta("entries", []) as Array).has(selected):
 				st.bg_color = Color(0.35, 0.3, 0.12, 1.0)
 				c.scale = Vector2(1.18, 1.18)
 				c.pivot_offset = c.size * 0.5
