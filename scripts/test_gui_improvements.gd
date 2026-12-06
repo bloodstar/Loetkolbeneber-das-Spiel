@@ -203,6 +203,9 @@ func _ready() -> void:
 	main.hud.add_kill_feed_entry({"killer": 1, "victim": 2, "cause": "shot", "assists": [{"slot": 2, "pct": 30}], "revenge": true, "streak": 2})
 	await _wait(0.1)
 	await _shot("11_feed_assist")
+	# Ein Angriff, zwei Opfer: oben ein Täter-Marker, unten zwei Opfer nebeneinander.
+	KL.add({"round": 2, "t": 11.0, "killer": 1, "victim": 2, "cause": cid, "streak": 1, "recap": []})
+	KL.add({"round": 2, "t": 11.1, "killer": 1, "victim": 3, "cause": cid, "streak": 2, "recap": []})
 	KL.add({"round": 2, "t": 17.0, "killer": 0, "victim": 2, "cause": "laser", "streak": 0, "recap": []})
 	KL.begin_round("Wüstenruine")
 	KL.add({"round": 3, "t": 12.0, "killer": 1, "victim": 2, "cause": "obj:crate", "streak": 1, "recap": [], "revenge": true, "assists": [{"slot": 2, "pct": 10}]})
@@ -216,6 +219,22 @@ func _ready() -> void:
 	main.hud._kill_log_view._set_focus(1)
 	await _wait(0.2)
 	await _shot("9_killlog_p1")
+	var tracks: Array = main.hud._kill_log_view._tracks
+	var r2 = tracks[1] if tracks.size() > 1 else null
+	var tops := 0
+	var bottoms := 0
+	if r2 != null:
+		for m in r2._markers:
+			if int(m[1] * 10) in [110, 111]:
+				if int(m[2]) == 0: tops += 1
+				else: bottoms += 1
+	_check(tops == 1 and bottoms == 2, "Mehrfach-Kill: 1 Täter oben, 2 Opfer unten (%d/%d)" % [tops, bottoms])
+	if r2 != null:
+		var victims: Array = []
+		for m in r2._markers:
+			if int(m[2]) == 1 and float(m[1]) > 10.9 and float(m[1]) < 11.2:
+				victims.append(m[0])
+		_check(victims.size() == 2 and not Rect2(victims[0].position, victims[0].size).intersects(Rect2(victims[1].position, victims[1].size)), "Opfer-Marker überlappen nicht")
 	main.hud._kill_log_view._set_category("env")
 	await _wait(0.1)
 	_check(main.hud._kill_log_view._visible_indices().size() == 2, "Filter P1 + Umgebung = 2 Einträge (Lava, Kiste)")
