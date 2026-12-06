@@ -322,7 +322,8 @@ func _build_rows() -> void:
 		track.build()
 
 ## Marker einer Spur: Icon (Held oder Ursache) mit Rahmen in der Spielerfarbe.
-func make_marker(entry_index: int, slot: int, cause: String, big: bool, streak: int) -> Control:
+## with_name: zusätzlich Name des Gegners und kleines Ursachen-Icon (Spieler-Filter).
+func make_marker(entry_index: int, slot: int, cause: String, big: bool, streak: int, with_name: bool = false) -> Control:
 	var holder := PanelContainer.new()
 	holder.mouse_filter = Control.MOUSE_FILTER_STOP
 	holder.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -365,7 +366,22 @@ func make_marker(entry_index: int, slot: int, cause: String, big: bool, streak: 
 		rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		holder.add_child(rect)
+		if with_name and slot > 0:
+			var hb := HBoxContainer.new()
+			hb.add_theme_constant_override("separation", 3)
+			hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			hb.add_child(rect)
+			var nl := Label.new()
+			nl.text = _short_name(slot)
+			nl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			nl.add_theme_font_size_override("font_size", UiTheme.FS_XXS)
+			nl.add_theme_color_override("font_color", _player_color(slot).lightened(0.25))
+			nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			hb.add_child(nl)
+			hb.add_child(_small_cause_icon(cause, size_px - 12.0))
+			holder.add_child(hb)
+		else:
+			holder.add_child(rect)
 	else:
 		var l := Label.new()
 		l.text = text if text != "" else "?"
@@ -383,6 +399,33 @@ func make_marker(entry_index: int, slot: int, cause: String, big: bool, streak: 
 			select_entry(entry_index)
 	)
 	return holder
+
+## Kleines Ursachen-Symbol hinter dem Namen: Fähigkeits-Icon, Karten-Icon oder Kurztext.
+func _small_cause_icon(cause: String, px: float) -> Control:
+	var card: CardData = CardDatabase.get_card(cause.substr(5)) if cause.begins_with("card:") else null
+	if card != null:
+		var ci := CardIcon.new()
+		ci.setup(card, px, false)
+		ci.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return ci
+	var tex := _cause_texture(cause)
+	if tex != null:
+		var r := TextureRect.new()
+		r.texture = tex
+		r.custom_minimum_size = Vector2(px, px)
+		r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if cause.ends_with(":ult"):
+			r.modulate = UiTheme.GOLD.lightened(0.4)
+		return r
+	var l := Label.new()
+	l.text = HUD.kill_cause_short(cause)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", UiTheme.FS_XXS)
+	l.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
 
 func _cause_texture(cause: String) -> Texture2D:
 	if cause.begins_with("hero:"):
@@ -555,12 +598,12 @@ class Track extends Control:
 				_add(view.make_marker(i, killer if killer != victim else 0, cause, big, streak), t, 0, i)
 				_add(view.make_marker(i, victim, cause, big, 0), t, 1, i)
 			elif killer == focus and victim != focus:
-				_add(view.make_marker(i, victim, cause, big, streak), t, 0, i)
+				_add(view.make_marker(i, victim, cause, big, streak, true), t, 0, i)
 			elif victim == focus:
-				_add(view.make_marker(i, killer if killer != victim else 0, cause, big, 0), t, 1, i)
+				_add(view.make_marker(i, killer if killer != victim else 0, cause, big, 0, true), t, 1, i)
 			elif view.is_assist(e, focus):
 				# Mithilfe: kleiner, halb durchsichtig in der Kill-Spur.
-				var m: Control = view.make_marker(i, victim, cause, false, 0)
+				var m: Control = view.make_marker(i, victim, cause, false, 0, true)
 				m.set_meta("assist", true)
 				m.scale = Vector2(0.75, 0.75)
 				_add(m, t, 0, i)
