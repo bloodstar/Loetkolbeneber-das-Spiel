@@ -845,7 +845,7 @@ func _crush_players(landed: Array, count: int) -> void:
 		var side := signf(p.x - (float(x0 + x1) * 0.5 * V))
 		if side == 0.0:
 			side = 1.0
-		player.take_damage(CRUSH_DAMAGE * clampf(float(count) / 30.0, 0.4, 1.0), Vector2(side * 220.0, -140.0))
+		Player.damage_with_cause(player, CRUSH_DAMAGE * clampf(float(count) / 30.0, 0.4, 1.0), Vector2(side * 220.0, -140.0), "crush")
 		carve((player as Node2D).global_position, 24.0)
 
 # --- Darstellung, Tiefe, Kollision ---------------------------------------------

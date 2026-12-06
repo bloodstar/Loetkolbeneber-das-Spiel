@@ -79,6 +79,39 @@ var _kill_feed: VBoxContainer = null
 const KILL_FEED_MAX: int = 5
 const KILL_FEED_LIFETIME: float = 5.0
 const KILL_FEED_FADE: float = 0.6
+# Todesursachen (Player.last_hit_cause): [Kurzform hinter "X besiegt Y",
+# Satz ohne Schützen]. "name:<Text>" zeigt den Text direkt (Fähigkeitsname),
+# "horde:<art>" den Namen des Horden-Gegners, "obj:<skript>" ein Objekt.
+const KILL_CAUSES: Dictionary = {
+	"shot": ["Schuss", "wurde erschossen"],
+	"melee": ["Nahkampf", "wurde niedergestreckt"],
+	"chain": ["Kettenblitz", "wurde vom Kettenblitz erwischt"],
+	"dash": ["Dash", "wurde umgerannt"],
+	"ability": ["Fähigkeit", "wurde von einer Fähigkeit erwischt"],
+	"ult": ["Ulti", "wurde von einer Ulti erwischt"],
+	"explosion": ["Explosion", "ist explodiert"],
+	"effect": ["Folgeschaden", "ist an Folgeschaden gestorben"],
+	"reflect": ["Rückstoßschaden", "hat sich am Dornenpanzer verletzt"],
+	"time_stop": ["Zeitstopp", "wurde im Zeitstopp zerlegt"],
+	"poison": ["Gift", "ist an Gift gestorben"],
+	"burn": ["Feuer", "ist verbrannt"],
+	"self": ["Eigentor", "hat sich selbst erwischt"],
+	"lava": ["Lava", "ist in der Lava verglüht"],
+	"zone": ["Zone", "wurde von der Zone verschlungen"],
+	"laser": ["Laser", "wurde vom Laser gegrillt"],
+	"orbital": ["Orbitalschlag", "wurde vom Orbitalschlag getroffen"],
+	"meteor": ["Meteor", "wurde von einem Meteor erschlagen"],
+	"crush": ["Zerquetscht", "wurde von Blöcken zerquetscht"],
+	"spikes": ["Stacheln", "ist in die Stacheln gefallen"],
+	"rubber_wall": ["Gummiwand", "ist an der Gummiwand zerschellt"],
+	"scroll": ["Bildrand", "wurde vom Bildrand erwischt"],
+	"jellyfish": ["Weltraumqualle", "wurde von einer Weltraumqualle erwischt"],
+	"obj:crate": ["Kiste", "wurde von einer Kiste erschlagen"],
+	"obj:barrel": ["Fass", "wurde von einem Fass überrollt"],
+	"obj:rolling_ball": ["Kugel", "wurde von einer Kugel überrollt"],
+	"obj:asteroid": ["Asteroid", "wurde von einem Asteroiden getroffen"],
+	"object": ["Objekt", "wurde erschlagen"],
+}
 
 # Roter Bildschirmrand bei wenig Leben (nur wenn genau ein Eber lokal spielt;
 # bei mehreren pulsiert stattdessen nur der Rahmen der jeweiligen Leiste).
@@ -313,7 +346,7 @@ func _build_kill_feed() -> void:
 ## Neuer Eintrag im Killfeed. killer_slot 0 = kein Spieler (Umgebung, Gegner
 ## im Horden-Modus, Selbstverschulden). Host und offline rufen das aus
 ## main._on_player_died auf, Clients über NetworkManager.kill_feed_received.
-func add_kill_feed(killer_slot: int, victim_slot: int) -> void:
+func add_kill_feed(killer_slot: int, victim_slot: int, cause: String = "") -> void:
 	if _kill_feed == null or not GameSettings.show_kill_feed or victim_slot < 1:
 		return
 	var entry := PanelContainer.new()
@@ -340,14 +373,58 @@ func add_kill_feed(killer_slot: int, victim_slot: int) -> void:
 		_add_feed_name(row, killer_slot)
 		_add_feed_text(row, "besiegt", UiTheme.TEXT_MUTED)
 		_add_feed_name(row, victim_slot)
+		var short := kill_cause_short(cause)
+		if short != "":
+			_add_feed_text(row, "· " + short, _kill_cause_color(cause))
 	else:
 		_add_feed_name(row, victim_slot)
-		_add_feed_text(row, "ist gefallen", UiTheme.TEXT_MUTED)
+		_add_feed_text(row, kill_cause_sentence(cause), UiTheme.TEXT_MUTED)
 	_kill_feed.add_child(entry)
 	while _kill_feed.get_child_count() > KILL_FEED_MAX:
 		var oldest := _kill_feed.get_child(0)
 		_kill_feed.remove_child(oldest)
 		oldest.queue_free()
+
+static func kill_cause_short(cause: String) -> String:
+	if cause.begins_with("name:"):
+		return cause.substr(5)
+	if cause.begins_with("horde:"):
+		return _horde_enemy_name(cause.substr(6))
+	if KILL_CAUSES.has(cause):
+		return str(KILL_CAUSES[cause][0])
+	if cause.begins_with("obj:"):
+		return str(KILL_CAUSES["object"][0])
+	return ""
+
+static func kill_cause_sentence(cause: String) -> String:
+	if cause.begins_with("name:"):
+		return "wurde von %s erwischt" % cause.substr(5)
+	if cause.begins_with("horde:"):
+		return "wurde von %s erwischt" % _horde_enemy_name(cause.substr(6))
+	if KILL_CAUSES.has(cause):
+		return str(KILL_CAUSES[cause][1])
+	if cause.begins_with("obj:"):
+		return str(KILL_CAUSES["object"][1])
+	return "ist gefallen"
+
+static func _horde_enemy_name(kind: String) -> String:
+	var def: Variant = HordeDefs.ENEMIES.get(kind, null)
+	if def is Dictionary:
+		return str((def as Dictionary).get("name", kind))
+	return kind.capitalize()
+
+# Umgebung orange, Elemente in ihrer Farbe, Waffen und Fähigkeiten hellgrau.
+static func _kill_cause_color(cause: String) -> Color:
+	match cause:
+		"lava", "burn", "meteor", "orbital", "laser":
+			return Color(1.0, 0.55, 0.25)
+		"poison":
+			return Color(0.55, 0.95, 0.35)
+		"zone", "crush", "spikes", "rubber_wall", "scroll", "jellyfish", "object":
+			return Color(1.0, 0.7, 0.35)
+	if cause.begins_with("obj:") or cause.begins_with("horde:"):
+		return Color(1.0, 0.7, 0.35)
+	return Color(0.82, 0.86, 0.92)
 
 func _add_feed_name(row: HBoxContainer, slot: int) -> void:
 	var hero_id := Global.get_player_hero_id(slot)

@@ -60,7 +60,9 @@ static func check_players(body: RigidBody2D, velocity_before: Vector2, cooldowns
 		var damage := clampf((closing - SPEED_OFFSET) / SPEED_PER_DAMAGE * damage_mult, MIN_DAMAGE, max_damage)
 		var push := dir * minf(closing * 0.55 * knockback_mult, MAX_KNOCKBACK) + Vector2(0.0, -150.0)
 		var src: Node = source if is_instance_valid(source) else null
-		player.take_damage(damage, push, src)
+		var script: Script = body.get_script()
+		var cause := ("obj:" + script.resource_path.get_file().get_basename()) if script != null else "object"
+		Player.damage_with_cause(player, damage, push, cause, src)
 		SoundManager.play_sound("hit", 0.28, 1.0)
 		hits += 1
 	return hits

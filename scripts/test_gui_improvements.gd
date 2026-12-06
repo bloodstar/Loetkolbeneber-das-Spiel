@@ -124,6 +124,32 @@ func _ready() -> void:
 	await _shot("5_killfeed_eintraege")
 	main.hud.clear_kill_feed()
 	await _wait(0.05)
+	# Todesursachen
+	foe.last_hit_cause = ""
+	Player.damage_with_cause(foe, 1.0, Vector2.ZERO, "lava")
+	_check(foe.last_hit_cause == "lava", "Lava-Ursache gemerkt (%s)" % foe.last_hit_cause)
+	Player.damage_with_cause(foe, 1.0, Vector2.ZERO, "laser")
+	_check(foe.last_hit_cause == "laser", "Laser-Ursache gemerkt")
+	foe.take_damage(1.0, Vector2.ZERO, vamp)
+	_check(foe.last_hit_cause == "attack", "Angriff ohne Ursache = attack (%s)" % foe.last_hit_cause)
+	vamp._ability_hit(foe, 1.0, Vector2.ZERO)
+	_check(foe.last_hit_cause == "ability", "Fähigkeit erkannt (%s)" % foe.last_hit_cause)
+	foe.pending_damage_cause = "poison"
+	foe.take_damage(1.0)
+	_check(foe.last_hit_cause == "poison", "Gift erkannt")
+	_check(foe.pending_damage_cause == "", "Ursache wird nach dem Treffer gelöscht")
+	_check(HUD.kill_cause_sentence("lava") == "ist in der Lava verglüht", "Lava-Satz")
+	_check(HUD.kill_cause_sentence("obj:crate").contains("Kiste"), "Kisten-Satz")
+	_check(HUD.kill_cause_sentence("horde:wolf").contains("Wolf"), "Horden-Satz")
+	_check(main._killer_specific_cause(vamp, "attack") == "melee", "Nahkämpfer: attack = Nahkampf")
+	main.hud.add_kill_feed(1, 2, "lava")
+	main.hud.add_kill_feed(0, 1, "laser")
+	main.hud.add_kill_feed(1, 2, "name:Blutbersten")
+	main.hud.add_kill_feed(0, 2, "obj:crate")
+	await _wait(0.1)
+	await _shot("6_ursachen")
+	main.hud.clear_kill_feed()
+	await _wait(0.05)
 	# Killfeed
 	foe.current_shield = 0.0
 	foe.is_invulnerable = false

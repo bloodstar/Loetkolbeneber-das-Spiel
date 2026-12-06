@@ -979,6 +979,10 @@ var _powerup_aura_front: Node2D = null
 # zurückliegender Treffer einen späteren Umgebungstod gutschreibt.
 var last_damage_source: Player = null
 var last_damage_timer: float = 0.0
+# Killfeed: Ursache des nächsten take_damage-Aufrufs (von Gefahrenquellen über
+# damage_with_cause gesetzt) und des letzten Treffers, der Schaden machte.
+var pending_damage_cause: String = ""
+var last_hit_cause: String = ""
 
 # Countdown: Eingaben sind erst nach dem Start-Countdown erlaubt.
 var control_enabled: bool = true
@@ -2817,7 +2821,7 @@ func _melee_strike(dir: Vector2, power: float) -> void:
 			damage *= 1.0 + melee_execute_bonus
 		var was_blocking: bool = p.is_blocking
 		var before: float = p.current_health + p.current_shield
-		p.take_damage(damage, push * knockback, self)
+		Player.damage_with_cause(p, damage, push * knockback, "melee", self)
 		dealt += maxf(0.0, before - (maxf(p.current_health, 0.0) + p.current_shield))
 		if hunt_timer > 0.0:
 			if dealt > 0.0:
@@ -2885,7 +2889,7 @@ func _melee_chain_lightning(hit_targets: Array, damage: float) -> float:
 			break
 		var target_pos: Vector2 = best.global_position
 		var before: float = best.current_health + best.current_shield
-		best.take_damage(damage, Vector2.ZERO, self)
+		Player.damage_with_cause(best, damage, Vector2.ZERO, "chain", self)
 		best.apply_stun(maxf(0.15, melee_stun), self)
 		# Rücksprung aufs selbe Ziel: Bogen vom Eber aus, sonst wäre er unsichtbar.
 		var arc_from: Vector2 = global_position if is_return else from_pos
@@ -4045,7 +4049,7 @@ func _ignis_dash_blast() -> void:
 		var dir: Vector2 = p.global_position - global_position
 		if dir.length_squared() < 1.0:
 			dir = dash_dir
-		p.take_damage(IGNISEVO_DASH_BLAST_DAMAGE * powerup_damage_mult, dir.normalized() * IGNISEVO_DASH_BLAST_KNOCKBACK, self)
+		Player.damage_with_cause(p, IGNISEVO_DASH_BLAST_DAMAGE * powerup_damage_mult, dir.normalized() * IGNISEVO_DASH_BLAST_KNOCKBACK, "dash", self)
 
 # Spore/Ignis-Spuren und Dash-Effekte lesen dash_effect_mult; Ignis nutzt ihn
 # für die Dauer der Feuerspur.
@@ -4153,7 +4157,7 @@ func _klinge_dash_tick() -> void:
 		_dash_hit.append(p)
 		var data := Global.get_melee_weapon_data(melee_weapon)
 		var dmg := float(data["damage"]) * melee_damage_mult * powerup_damage_mult * KLINGE_DASH_DAMAGE_MULT * dash_effect_mult
-		p.take_damage(dmg, dash_dir * 160.0, self)
+		Player.damage_with_cause(p, dmg, dash_dir * 160.0, "dash", self)
 		_spawn_blade_hit_spark(p.global_position + lift_of(p))
 		if _dash_hit.size() == 1:
 			_klinge_dash_refund()
@@ -4186,7 +4190,7 @@ func _bastion_ram_tick() -> void:
 	for p in _opponents_within(front, 34.0 * size + MELEE_BODY_RADIUS):
 		if not _dash_hit.has(p):
 			_dash_hit.append(p)
-			p.take_damage(BASTION_RAM_DAMAGE * powerup_damage_mult * dash_effect_mult, Vector2.ZERO, self)
+			Player.damage_with_cause(p, BASTION_RAM_DAMAGE * powerup_damage_mult * dash_effect_mult, Vector2.ZERO, "dash", self)
 			_spawn_blade_hit_spark(p.global_position + lift_of(p))
 		p.velocity = dash_dir * _dash_speed_now
 		p.knockback_timer = maxf(p.knockback_timer, 0.12)
@@ -5328,6 +5332,7 @@ func release_time_freeze() -> void:
 		return
 	_fx("ring", NetFx.with_sound(NetFx.ring_args(global_position, Color(1.0, 0.82, 0.38, 0.95),
 		0.8, clampf(stored / 6.0, 3.0, 14.0), 0.3, 0.35), "explosion", 0.15, 0.0))
+	pending_damage_cause = "time_stop"
 	take_damage(stored, kb, by if is_instance_valid(by) else null)
 
 # Gestauter Schaden, den ein Eingefrorener gerade gesammelt hat.
@@ -5925,6 +5930,9 @@ static func base_shield_regen_delay(hero_id: String) -> float:
 	return SHIELD_REGEN_DELAY_BASTION if hero_id == "bastion" else SHIELD_REGEN_DELAY
 
 func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null, is_reflected: bool = false) -> void:
+	# Ursache sofort abholen, damit sie nicht an einem späteren Treffer hängt.
+	var cause := pending_damage_cause
+	pending_damage_cause = ""
 	# In Team-Modi gibt es kein Freundschaftsfeuer. Das gilt auch für
 	# Flächenfähigkeiten und Explosionen, deren Quelle ein Spieler ist.
 	if is_instance_valid(source) and source is Player and source != self and source.team_id == team_id:
@@ -6021,6 +6029,7 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 		source.register_vampire_hit(self)
 
 	if effective_damage > 0.0:
+		last_hit_cause = _resolve_damage_cause(cause, source, is_reflected)
 		damage_received.emit(effective_damage, source, "hit")
 		if Global.get_player_hero_id(player_index) == "zeitschlaeger":
 			_zeit_damage_log.append([_zeit_clock, effective_damage])
@@ -6060,6 +6069,45 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 		if _try_martyr_detonate():
 			return
 		_die()
+
+# Schaden mit Ursache für den Killfeed (Lava, Laser, Schuss ...). Ziele ohne
+# Ursachen-Feld (Horden-Gegner, Piñata) bekommen den Schaden ganz normal.
+static func damage_with_cause(target, amount: float, knockback: Vector2, cause: String, src = null, is_reflected: bool = false) -> void:
+	if not is_instance_valid(target):
+		return
+	if not is_instance_valid(src):
+		src = null
+	var has_field: bool = "pending_damage_cause" in target
+	if has_field:
+		target.pending_damage_cause = cause
+	target.take_damage(amount, knockback, src, is_reflected)
+	if has_field and is_instance_valid(target):
+		target.pending_damage_cause = ""
+
+# Ursache eines Treffers. Ausdrücklich gesetzte Ursachen gewinnen, sonst wird
+# sie aus der Quelle abgeleitet. Die Texte dazu stehen in HUD.KILL_CAUSES.
+func _resolve_damage_cause(cause: String, source, is_reflected: bool) -> String:
+	if is_reflected:
+		return "reflect"
+	if is_instance_valid(source) and source is Player:
+		if source == self:
+			return "self" if cause == "" or cause == "shot" or cause == "explosion" else cause
+		if source.dealing_ability_damage:
+			return "ability"
+		if cause != "":
+			return cause
+		if source.dealing_side_damage:
+			return "effect"
+		return "attack"
+	if cause != "":
+		return cause
+	if is_instance_valid(source):
+		if source is HordeEnemy:
+			return "horde:" + str(source.kind)
+		if source is SpaceMonster:
+			return "jellyfish"
+		return "object"
+	return ""
 
 # Reflexionsanteil inklusive Rache-Bonus bei niedrigem Leben, gedeckelt.
 func get_current_reflect_percent() -> float:
@@ -7243,6 +7291,7 @@ func _handle_timers(delta: float) -> void:
 			var plague_bonus := ElementReactions.poison_tick_bonus(self)
 			poison_ticks_left -= 1
 			_in_dot_tick = true
+			pending_damage_cause = "poison"
 			take_damage(poison_damage_per_tick + plague_bonus)
 			_in_dot_tick = false
 			_fx("sound", {"snd": ["poison", 0.2, POISON_TICK_VOLUME_DB]})
@@ -7255,6 +7304,7 @@ func _handle_timers(delta: float) -> void:
 			burn_tick_timer = 0.0
 			burn_ticks_left -= 1
 			_in_dot_tick = true
+			pending_damage_cause = "burn"
 			take_damage(burn_taken_per_tick)
 			_in_dot_tick = false
 			ElementReactions.on_burn_tick(self)

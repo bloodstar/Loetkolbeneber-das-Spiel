@@ -788,7 +788,7 @@ func _process(delta: float) -> void:
 		if lava_surface < INF:
 			for p in players:
 				if is_instance_valid(p) and p.global_position.y > lava_surface:
-					p.take_damage(40.0 * delta, Vector2(0, -100.0))
+					Player.damage_with_cause(p, 40.0 * delta, Vector2(0, -100.0), "lava")
 
 	if is_network_host and NetworkManager.has_clients() and Global.current_state == Global.GameState.PLAYING:
 		# Echtzeit, damit Clients in der Zeitlupe nicht seltener Updates bekommen.
@@ -973,14 +973,33 @@ func _survivor_hp_ratios() -> Dictionary:
 # Killfeed-Eintrag für einen Tod (Host/offline), Clients bekommen ihn per RPC.
 func _report_kill_feed(dead_player_index: int) -> void:
 	var killer_slot := 0
+	var cause := ""
 	var dead_player := get_player(dead_player_index)
 	if dead_player != null and is_instance_valid(dead_player):
+		cause = dead_player.last_hit_cause
 		var killer := dead_player.last_damage_source
 		if killer != null and is_instance_valid(killer) and killer.player_index != dead_player_index:
 			killer_slot = killer.player_index
-	hud.add_kill_feed(killer_slot, dead_player_index)
+			cause = _killer_specific_cause(killer, cause)
+	hud.add_kill_feed(killer_slot, dead_player_index, cause)
 	if Global.network_mode:
-		NetworkManager.send_kill_feed(killer_slot, dead_player_index)
+		NetworkManager.send_kill_feed(killer_slot, dead_player_index, cause)
+
+# Angriff/Fähigkeit des Schützen genauer benennen: Name der zuletzt
+# gezündeten Fähigkeit bzw. Ulti; "attack" je nach Held Schuss oder Nahkampf.
+func _killer_specific_cause(killer: Player, cause: String) -> String:
+	match cause:
+		"ability":
+			# Fähigkeit und Ulti melden beide "ability". Was zuletzt gezündet
+			# wurde, hat den Schaden sehr wahrscheinlich gemacht.
+			var since_ability := killer.ability_max_cooldown - killer.ability_timer if killer.ability_timer > 0.0 else INF
+			var since_ult := killer.ult_max_cooldown - killer.ult_timer if killer.has_ult() and killer.ult_timer > 0.0 else INF
+			if since_ult < since_ability:
+				return ("name:" + killer.ult_name) if killer.ult_name != "" else "ult"
+			return ("name:" + killer.ability_name) if killer.ability_name != "" else cause
+		"attack":
+			return "melee" if killer.is_melee else "shot"
+	return cause
 
 func _start_kill_cam(winner: int, award_survival: bool, point: Vector2, killer: Player) -> void:
 	kill_cam_active = true

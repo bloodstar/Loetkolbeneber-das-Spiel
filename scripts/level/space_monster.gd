@@ -148,7 +148,7 @@ func _check_contacts() -> void:
 		_hit_cooldowns[key] = CONTACT_COOLDOWN
 		var dir := offset.normalized() if offset.length() > 0.1 else Vector2.UP
 		var dmg := LUNGE_DAMAGE if state == State.LUNGE else CONTACT_DAMAGE
-		p.take_damage(dmg, dir * CONTACT_KNOCKBACK)
+		Player.damage_with_cause(p, dmg, dir * CONTACT_KNOCKBACK, "jellyfish")
 		SoundManager.play_sound("hit", 0.25, 0.0)
 		if state == State.LUNGE:
 			velocity = -dir * 120.0

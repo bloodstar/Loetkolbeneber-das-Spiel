@@ -214,7 +214,7 @@ func _enforce_edges(delta: float) -> void:
 			var dmg := EDGE_DAMAGE
 			if depth > CRUSH_DEPTH or (p.is_on_wall() and not ArenaMode.active):
 				dmg = CRUSH_DAMAGE
-			p.take_damage(dmg * delta, Vector2.ZERO)
+			Player.damage_with_cause(p, dmg * delta, Vector2.ZERO, "scroll")
 			var key := p.get_instance_id()
 			if float(_plasma_cd.get(key, 0.0)) <= 0.0:
 				_plasma_cd[key] = PLASMA_INTERVAL

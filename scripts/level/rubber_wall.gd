@@ -57,7 +57,7 @@ func _physics_process(delta: float) -> void:
 		var t := float(_damage_timers.get(id, 0.0)) - delta
 		if t <= 0.0:
 			var contact := _edge_contact(body.global_position)
-			body.take_damage(damage, dir * 140.0)
+			Player.damage_with_cause(body, damage, dir * 140.0, "rubber_wall")
 			_damage_timers[id] = damage_interval
 			NetFx.emit(get_parent(), "plasma", NetFx.with_sound(contact, "bounce", 0.15, -2.0))
 			if not is_instance_valid(body):
