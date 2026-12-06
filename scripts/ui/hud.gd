@@ -9,6 +9,8 @@ signal continue_requested
 
 const RadarChartScript = preload("res://scripts/ui/radar_chart.gd")
 const KillFeedAbilityMedia = preload("res://scripts/ui/ability_media.gd")
+const KillLogData = preload("res://scripts/kill_log.gd")
+const KillLogViewScript = preload("res://scripts/ui/kill_log_view.gd")
 const AbilityBarScript = preload("res://scripts/ui/ability_bar.gd")
 
 @onready var player_boxes: HBoxContainer = $Top/PlayerBoxes
@@ -62,6 +64,8 @@ var _overview_scroll: ScrollContainer = null
 var _overview_content: VBoxContainer = null
 var _overview_tabs: HBoxContainer = null
 var _overview_button: Button = null
+var _kill_log_button: Button = null
+var _kill_log_view: Control = null
 var _tab_content: VBoxContainer = null
 var _tab_refresh_timer: float = 0.0
 # Ohne Blind Pick lassen sich im Tab-Overlay auch andere Spieler ansehen.
@@ -195,6 +199,8 @@ func _process(delta: float) -> void:
 
 	if _overview != null and _overview.visible and not game_over_panel.visible:
 		_overview.visible = false
+	if _kill_log_view != null and _kill_log_view.visible and not game_over_panel.visible:
+		_kill_log_view.visible = false
 	if _tab_overlay == null:
 		return
 	var wants_overlay := Input.is_physical_key_pressed(KEY_TAB) and _can_show_tab_overlay()
@@ -352,12 +358,20 @@ func _build_kill_feed() -> void:
 ## im Horden-Modus, Selbstverschulden). Host und offline rufen das aus
 ## main._on_player_died auf, Clients über NetworkManager.kill_feed_received.
 func add_kill_feed(killer_slot: int, victim_slot: int, cause: String = "") -> void:
+	add_kill_feed_entry({"killer": killer_slot, "victim": victim_slot, "cause": cause})
+
+## Eintrag aus dem Kill-Log (kill_log.gd) im Killfeed anzeigen, mit Tooltip
+## (letzter Treffer + Rückblick) und Serien-Zusatz.
+func add_kill_feed_entry(data: Dictionary) -> void:
+	var killer_slot := int(data.get("killer", 0))
+	var victim_slot := int(data.get("victim", 0))
 	if _kill_feed == null or not GameSettings.show_kill_feed or victim_slot < 1:
 		return
 	var entry := PanelContainer.new()
-	entry.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	entry.mouse_filter = Control.MOUSE_FILTER_PASS
 	entry.size_flags_horizontal = Control.SIZE_SHRINK_END
 	entry.set_meta("age", 0.0)
+	entry.tooltip_text = kill_tooltip(data)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.03, 0.04, 0.07, 0.72)
 	style.set_corner_radius_all(5)
@@ -370,10 +384,21 @@ func add_kill_feed(killer_slot: int, victim_slot: int, cause: String = "") -> vo
 		style.set_border_width_all(1)
 		style.border_color = Color(UiTheme.GOLD.r, UiTheme.GOLD.g, UiTheme.GOLD.b, 0.8)
 	entry.add_theme_stylebox_override("panel", style)
+	entry.add_child(build_kill_row(data))
+	_kill_feed.add_child(entry)
+	while _kill_feed.get_child_count() > KILL_FEED_MAX:
+		var oldest := _kill_feed.get_child(0)
+		_kill_feed.remove_child(oldest)
+		oldest.queue_free()
+
+## Zeile "X besiegt Y · Ursache" bzw. "Y <Satz>" (Killfeed und Kill-Log-Liste).
+func build_kill_row(data: Dictionary) -> HBoxContainer:
+	var killer_slot := int(data.get("killer", 0))
+	var victim_slot := int(data.get("victim", 0))
+	var cause := str(data.get("cause", ""))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 5)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	entry.add_child(row)
 	if killer_slot > 0 and killer_slot != victim_slot:
 		_add_feed_name(row, killer_slot)
 		_add_feed_text(row, "besiegt", UiTheme.TEXT_MUTED)
@@ -392,11 +417,59 @@ func add_kill_feed(killer_slot: int, victim_slot: int, cause: String = "") -> vo
 			_add_feed_cause_icon(row, cause)
 		else:
 			_add_feed_text(row, kill_cause_sentence(cause), UiTheme.TEXT_MUTED)
-	_kill_feed.add_child(entry)
-	while _kill_feed.get_child_count() > KILL_FEED_MAX:
-		var oldest := _kill_feed.get_child(0)
-		_kill_feed.remove_child(oldest)
-		oldest.queue_free()
+	var streak_text := KillLogData.streak_label(int(data.get("streak", 0)))
+	if streak_text != "":
+		_add_feed_text(row, streak_text.to_upper() + "!", UiTheme.GOLD)
+	return row
+
+## Tooltip eines Kills: letzter Treffer (Leben/Schild davor, Schaden,
+## Überschaden) und die Treffer der letzten Sekunden.
+static func kill_tooltip(data: Dictionary) -> String:
+	var lines: Array[String] = []
+	var killer_slot := int(data.get("killer", 0))
+	var victim_slot := int(data.get("victim", 0))
+	var cause := str(data.get("cause", ""))
+	if killer_slot > 0 and killer_slot != victim_slot:
+		lines.append("%s besiegt %s" % [Global.get_player_name(killer_slot), Global.get_player_name(victim_slot)])
+	else:
+		lines.append("%s %s" % [Global.get_player_name(victim_slot), kill_cause_sentence(cause)])
+	if data.has("round"):
+		lines.append("Runde %d · %s s%s" % [int(data["round"]), _fmt_num(float(data.get("t", 0.0))),
+			(" · " + str(data["map"])) if str(data.get("map", "")) != "" else ""])
+	if data.has("dmg"):
+		var cause_text := kill_cause_short(cause)
+		lines.append("")
+		lines.append("LETZTER TREFFER%s" % ((": " + cause_text) if cause_text != "" else ""))
+		lines.append("Vorher: %s HP + %s Schild" % [_fmt_num(float(data.get("hp", 0.0))), _fmt_num(float(data.get("sh", 0.0)))])
+		var over := float(data.get("over", 0.0))
+		lines.append("Schaden: %s%s" % [_fmt_num(float(data["dmg"])), ("  (%s Überschaden)" % _fmt_num(over)) if over >= 0.5 else ""])
+	var recap: Array = data.get("recap", [])
+	if recap.size() > 1:
+		lines.append("")
+		lines.append("RÜCKBLICK (letzte %d s)" % int(ceil(float(Player.HIT_LOG_WINDOW_MS) / 1000.0)))
+		for hit in recap:
+			var src := int(hit.get("src", 0))
+			var who := Global.get_player_name(src) if src > 0 else "Umgebung"
+			var what := kill_cause_short(str(hit.get("cause", "")))
+			lines.append("-%s s  %s%s  %s" % [_fmt_num(float(hit.get("ago", 0.0))), who,
+				(" · " + what) if what != "" else "", _fmt_num(float(hit.get("dmg", 0.0)))])
+	var streak_text := KillLogData.streak_label(int(data.get("streak", 0)))
+	if streak_text != "":
+		lines.append("")
+		lines.append(streak_text + "!")
+	return "\n".join(lines)
+
+static func _fmt_num(v: float) -> String:
+	if absf(v - roundf(v)) < 0.05:
+		return "%d" % roundi(v)
+	return ("%.1f" % v).replace(".", ",")
+
+## Farbe eines Spielers für Rahmen (Team-Farbe in Team-Modi, sonst Heldenfarbe).
+static func player_color(slot: int) -> Color:
+	if Global.is_team_mode():
+		return Global.get_team_color(Global.get_team_for_slot(slot))
+	var hero: HeroData = Global.get_hero(Global.get_player_hero_id(slot))
+	return hero.color_tint if hero != null else Color(0.7, 0.75, 0.8)
 
 static func _is_icon_cause(cause: String) -> bool:
 	return cause.begins_with("hero:") or cause.begins_with("card:")
@@ -2176,6 +2249,27 @@ func _ensure_overview_button() -> void:
 		)
 		game_over_vbox.add_child(_overview_button)
 	game_over_vbox.move_child(_overview_button, continue_btn.get_index())
+	if _kill_log_button == null:
+		_kill_log_button = Button.new()
+		_kill_log_button.text = "KILL-LOG · ZEITLEISTE"
+		_kill_log_button.custom_minimum_size = Vector2(320, 44)
+		_kill_log_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_kill_log_button.add_theme_font_size_override("font_size", UiTheme.FS_L)
+		_kill_log_button.pressed.connect(func():
+			SoundManager.play_sound("click")
+			show_kill_log()
+		)
+		game_over_vbox.add_child(_kill_log_button)
+	game_over_vbox.move_child(_kill_log_button, continue_btn.get_index())
+	_kill_log_button.disabled = KillLogData.entries.is_empty()
+
+## Kill-Log-Zeitleiste öffnen (zuerst ungefiltert, alle Kills).
+func show_kill_log(slot: int = 0) -> void:
+	if _kill_log_view == null:
+		_kill_log_view = KillLogViewScript.new()
+		_kill_log_view.setup(self)
+		_tab_layer.add_child(_kill_log_view)
+	_kill_log_view.open(slot)
 
 func _build_overview() -> void:
 	_overview = Control.new()

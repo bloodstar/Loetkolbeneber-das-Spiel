@@ -5,6 +5,7 @@ extends Node2D
 @export var bullet_scene: PackedScene = preload("res://scenes/player/bullet.tscn")
 const LevelModifierManagerClass = preload("res://scripts/level_modifier_manager.gd")
 const FloorLavaOverlayClass = preload("res://scripts/level/floor_lava_overlay.gd")
+const KillLog = preload("res://scripts/kill_log.gd")
 # Wird von der Testszene gesetzt, um das Hauptmenü zu überspringen.
 @export var skip_menu: bool = false
 
@@ -138,6 +139,7 @@ func _ready() -> void:
 	main_menu.start_requested.connect(_on_menu_start_requested)
 	Global.match_over.connect(_on_match_over)
 	Global.match_reset.connect(MatchHonors.reset)
+	Global.match_reset.connect(func(): KillLog.reset())
 	Global.tiebreak_started.connect(_on_tiebreak_started)
 	hud.restart_requested.connect(_on_hud_restart_requested)
 	hud.continue_requested.connect(_on_hud_continue_requested)
@@ -209,7 +211,7 @@ func _ready() -> void:
 	NetworkManager.zone_end_received.connect(_on_network_zone_end)
 	NetworkManager.fx_received.connect(_on_network_fx)
 	NetworkManager.kill_cam_received.connect(_on_network_kill_cam)
-	NetworkManager.kill_feed_received.connect(hud.add_kill_feed)
+	NetworkManager.kill_feed_received.connect(_on_network_kill_feed)
 	NetworkManager.draft_finished_received.connect(_on_network_draft_finished)
 	level_generator.tile_broken.connect(_on_level_tile_broken)
 	level_generator.tiles_fell.connect(_on_level_tiles_fell)
@@ -384,6 +386,7 @@ func _start_fresh_round(forced_seed: int = 0, forced_map_id: String = "", forced
 		modifier_manager.is_replica = is_network_client
 		modifier_manager.start_round_modifiers(active_mods, self, level_generator)
 	PlayerProfile.begin_round(map_id)
+	KillLog.begin_round(Global.get_map_name(map_id))
 	if not is_network_client and not horde and not Global.test_room_active:
 		RoundStats.begin_round(level_seed, map_id, active_mods)
 		AchievementManager.begin_round(active_mods)
@@ -975,15 +978,59 @@ func _report_kill_feed(dead_player_index: int) -> void:
 	var killer_slot := 0
 	var cause := ""
 	var dead_player := get_player(dead_player_index)
+	var entry := {}
+	var t := snappedf(KillLog.round_time(), 0.1)
 	if dead_player != null and is_instance_valid(dead_player):
 		cause = dead_player.last_hit_cause
 		var killer := dead_player.last_damage_source
 		if killer != null and is_instance_valid(killer) and killer.player_index != dead_player_index:
 			killer_slot = killer.player_index
 			cause = _killer_specific_cause(killer, cause)
-	hud.add_kill_feed(killer_slot, dead_player_index, cause)
+		entry = _kill_details(dead_player)
+	entry["round"] = KillLog.round_index
+	entry["t"] = t
+	entry["map"] = KillLog.map_name(KillLog.round_index)
+	entry["killer"] = killer_slot
+	entry["victim"] = dead_player_index
+	entry["cause"] = cause
+	entry["streak"] = KillLog.streak_for(killer_slot, KillLog.round_index, t)
+	KillLog.add(entry)
+	hud.add_kill_feed_entry(entry)
 	if Global.network_mode:
-		NetworkManager.send_kill_feed(killer_slot, dead_player_index, cause)
+		NetworkManager.send_kill_feed(entry)
+
+# Letzter Treffer und Rückblick aus dem Trefferverlauf des Opfers.
+func _kill_details(victim: Player) -> Dictionary:
+	var out := {"recap": []}
+	var log: Array = victim.hit_log
+	if log.is_empty():
+		return out
+	var now := Time.get_ticks_msec()
+	var recap: Array = []
+	for hit in log:
+		var src := int(hit["src"])
+		var hit_cause := str(hit["cause"])
+		var src_player := get_player(src) if src > 0 else null
+		if src_player != null and is_instance_valid(src_player):
+			hit_cause = _killer_specific_cause(src_player, hit_cause)
+		recap.append({
+			"ago": snappedf(float(now - int(hit["ms"])) / 1000.0, 0.1),
+			"src": src,
+			"cause": hit_cause,
+			"dmg": snappedf(float(hit["dmg"]), 0.1),
+		})
+	out["recap"] = recap
+	var last: Dictionary = log[log.size() - 1]
+	out["hp"] = snappedf(float(last["hp"]), 0.1)
+	out["sh"] = snappedf(float(last["sh"]), 0.1)
+	out["dmg"] = snappedf(float(last["raw"]), 0.1)
+	out["over"] = snappedf(maxf(0.0, float(last["raw"]) - float(last["dmg"])), 0.1)
+	return out
+
+# Client: Eintrag vom Host ablegen und anzeigen.
+func _on_network_kill_feed(entry: Dictionary) -> void:
+	KillLog.add(entry)
+	hud.add_kill_feed_entry(entry)
 
 # Angriff/Fähigkeit des Schützen genauer benennen: Name der zuletzt
 # gezündeten Fähigkeit bzw. Ulti; "attack" je nach Held Schuss oder Nahkampf.

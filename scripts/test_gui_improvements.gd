@@ -175,5 +175,42 @@ func _ready() -> void:
 	_check(main.hud._kill_feed.get_child_count() >= 1, "Killfeed-Eintrag nach Kill")
 	await _shot("4_killfeed")
 
+	# Kill-Log: echter Kill hat Details
+	var KL = load("res://scripts/kill_log.gd")
+	_check(KL.entries.size() >= 1, "Kill-Log hat den Kill (%d)" % KL.entries.size())
+	if KL.entries.size() >= 1:
+		var real: Dictionary = KL.entries[KL.entries.size() - 1]
+		_check(real.has("dmg") and real.has("hp") and real.has("recap"), "Eintrag mit letztem Treffer und Rückblick")
+		_check(int(real.get("killer", 0)) == 1 and int(real.get("victim", 0)) == 2, "Schütze/Opfer im Log")
+		_check(HUD.kill_tooltip(real).contains("LETZTER TREFFER"), "Tooltip mit letztem Treffer")
+	_check(KL.streak_for(1, 7, 10.0) == 1, "Serie startet bei 1")
+	# Beispiel-Log für die Zeitleiste
+	KL.reset()
+	KL.begin_round("Grasarena")
+	var cid := "hero:%s:ult" % ID
+	KL.add({"round": 1, "t": 6.2, "killer": 1, "victim": 2, "cause": "melee", "streak": 1, "hp": 30.0, "sh": 0.0, "dmg": 42.0, "over": 12.0,
+		"recap": [{"ago": 2.1, "src": 1, "cause": "shot", "dmg": 20.0}, {"ago": 0.0, "src": 1, "cause": "melee", "dmg": 30.0}]})
+	KL.add({"round": 1, "t": 9.0, "killer": 1, "victim": 2, "cause": cid, "streak": 2, "hp": 12.0, "sh": 0.0, "dmg": 45.0, "over": 33.0, "recap": []})
+	KL.add({"round": 1, "t": 21.5, "killer": 0, "victim": 1, "cause": "lava", "streak": 0, "recap": []})
+	KL.begin_round("Laserlabor")
+	KL.add({"round": 2, "t": 4.0, "killer": 2, "victim": 1, "cause": "card:turm", "streak": 1, "recap": []})
+	KL.add({"round": 2, "t": 17.0, "killer": 0, "victim": 2, "cause": "laser", "streak": 0, "recap": []})
+	KL.begin_round("Wüstenruine")
+	KL.add({"round": 3, "t": 12.0, "killer": 1, "victim": 2, "cause": "obj:crate", "streak": 1, "recap": []})
+	main.hud.game_over_panel.visible = true
+	main.hud.show_kill_log(0)
+	await _wait(0.2)
+	main.hud._kill_log_view.select_entry(1)
+	await _wait(0.1)
+	_check(main.hud._kill_log_view.visible, "Kill-Log-Zeitleiste offen")
+	await _shot("8_killlog_alle")
+	main.hud._kill_log_view._set_focus(1)
+	await _wait(0.2)
+	await _shot("9_killlog_p1")
+	main.hud._kill_log_view._set_category("env")
+	await _wait(0.1)
+	_check(main.hud._kill_log_view._visible_indices().size() == 2, "Filter P1 + Umgebung = 2 Einträge (Lava, Kiste)")
+	await _shot("10_killlog_filter")
+
 	print("[TEST] %s" % ("ALLE OK" if _failed == 0 else "%d FEHLER" % _failed))
 	get_tree().quit(1 if _failed > 0 else 0)
