@@ -150,7 +150,7 @@ func _init_database() -> void:
 	c5.version = 2 # Seltenheit Common -> Rare (Duplikat-Abgleich)
 	c5.title = "Quick Draw"
 	c5.description = "Schneller Abzug.\n+30% Feuerrate, +1 Munition."
-	c5.rarity = "Rare"
+	c5.rarity = "Uncommon"
 	c5.color = Color(0.9, 0.7, 0.2)
 	c5.fire_rate_mult = 0.70 # Cooldown reduced by 30%
 	c5.max_ammo_add = 1
@@ -254,13 +254,13 @@ func _init_database() -> void:
 	# 14. Sonic Dash
 	var c14 = CardData.new()
 	c14.id = "sonic_dash"
-	c14.version = 2 # Seltenheit Rare -> Epic (Duplikat-Abgleich)
+	c14.version = 3 # v3: Dash betäubt statt mehr Tempo (Jochen 2026-12-07)
 	c14.title = "Sonic Dash"
-	c14.description = "Warp-Geschwindigkeit.\n-45% Dash-Abklingzeit, +20% Tempo"
+	c14.description = "Überschallknall.\nWen dein Dash berührt, ist 0,6s betäubt.\n-30% Dash-Abklingzeit"
 	c14.rarity = "Epic"
 	c14.color = Color(0.9, 0.9, 0.2)
-	c14.dash_cooldown_mult = 0.55
-	c14.move_speed_mult = 1.20
+	c14.dash_cooldown_mult = 0.70
+	c14.dash_stun_add = 0.6
 	_register(c14)
 
 	# 15. Piercing Rail
@@ -281,7 +281,7 @@ func _init_database() -> void:
 	c16.version = 2 # Evolution A von Flipper-Modus: +3 Abpraller, +15% Projektilgeschwindigkeit
 	c16.title = "Ricochet Frenzy"
 	c16.description = "Abpraller-Ausbau: Absurder Flipper-Effekt!\n+3 Abpraller, +15% Projektilgeschwindigkeit, +20% Schaden pro Abpraller."
-	c16.rarity = "Epic"
+	c16.rarity = "Rare"
 	c16.color = Color(0.85, 0.2, 0.85)
 	c16.family_id = "flipper_modus"
 	c16.parent_card_id = "flipper_modus"
@@ -309,7 +309,7 @@ func _init_database() -> void:
 	c18.id = "glass_cannon"
 	c18.title = "Glass Cannon"
 	c18.description = "Tödlich aber zerbrechlich.\n+130% Schaden, -40% Max HP, +25% Projektilgeschwindigkeit"
-	c18.rarity = "Epic"
+	c18.rarity = "Rare"
 	c18.color = Color(0.95, 0.1, 0.1)
 	c18.damage_mult = 2.30
 	c18.max_hp_mult = 0.60
@@ -320,11 +320,13 @@ func _init_database() -> void:
 	var c19 = CardData.new()
 	c19.id = "gatling_surge"
 	c19.title = "Gatling Surge"
-	c19.description = "Unaufhaltsamer Kugelhagel!\n+70% Feuerrate, +3 Munition"
+	c19.description = "Die Trommel läuft an!\nBei Dauerfeuer steigt die Feuerrate bis aufs Doppelte, die Streuung wächst mit. Eine Pause setzt das zurück.\n+15% Feuerrate, +4 Munition"
 	c19.rarity = "Epic"
 	c19.color = Color(0.9, 0.6, 0.1)
-	c19.fire_rate_mult = 0.50
-	c19.max_ammo_add = 3
+	c19.fire_rate_mult = 0.85
+	c19.max_ammo_add = 4
+	c19.version = 2 # v2: Anlaufen statt fester Feuerrate (Jochen 2026-12-07)
+	c19.spin_up_fire = true
 	_register(c19)
 
 	# 20. Meteor Cannon ist seit 2026-11-26 Ausbau C von Explosivschuss (siehe dort).
@@ -344,12 +346,13 @@ func _init_database() -> void:
 	var c22 = CardData.new()
 	c22.id = "chronos_drive"
 	c22.title = "Chronos Drive"
-	c22.description = "Meister der Dimensionen.\n-50% Dash-Abklingzeit, +2 Luft-Sprünge, +25% Tempo"
+	c22.description = "Meister der Dimensionen.\nNach jedem Dash bleibt am Startpunkt 1,5s eine Zeitblase, die Kugeln stark bremst.\n-25% Dash-Abklingzeit, +1 Luft-Sprung"
 	c22.rarity = "Legendary"
 	c22.color = Color(1.0, 0.85, 0.2)
-	c22.dash_cooldown_mult = 0.50
-	c22.extra_jumps_add = 2
-	c22.move_speed_mult = 1.25
+	c22.dash_cooldown_mult = 0.75
+	c22.extra_jumps_add = 1
+	c22.version = 2 # v2: Zeitblase nach dem Dash statt reiner Zahlen (Jochen 2026-12-07)
+	c22.dash_time_bubble = true
 	_register(c22)
 
 	# ============================================================
@@ -605,7 +608,7 @@ func _init_database() -> void:
 	n21.version = 2 # Seltenheit Rare -> Epic (Duplikat-Abgleich)
 	n21.title = "Nervengift"
 	n21.description = "Stärkeres Gift.\n+50% Giftschaden, +2 Giftstapel."
-	n21.rarity = "Epic"
+	n21.rarity = "Rare"
 	n21.color = Color(0.45, 0.95, 0.25)
 	n21.poison_damage_mult = 1.50
 	n21.poison_stacks_add = 2
@@ -625,7 +628,7 @@ func _init_database() -> void:
 	n24.id = "schnelllader"
 	n24.title = "Schnelllader"
 	n24.description = "Schneller wieder schussbereit.\n+35% Nachladegeschwindigkeit."
-	n24.rarity = "Rare"
+	n24.rarity = "Uncommon"
 	n24.color = Color(0.95, 0.75, 0.20)
 	n24.reload_speed_mult = 1.35
 	_register(n24)
@@ -634,7 +637,7 @@ func _init_database() -> void:
 	n25.id = "taktisches_magazin"
 	n25.title = "Taktisches Magazin"
 	n25.description = "Optimierter Nachladevorgang.\n+55% Nachladegeschwindigkeit, -10% Feuerrate."
-	n25.rarity = "Rare"
+	n25.rarity = "Uncommon"
 	n25.color = Color(0.90, 0.65, 0.15)
 	n25.reload_speed_mult = 1.55
 	n25.fire_rate_mult = 1.10
@@ -664,7 +667,7 @@ func _init_database() -> void:
 	n32.version = 3 # Evolution B von Flipper-Modus: +3 Abpraller, +15% Projektilgröße
 	n32.title = "Flummi-Kern"
 	n32.description = "Abpraller-Ausbau: Große, springende Geschosse.\n+3 Abpraller, +15% Projektilgröße."
-	n32.rarity = "Epic"
+	n32.rarity = "Rare"
 	n32.color = Color(0.95, 0.50, 0.95)
 	n32.family_id = "flipper_modus"
 	n32.parent_card_id = "flipper_modus"
@@ -888,17 +891,18 @@ func _init_database() -> void:
 	# kommen jetzt aber zur Grundkarte dazu.
 	var eb4 = CardData.new()
 	eb4.id = "meteor_cannon"
-	eb4.version = 2 # Ausbau C von Explosivschuss (vorher eigene Karte)
+	eb4.version = 3 # v3: zerstört Gelände, weniger Mehrschaden (Jochen 2026-12-07)
 	eb4.title = "Meteor Cannon"
-	eb4.description = "Explosivschuss-Ausbau: Riesige verheerende Explosion!\n+75px Explosionsradius, +60% Schaden, -30% Feuerrate"
+	eb4.description = "Explosivschuss-Ausbau: Einschläge reißen das Gelände auf.\nExplosionen zerstören Blöcke, Kisten und Ranken im Umkreis.\n+75px Explosionsradius, +30% Schaden, -30% Feuerrate"
 	eb4.rarity = "Epic"
 	eb4.color = Color(0.95, 0.3, 0.0)
 	eb4.family_id = "explosivschuss"
 	eb4.parent_card_id = "explosivschuss"
 	eb4.evolution_branch = "C"
 	eb4.explosion_radius_add = 75.0
-	eb4.damage_mult = 1.60
+	eb4.damage_mult = 1.30
 	eb4.fire_rate_mult = 1.30
+	eb4.impact_breaks_tiles = true
 	_register(eb4)
 
 	# --- Feuersturm ---
@@ -974,7 +978,7 @@ func _init_database() -> void:
 	db2.id = "waechterdrohne_zwilling"
 	db2.title = "Zwillingsdrohne"
 	db2.description = "Wächterdrohnen-Ausbau: Eine zweite Drohne begleitet dich."
-	db2.rarity = "Epic"
+	db2.rarity = "Rare"
 	db2.color = Color(0.30, 0.65, 0.95)
 	db2.family_id = "waechterdrohne"
 	db2.parent_card_id = "waechterdrohne"
@@ -1025,7 +1029,7 @@ func _init_database() -> void:
 	sd3.id = "schutzdrohne_schwarm"
 	sd3.title = "Schutzdrohnen-Schwarm"
 	sd3.description = "Schutzdrohnen-Ausbau: Zwei weitere Schutzdrohnen kreisen um dich."
-	sd3.rarity = "Epic"
+	sd3.rarity = "Rare"
 	sd3.color = Color(0.30, 0.75, 1.00)
 	sd3.family_id = "schutzdrohne"
 	sd3.parent_card_id = "schutzdrohne"
@@ -1434,7 +1438,7 @@ func _init_database() -> void:
 	ab2.id = "gummipuffer"
 	ab2.title = "Gummipuffer"
 	ab2.description = "Eigene Querschläger tun weniger weh.\n-50% Selbstschaden durch eigene Kugeln."
-	ab2.rarity = "Epic"
+	ab2.rarity = "Rare"
 	ab2.color = Color(0.55, 0.85, 0.75)
 	ab2.pool = "Defensive"
 	ab2.self_damage_reduction_add = 0.5
@@ -3174,7 +3178,7 @@ func _init_database() -> void:
 	bl9.id = "spiegelblock"
 	bl9.title = "Konterblitz"
 	bl9.description = "Reflektierte Projektile richten +50% Schaden an."
-	bl9.rarity = "Epic"
+	bl9.rarity = "Rare"
 	bl9.color = Color(0.75, 0.45, 1.00)
 	bl9.block_reflect_damage_add = 0.50
 	_register(bl9)
@@ -3183,7 +3187,7 @@ func _init_database() -> void:
 	bl10.id = "block_experte"
 	bl10.title = "Barriere-Experte"
 	bl10.description = "Meisterhafte Deckung.\n-30% Barriere-Abklingzeit, +0,2s Barrieredauer."
-	bl10.rarity = "Epic"
+	bl10.rarity = "Rare"
 	bl10.color = Color(0.45, 0.75, 1.00)
 	bl10.block_cooldown_mult = 0.70
 	bl10.block_duration_add = 0.20
@@ -3193,7 +3197,7 @@ func _init_database() -> void:
 	bl11.id = "unzerbrechlich"
 	bl11.title = "Unzerbrechlich"
 	bl11.description = "Deutlich längere Deckung.\n+0,4s Barrieredauer, -10% Barriere-Abklingzeit."
-	bl11.rarity = "Epic"
+	bl11.rarity = "Rare"
 	bl11.color = Color(0.55, 0.65, 0.90)
 	bl11.block_duration_add = 0.40
 	bl11.block_cooldown_mult = 0.90
@@ -3305,7 +3309,7 @@ func _init_database() -> void:
 	of4.version = 3 # Ausbau A von Kettenblitz: +1 Sprung (vorher eigene Karte mit Blitzschuss + Kettenblitz)
 	of4.title = "Kettenreaktion"
 	of4.description = "Kettenblitz-Ausbau: Der Blitz springt ein weiteres Mal.\n+1 Sprung."
-	of4.rarity = "Epic"
+	of4.rarity = "Rare"
 	of4.pool = "Offensive"
 	of4.color = Color(0.95, 0.85, 0.20)
 	of4.family_id = "blitzschuss_kette"
@@ -3344,14 +3348,14 @@ func _init_database() -> void:
 
 	var df3 = CardData.new()
 	df3.id = "zweites_herz"
-	df3.version = 2 # Max-HP/Schild-Bonus verdoppelt
+	df3.version = 3 # v3: Zweiter Atem statt +100 HP (Seltenheit = Effekt, Jochen 2026-12-07)
 	df3.title = "Zweites Herz"
-	df3.description = "Deutlich mehr Lebensraum.\n+100 Max HP, +1 HP/s Regeneration."
+	df3.description = "Das Herz schlägt einfach weiter.\nEinmal pro Runde überlebst du einen tödlichen Treffer mit 1 HP und bist 1s unverwundbar.\n+1 HP/s Regeneration."
 	df3.rarity = "Epic"
 	df3.pool = "Defensive"
 	df3.color = Color(1.00, 0.30, 0.45)
-	df3.max_hp_flat = 100
 	df3.hp_regen_add = 1.0
+	df3.second_wind = true
 	_register(df3)
 
 	# --- Tank-Panzerung: Evolutionsbaum ---
@@ -3462,25 +3466,26 @@ func _init_database() -> void:
 
 	var tk8 = CardData.new()
 	tk8.id = "tank_ewige_bastion"
-	tk8.version = 2 # Max-HP/Schild-Bonus verdoppelt
+	tk8.version = 3 # v3: Steinform statt mehr HP (Jochen 2026-12-07)
 	tk8.title = "Ewige Bastion"
-	tk8.description = "Unerschütterlicher Koloss aus Leben und Stahl.\n+70% Max HP, +18% Rüstung, 15% Schadensreflexion, -10% Tempo."
+	tk8.description = "Unerschütterlich wie ein Fels.\nFällst du unter 30% Leben, wirst du einmal pro Runde 2s zu Stein: unverwundbar, aber unbeweglich.\n+50% Max HP, +18% Rüstung, 15% Schadensreflexion, -10% Tempo."
 	tk8.rarity = "Legendary"
 	tk8.color = Color(0.95, 0.78, 0.30)
 	tk8.family_id = "tank_panzerung"
 	tk8.parent_card_id = "tank_titanenbollwerk"
 	tk8.evolution_branch = "A"
-	tk8.max_hp_mult = 1.70
+	tk8.max_hp_mult = 1.50
 	tk8.armor_percent_add = 0.18
 	tk8.damage_reflect_percent_add = 0.15
 	tk8.move_speed_mult = 0.90
+	tk8.stone_form = true
 	_register(tk8)
 
 	var tk9 = CardData.new()
 	tk9.id = "tank_spiegelkoloss"
-	tk9.version = 2 # Max-HP/Schild-Bonus verdoppelt
+	tk9.version = 3 # v3: Kugeln prallen zurück, weniger Prozent-Reflexion (Jochen 2026-12-07)
 	tk9.title = "Spiegelkoloss"
-	tk9.description = "Ein wandelnder Spiegel, der Schaden zurückwirft.\n+120 Max HP, +16% Rüstung, 22% Schadensreflexion."
+	tk9.description = "Ein wandelnder Spiegel.\nAlle 1,5s prallt eine feindliche Kugel sichtbar an dir ab und fliegt zurück.\n+120 Max HP, +16% Rüstung, 12% Schadensreflexion."
 	tk9.rarity = "Legendary"
 	tk9.color = Color(0.90, 0.65, 1.00)
 	tk9.family_id = "tank_panzerung"
@@ -3488,7 +3493,8 @@ func _init_database() -> void:
 	tk9.evolution_branch = "B"
 	tk9.max_hp_flat = 120
 	tk9.armor_percent_add = 0.16
-	tk9.damage_reflect_percent_add = 0.22
+	tk9.damage_reflect_percent_add = 0.12
+	tk9.bullet_mirror = true
 	_register(tk9)
 
 	# --- Reflexions-Tanks (eigenständig, unabhängig vom Evolutionsbaum) ---
@@ -3535,7 +3541,7 @@ func _init_database() -> void:
 	rf4.version = 2 # Max-HP/Schild-Bonus verdoppelt
 	rf4.title = "Vergeltungsschild"
 	rf4.description = "Schild und Spiegel in einem.\n+50 Schild, +6% Rüstung, 15% Schadensreflexion, +15% Reflexion unter 35% Leben."
-	rf4.rarity = "Epic"
+	rf4.rarity = "Rare"
 	rf4.pool = "Defensive"
 	rf4.color = Color(0.50, 0.60, 1.00)
 	rf4.shield_max_add = 50
@@ -3546,17 +3552,18 @@ func _init_database() -> void:
 
 	var rf5 = CardData.new()
 	rf5.id = "dornenthron"
-	rf5.version = 2 # Max-HP/Schild-Bonus verdoppelt
+	rf5.version = 3 # v3: Reflexion trifft alle im Umkreis (Jochen 2026-12-07)
 	rf5.title = "Dornenthron"
-	rf5.description = "Jeder Angriff kostet den Angreifer Blut.\n+80 Max HP, +10% Rüstung, 20% Schadensreflexion, 35% des reflektierten Schadens heilen dich, -5% Tempo."
+	rf5.description = "Jeder Angriff kostet alle Umstehenden Blut.\nReflektierter Schaden trifft zusätzlich alle Gegner im Umkreis mit 50%.\n+80 Max HP, +10% Rüstung, 15% Schadensreflexion, 35% des reflektierten Schadens heilen dich, -5% Tempo."
 	rf5.rarity = "Legendary"
 	rf5.pool = "Defensive"
 	rf5.color = Color(0.70, 0.20, 0.30)
 	rf5.max_hp_flat = 80
 	rf5.armor_percent_add = 0.10
-	rf5.damage_reflect_percent_add = 0.20
+	rf5.damage_reflect_percent_add = 0.15
 	rf5.reflect_heal_percent_add = 0.35
 	rf5.move_speed_mult = 0.95
+	rf5.reflect_aoe = true
 	_register(rf5)
 
 	# Bewegung
@@ -4005,14 +4012,16 @@ func _init_database() -> void:
 	var nk18 = CardData.new()
 	nk18.id = "nk_werkbankmeister"
 	nk18.title = "Meister der Werkbank"
-	nk18.description = "Das beste Werkzeug der Werkstatt.\n+50% Nahkampfschaden, +1 Feld Reichweite, -25% Nahkampf-Abklingzeit, +30% Nahkampf-Rückstoß."
+	nk18.description = "Das beste Werkzeug der Werkstatt.\nGetroffene Gegner, die gegen eine Wand prallen, nehmen 30 Zusatzschaden.\n+20% Nahkampfschaden, +0,5 Felder Reichweite, -15% Nahkampf-Abklingzeit, +60% Nahkampf-Rückstoß."
 	nk18.rarity = "Legendary"
 	nk18.pool = "Nahkampf"
 	nk18.color = Color(1.00, 0.72, 0.15)
-	nk18.melee_damage_mult = 1.5
-	nk18.melee_range_add = 1.0
-	nk18.melee_cooldown_mult = 0.75
-	nk18.melee_knockback_mult = 1.3
+	nk18.melee_damage_mult = 1.2
+	nk18.melee_range_add = 0.5
+	nk18.melee_cooldown_mult = 0.85
+	nk18.melee_knockback_mult = 1.6
+	nk18.version = 2 # v2: Wandaufprall-Schaden statt reiner Zahlen (Jochen 2026-12-07)
+	nk18.melee_wall_slam_add = 30.0
 	_register(nk18)
 	var nk19 = CardData.new()
 	nk19.id = "nk_gewitterschlag"
