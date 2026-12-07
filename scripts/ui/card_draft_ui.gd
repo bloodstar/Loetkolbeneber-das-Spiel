@@ -247,6 +247,11 @@ func _draw_offer() -> Array[CardData]:
 	var drafter_hero_id: String = Global.get_player_hero_id(current_drafter)
 	# Boss-Truhe im Horden-Modus: fast nur epische, selten legendäre Karten.
 	var rarities: Dictionary = HordeDefs.CHEST_RARITY if current_bonus_source == HORDE_BONUS_SOURCE else {}
+	# Aufholbonus: nur im normalen Verlierer-Draft, nicht bei Bonuszügen,
+	# Pre-Draft oder im Horden-Modus. Nur der Host zieht, daher kein RPC nötig.
+	var catchup := _catchup_factor()
+	if catchup > 1.0:
+		rarities = CardDatabase.get_catchup_rarity_percents(catchup)
 	if not draft_offered_history.is_empty():
 		var fresh_exclude: Array = exclude.duplicate()
 		for c in draft_offered_history:
@@ -516,6 +521,11 @@ func _is_horde_draft() -> bool:
 func _reveal_time() -> float:
 	return 1.1 if _is_horde_draft() else 2.2
 
+func _catchup_factor() -> float:
+	if current_bonus_source != "" or Global.is_horde_mode():
+		return 1.0
+	return Global.get_draft_catchup_factor(current_drafter)
+
 func _turn_title(drafter_name: String, pick_number: int) -> String:
 	if _is_pre_draft():
 		return "PRE-DRAFT: %s – PICK %d/%d" % [drafter_name, pick_number, picks_total]
@@ -526,7 +536,10 @@ func _turn_title(drafter_name: String, pick_number: int) -> String:
 		return "STUFE %d: %s wählt eine Karte" % [lv, drafter_name]
 	if current_bonus_source != "":
 		return "BONUS ZUG (%s): %s – PICK %d/%d" % [_bonus_source_name(), drafter_name, pick_number, picks_total]
-	return "UPGRADE-PHASE: %s – PICK %d/%d" % [drafter_name, pick_number, picks_total]
+	var title := "UPGRADE-PHASE: %s – PICK %d/%d" % [drafter_name, pick_number, picks_total]
+	if _catchup_factor() > 1.0:
+		title += " – AUFHOLBONUS"
+	return title
 
 # Die zuletzt aufgedeckte Karte, die einzige wählbare Karte im Gamble.
 func _gamble_current_card() -> CardData:
@@ -1535,11 +1548,32 @@ func _bot_card_score(card: CardData, rarity_rank: Dictionary) -> int:
 	if not card.element.is_empty():
 		var bias := 30 if card.element_pure else (20 if not Global.get_player_elements(current_drafter).is_empty() else 0)
 		return bias + randi_range(0, 30)
-	var score := int(rarity_rank.get(card.rarity, 0)) * 10
+	# Seltenheit heißt nicht stärker (Jochen 2026-12-07): Bots wählen nach
+	# Passung zum eigenen Build, die Seltenheit gibt nur einen kleinen Ausschlag.
+	var score := int(rarity_rank.get(card.rarity, 0)) * 2 + randi_range(0, 20)
 	# Der Bot baut vorhandene Talentbäume bevorzugt weiter aus.
 	if not card.parent_card_id.is_empty():
 		score += 18
+	score += _bot_build_fit(card)
 	return score
+
+## Gemeinsame Unter-Tags mit den eigenen Karten, je 6 Punkte, höchstens 24.
+func _bot_build_fit(card: CardData) -> int:
+	var tags: Array[String] = card.sub_tags
+	if tags.is_empty():
+		return 0
+	var owned_tags: Dictionary = {}
+	for value in Global.get_player_cards(current_drafter):
+		var owned := value as CardData
+		if owned == null:
+			continue
+		for t in owned.sub_tags:
+			owned_tags[t] = true
+	var fit := 0
+	for t in tags:
+		if owned_tags.has(t):
+			fit += 6
+	return mini(fit, 24)
 
 # Bot im Gamble: Er sieht die Seltenheit der Rückseiten und dreht weiter, solange
 # rechts noch eine Karte liegt, deren Seltenheit mehr verspricht als die offene.
@@ -1553,11 +1587,16 @@ func _bot_gamble_step(remaining: Array[CardData]) -> void:
 	_commit_pick(remaining[gamble_revealed - 1])
 
 func _bot_wants_gamble_flip(remaining: Array[CardData]) -> bool:
-	var current_score := _bot_card_score(remaining[gamble_revealed - 1], BOT_RARITY_RANK)
+	var open_card := remaining[gamble_revealed - 1]
+	var current_score := _bot_card_score(open_card, BOT_RARITY_RANK)
+	# Passt die offene Karte gut zum Build, behält der Bot sie.
+	if current_score >= 40:
+		return false
+	var current_rank := int(BOT_RARITY_RANK.get(open_card.rarity, 0))
 	var best_back := 0
 	for i in range(gamble_revealed, remaining.size()):
-		best_back = maxi(best_back, int(BOT_RARITY_RANK.get(remaining[i].rarity, 0)) * 10)
-	return best_back > current_score
+		best_back = maxi(best_back, int(BOT_RARITY_RANK.get(remaining[i].rarity, 0)))
+	return best_back > current_rank
 
 func _bonus_source_name() -> String:
 	return str(BONUS_SOURCE_NAMES.get(current_bonus_source, current_bonus_source.to_upper()))

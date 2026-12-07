@@ -1359,6 +1359,7 @@ func _build_network_config() -> Dictionary:
 		"pre_draft_picks": Global.pre_draft_picks,
 		"pre_draft_random": Global.pre_draft_random,
 		"element_reactions_enabled": Global.element_reactions_enabled,
+		"draft_catchup_enabled": Global.draft_catchup_enabled,
 		"level_modifier_rate_percent": Global.level_modifier_rate_percent,
 		"enabled_level_modifiers": Global.get_enabled_level_modifiers(),
 		"bans": Global.banned_card_ids.duplicate(),
@@ -1403,6 +1404,7 @@ func _apply_network_config(config: Dictionary) -> void:
 	Global.set_pre_draft_picks(int(config.get("pre_draft_picks", Global.pre_draft_picks)))
 	Global.set_pre_draft_random(bool(config.get("pre_draft_random", Global.pre_draft_random)))
 	Global.set_element_reactions_enabled(bool(config.get("element_reactions_enabled", Global.element_reactions_enabled)))
+	Global.set_draft_catchup_enabled(bool(config.get("draft_catchup_enabled", Global.draft_catchup_enabled)))
 	Global.set_level_modifier_rate_percent(
 		int(config.get("level_modifier_rate_percent", Global.level_modifier_rate_percent))
 	)

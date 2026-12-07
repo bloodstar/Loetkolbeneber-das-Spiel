@@ -34,6 +34,11 @@ const WINRATE_PRIOR_MEAN: float = 0.5
 
 var persistence_enabled: bool = true
 var auto_evaluation_enabled: bool = true
+# Seltenheit ist eine Design-Entscheidung, keine Stärke-Stufe (Jochen
+# 2026-12-07): Starke Karten steigen nicht mehr automatisch auf, sondern
+# erscheinen nur als Hinweis im Statistik-Bildschirm (get_strong_card_hints).
+# Alte Aufstiege bleiben in der Datei, werden aber nicht mehr angewendet.
+var rarity_promotion_enabled: bool = false
 # Überschreibbar für Tests, damit diese niemals die echte Statistikdatei berühren.
 var storage_path: String = CARD_STATS_PATH
 
@@ -310,6 +315,8 @@ func _count_match_participation() -> bool:
 # höchstens die Karte mit dem größten Winrate-Vorsprung eine Stufe angehoben.
 # Das verhindert, dass eine einzelne Auswertung viele Karten gleichzeitig verschiebt.
 func evaluate_rarity(force_evaluation: bool = false) -> Array:
+	if not rarity_promotion_enabled:
+		return []
 	if matches <= 0:
 		return []
 	if not force_evaluation and matches - last_evaluated_match < EVALUATION_INTERVAL_MATCHES:
@@ -416,6 +423,55 @@ func _next_rarity(rarity: String) -> String:
 		return ""
 	return Global.RARITY_ORDER[index + 1]
 
+## Karten, deren geglättete Siegquote deutlich über ihrer Seltenheitsgruppe
+## liegt (gleiche Schwellen wie früher beim Aufstieg). Ändert nichts, nur zum
+## Anzeigen. Sortiert nach Vorsprung, größter zuerst.
+func get_strong_card_hints() -> Array:
+	var groups: Dictionary = {}
+	for card in CardDatabase.all_cards:
+		var entry: Dictionary = statistics.get(card.id, {})
+		if int(entry.get("matches", 0)) <= 0:
+			continue
+		if not groups.has(card.rarity):
+			groups[card.rarity] = []
+		groups[card.rarity].append(card)
+	var hints: Array = []
+	for rarity in groups.keys():
+		var total_wins := 0
+		var total_matches := 0
+		for value in groups[rarity]:
+			var peer_entry: Dictionary = statistics.get((value as CardData).id, {})
+			if int(peer_entry.get("matches", 0)) >= MIN_PEER_MATCHES:
+				total_wins += int(peer_entry.get("wins", 0))
+				total_matches += int(peer_entry.get("matches", 0))
+		for value in groups[rarity]:
+			var card := value as CardData
+			var entry: Dictionary = statistics.get(card.id, {})
+			var card_matches := int(entry.get("matches", 0))
+			if card_matches < MIN_CARD_MATCHES:
+				continue
+			var card_wins := int(entry.get("wins", 0))
+			var peer_matches := total_matches - card_matches
+			var peer_wins := total_wins - card_wins
+			if peer_matches < MIN_PEER_MATCHES:
+				continue
+			var card_rate := _smoothed_win_rate(card_wins, card_matches)
+			var peer_rate := _smoothed_win_rate(peer_wins, peer_matches)
+			var excess := card_rate - peer_rate
+			if card_rate < PROMOTION_MIN_WINRATE or excess < PROMOTION_WINRATE_GAP:
+				continue
+			hints.append({
+				"card_id": card.id,
+				"title": card.title,
+				"rarity": card.rarity,
+				"matches": card_matches,
+				"win_rate": card_rate,
+				"peer_win_rate": peer_rate,
+				"excess": excess,
+			})
+	hints.sort_custom(func(a, b): return float(a["excess"]) > float(b["excess"]))
+	return hints
+
 func _smoothed_win_rate(wins: int, match_count: int) -> float:
 	if match_count <= 0:
 		return 0.0
@@ -504,7 +560,7 @@ func apply_rarity_overrides() -> void:
 	var changed := false
 	for card in CardDatabase.all_cards:
 		var base_rarity := str(base_rarities.get(card.id, card.rarity))
-		var target := str(rarity_overrides.get(card.id, base_rarity))
+		var target := str(rarity_overrides.get(card.id, base_rarity)) if rarity_promotion_enabled else base_rarity
 		if not Global.RARITY_ORDER.has(target):
 			target = base_rarity
 		var base_index := Global.RARITY_ORDER.find(base_rarity)

@@ -62,6 +62,7 @@ var melee_enabled_check: CheckButton
 var random_pick_check: CheckButton
 var gamble_check: CheckButton
 var element_reactions_check: CheckButton
+var draft_catchup_check: CheckButton
 var pre_draft_spin: SpinBox
 var pre_draft_random_check: CheckButton
 var challenge_option: OptionButton
@@ -2314,6 +2315,8 @@ func _refresh_host_controls() -> void:
 		gamble_check.disabled = not is_host
 	if element_reactions_check != null:
 		element_reactions_check.disabled = not is_host
+	if draft_catchup_check != null:
+		draft_catchup_check.disabled = not is_host
 	if pre_draft_random_check != null:
 		pre_draft_random_check.disabled = not is_host or Global.pre_draft_picks <= 0
 	_refresh_challenge_controls()
@@ -2722,6 +2725,21 @@ func _build_rules_tab() -> void:
 	element_hint.add_theme_font_size_override("font_size", UiTheme.FS_S)
 	element_hint.autowrap_mode = 2
 	modifier_grid.add_child(element_hint)
+
+	draft_catchup_check = CheckButton.new()
+	draft_catchup_check.text = "Aufholbonus"
+	draft_catchup_check.tooltip_text = "Wer weit hinter dem Führenden liegt, sieht im Draft öfter epische und legendäre Karten. Ab 20 % Rückstand (gemessen am Punkteziel) x1,25, ab 40 % x1,5."
+	draft_catchup_check.button_pressed = Global.draft_catchup_enabled
+	draft_catchup_check.toggled.connect(_on_draft_catchup_toggled)
+	modifier_grid.add_child(draft_catchup_check)
+
+	var catchup_hint := Label.new()
+	catchup_hint.text = "Deutlicher Rückstand: öfter seltene Karten. Seltene Karten sind ungewöhnlicher, nicht stärker."
+	catchup_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	catchup_hint.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
+	catchup_hint.add_theme_font_size_override("font_size", UiTheme.FS_S)
+	catchup_hint.autowrap_mode = 2
+	modifier_grid.add_child(catchup_hint)
 
 	var info := Label.new()
 	info.text = "Kills geben sofort Punkte. In FFA erhält der Überlebende den Bonus, in Team-Modi alle Mitglieder des Siegerteams. Bei einem Doppel-KO gibt es keinen Überlebensbonus."
@@ -4909,6 +4927,14 @@ func _on_random_pick_toggled(pressed: bool) -> void:
 	SoundManager.play_sound("click")
 	_update_status()
 
+func _on_draft_catchup_toggled(pressed: bool) -> void:
+	if not Global.is_local_host():
+		_sync_from_global()
+		return
+	Global.set_draft_catchup_enabled(pressed)
+	SoundManager.play_sound("click")
+	_update_status()
+
 func _on_element_reactions_toggled(pressed: bool) -> void:
 	if not Global.is_local_host():
 		_sync_from_global()
@@ -5031,6 +5057,8 @@ func _sync_from_global() -> void:
 		gamble_check.set_pressed_no_signal(Global.gamble_enabled)
 	if element_reactions_check != null:
 		element_reactions_check.set_pressed_no_signal(Global.element_reactions_enabled)
+	if draft_catchup_check != null:
+		draft_catchup_check.set_pressed_no_signal(Global.draft_catchup_enabled)
 	if pre_draft_spin != null:
 		pre_draft_spin.set_value_no_signal(Global.pre_draft_picks)
 	if pre_draft_random_check != null:

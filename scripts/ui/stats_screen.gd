@@ -529,10 +529,20 @@ func _fill_notes() -> void:
 				line = "[url=%s]%s[/url]" % [key, line]
 			text += "  %s\n" % line
 
-	text += "\n[b]Automatische Aufstiege im Spiel[/b]  (card_statistics.json, neueste zuerst)\n"
+	text += "\n[b]Auffällig starke Karten[/b]  (Siegquote mindestens 15 Punkte über ihrer Seltenheit; Seltenheit ändert sich dadurch nicht mehr)\n"
+	var hints := CardStats.get_strong_card_hints()
+	if hints.is_empty():
+		text += "  Keine.\n"
+	for entry in hints.slice(0, 20):
+		text += "  [url=%s]%s[/url] (%s): Siegquote %d %% gegen %d %% in %d Matches\n" % [
+			str(entry.get("card_id", "")), _escape(str(entry.get("title", entry.get("card_id", "?")))), str(entry.get("rarity", "")),
+			roundi(float(entry.get("win_rate", 0.0)) * 100.0), roundi(float(entry.get("peer_win_rate", 0.0)) * 100.0),
+			int(entry.get("matches", 0)),
+		]
+
 	var promotions := CardStats.get_promotion_log()
-	if promotions.is_empty():
-		text += "  Noch keine.\n"
+	if not promotions.is_empty():
+		text += "\n[b]Frühere automatische Aufstiege[/b]  (nicht mehr aktiv, neueste zuerst)\n"
 	promotions.reverse()
 	for entry in promotions.slice(0, 20):
 		text += "  [url=%s]%s[/url]: %s → %s nach Match %d (Siegquote %d %% gegen %d %%)\n" % [

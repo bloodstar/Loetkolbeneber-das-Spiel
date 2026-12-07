@@ -652,6 +652,7 @@ func build_lobby_sync() -> Dictionary:
 		"disabled_challenges": Global.disabled_challenges.duplicate(),
 		"melee_enabled": Global.melee_enabled,
 		"element_reactions_enabled": Global.element_reactions_enabled,
+		"draft_catchup_enabled": Global.draft_catchup_enabled,
 		"level_modifier_rate_percent": Global.level_modifier_rate_percent,
 		"enabled_level_modifiers": Global.get_enabled_level_modifiers(),
 		"bans": Global.banned_card_ids.duplicate(),
@@ -777,6 +778,7 @@ func _apply_lobby_sync(data: Dictionary) -> void:
 		Global.set_disabled_challenges(disabled_ch)
 	Global.set_melee_enabled(bool(data.get("melee_enabled", Global.melee_enabled)))
 	Global.set_element_reactions_enabled(bool(data.get("element_reactions_enabled", Global.element_reactions_enabled)))
+	Global.set_draft_catchup_enabled(bool(data.get("draft_catchup_enabled", Global.draft_catchup_enabled)))
 	Global.set_level_modifier_rate_percent(
 		int(data.get("level_modifier_rate_percent", Global.level_modifier_rate_percent))
 	)
