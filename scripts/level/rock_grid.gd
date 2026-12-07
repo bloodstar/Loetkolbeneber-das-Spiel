@@ -53,6 +53,11 @@ var _collapse_queued: bool = false
 var _pal: Array = []
 var _dust: Color = Color(0, 0, 0, 0)
 var _anchor_cache: Dictionary = {}
+# Fallende Stücke: at()/_is_ice() sehen kurz nur dieses Stück, damit es mit
+# derselben Abwitterung und Tiefe gebaut wird wie stehender Fels.
+var _vis_on: bool = false
+var _vis_occ: Dictionary = {}
+var _vis_ice: Dictionary = {}
 
 func _ready() -> void:
 	add_to_group("rock_grid")
@@ -96,6 +101,8 @@ func build(map_w: int, map_h: int, rock_cells: Dictionary, closed: Callable, lev
 # --- Abfragen -----------------------------------------------------------------
 
 func at(x: int, y: int) -> int:
+	if _vis_on:
+		return ROCK if _vis_occ.has(Vector2i(x, y)) else EMPTY
 	if x < 0 or y < 0 or x >= vw or y >= vh:
 		return EMPTY
 	return data[y * vw + x]
@@ -104,6 +111,8 @@ func _solid_vis(x: int, y: int) -> bool:
 	return at(x, y) == ROCK
 
 func _is_ice(x: int, y: int) -> bool:
+	if _vis_on:
+		return _vis_ice.has(Vector2i(x, y))
 	if x < 0 or y < 0 or x >= vw or y >= vh:
 		return false
 	return ice[y * vw + x] != 0
@@ -125,6 +134,8 @@ func cell_mostly_rock(cell: Vector2i) -> bool:
 	return n * 2 >= TV * TV
 
 func _is_anchor_voxel(x: int, y: int) -> bool:
+	if _vis_on:
+		return false
 	if x < 0 or x >= vw:
 		return y >= 0 and y < vh
 	if y < 0 or y >= vh:
@@ -702,19 +713,7 @@ func _animate_body(cells: Array, ice_cells: Dictionary, com: Vector2, frames: Ar
 		min_v = Vector2i(mini(min_v.x, v.x), mini(min_v.y, v.y))
 		max_v = Vector2i(maxi(max_v.x, v.x), maxi(max_v.y, v.y))
 		occ[v] = true
-	var size := max_v - min_v + Vector2i.ONE
-	var img := Image.create(size.x * PX, size.y * PX, false, Image.FORMAT_RGBA8)
-	for raw in occ.keys():
-		var v: Vector2i = raw
-		_paint_voxel(img, (v.x - min_v.x) * PX, (v.y - min_v.y) * PX, v.x, v.y,
-			occ.has(v + Vector2i.UP), occ.has(v + Vector2i.DOWN), occ.has(v + Vector2i.LEFT), occ.has(v + Vector2i.RIGHT), occ.has(v + Vector2i(0, -2)), ice_cells.has(v))
-	var spr := Sprite2D.new()
-	spr.centered = false
-	spr.texture = ImageTexture.create_from_image(img)
-	spr.scale = Vector2.ONE * (float(V) / float(PX))
-	# Drehpunkt = Schwerpunkt.
-	spr.offset = (Vector2(min_v) - com) * float(PX)
-	spr.position = com * V
+	var spr := _build_piece_visual(occ, ice_cells, min_v, max_v, com)
 	spr.visible = delay <= 0.0
 	add_child(spr)
 	var player := RockFallPlayer.new()
@@ -732,6 +731,57 @@ func _animate_body(cells: Array, ice_cells: Dictionary, com: Vector2, frames: Ar
 		if not out and not shatter:
 			_land(landed))
 	spr.add_child(player)
+
+## Baut ein fallendes Stück wie stehenden Fels (Bild + Tiefe in CH-Kacheln),
+## Drehpunkt = Schwerpunkt. Die Tiefen-Shader rechnen mit der Weltlage, so
+## dreht sich die Tiefe mit.
+func _build_piece_visual(occ: Dictionary, ice_cells: Dictionary, min_v: Vector2i, max_v: Vector2i, com: Vector2) -> Node2D:
+	var holder := Node2D.new()
+	holder.position = com * V
+	_vis_occ = occ
+	_vis_ice = ice_cells
+	_vis_on = true
+	var ty := min_v.y
+	while ty <= max_v.y:
+		var tx := min_v.x
+		while tx <= max_v.x:
+			var any := false
+			for y in range(ty, mini(ty + CH, max_v.y + 1)):
+				for x in range(tx, mini(tx + CH, max_v.x + 1)):
+					if occ.has(Vector2i(x, y)):
+						any = true
+						break
+				if any:
+					break
+			if any:
+				var root := Node2D.new()
+				root.position = (Vector2(tx, ty) - com) * V
+				holder.add_child(root)
+				var prof := _depth_profile(tx, ty)
+				var front: PackedByteArray = prof["front"]
+				var img := Image.create(CH * PX, CH * PX, false, Image.FORMAT_RGBA8)
+				for y in range(CH):
+					for x in range(CH):
+						var vx := tx + x
+						var vy := ty + y
+						if not occ.has(Vector2i(vx, vy)) or front[(y + 1) * (CH + 2) + x + 1] > 0:
+							continue
+						_paint_voxel(img, x * PX, y * PX, vx, vy, _solid_vis(vx, vy - 1), _solid_vis(vx, vy + 1),
+							_solid_vis(vx - 1, vy), _solid_vis(vx + 1, vy), _solid_vis(vx, vy - 2), _is_ice(vx, vy))
+				img.generate_mipmaps()
+				var spr := Sprite2D.new()
+				spr.centered = false
+				spr.scale = Vector2.ONE * (float(V) / float(PX))
+				spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+				spr.texture = ImageTexture.create_from_image(img)
+				root.add_child(spr)
+				_build_depth({"root": root, "depth": []}, tx, ty, prof)
+			tx += CH
+		ty += CH
+	_vis_on = false
+	_vis_occ = {}
+	_vis_ice = {}
+	return holder
 
 ## Rumms beim Aufschlag: Staub, Geräusch und Bildwackeln nach Masse und Wucht.
 func _on_fall_impact(at_voxel: Vector2, strength: float, mass: int) -> void:
@@ -752,7 +802,7 @@ class RockFallPlayer extends Node:
 	signal impact(at_voxel: Vector2, strength: float, mass: int)
 	var frames: Array = []
 	var frame_time: float = 1.0 / 60.0
-	var sprite: Sprite2D
+	var sprite: Node2D
 	var voxel: float = 6.0
 	var fade: bool = false
 	var delay: float = 0.0
