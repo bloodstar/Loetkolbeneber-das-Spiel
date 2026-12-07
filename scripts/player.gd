@@ -577,6 +577,36 @@ var spread_angle: float = 0.0
 var piercing: int = 0
 var kamikaze: bool = false
 var ricochet_bonus: float = 0.0
+# Seltene Karten mit ungewöhnlichen Effekten (Jochen 2026-12-07).
+const SECOND_WIND_INVULN: float = 1.0
+const STONE_FORM_THRESHOLD: float = 0.3
+const STONE_FORM_DURATION: float = 2.0
+const DASH_BUBBLE_RADIUS: float = 110.0
+const DASH_BUBBLE_DURATION: float = 1.5
+const DASH_STUN_RADIUS: float = 34.0
+const SPIN_UP_STEP: float = 0.2
+const SPIN_UP_GRACE: float = 0.35
+const SPIN_UP_MAX_RATE_MULT: float = 0.5
+const SPIN_UP_SPREAD_DEG: float = 8.0
+const BULLET_MIRROR_RADIUS: float = 46.0
+const BULLET_MIRROR_COOLDOWN: float = 1.5
+const REFLECT_AOE_RADIUS: float = 180.0
+const REFLECT_AOE_SHARE: float = 0.5
+var second_wind: bool = false
+var _second_wind_used: bool = false
+var dash_time_bubble: bool = false
+var dash_stun: float = 0.0
+var _dash_stunned: Array = []
+var spin_up_fire: bool = false
+var _spin_level: float = 0.0
+var _spin_last_shot_ms: int = -100000
+var impact_breaks_tiles: bool = false
+var bullet_mirror: bool = false
+var _bullet_mirror_timer: float = 0.0
+var stone_form: bool = false
+var _stone_form_used: bool = false
+var reflect_aoe: bool = false
+var melee_wall_slam: float = 0.0
 # Abpraller-Ausbaukarten (Gummiwand, Splitterkugeln, Gummipuffer).
 var border_bounce: bool = false
 var bounce_split: bool = false
@@ -1326,6 +1356,15 @@ func apply_stats() -> void:
 	spread_angle = 0.0
 	piercing = 0
 	kamikaze = false
+	second_wind = false
+	dash_time_bubble = false
+	dash_stun = 0.0
+	spin_up_fire = false
+	impact_breaks_tiles = false
+	bullet_mirror = false
+	stone_form = false
+	reflect_aoe = false
+	melee_wall_slam = 0.0
 	ricochet_bonus = 0.0
 	border_bounce = false
 	bounce_split = false
@@ -1452,6 +1491,15 @@ func apply_stats() -> void:
 		size_mult *= 1.0 + c.giant_growth
 		if c.kamikaze:
 			kamikaze = true
+		second_wind = second_wind or c.second_wind
+		dash_time_bubble = dash_time_bubble or c.dash_time_bubble
+		dash_stun += c.dash_stun_add
+		spin_up_fire = spin_up_fire or c.spin_up_fire
+		impact_breaks_tiles = impact_breaks_tiles or c.impact_breaks_tiles
+		bullet_mirror = bullet_mirror or c.bullet_mirror
+		stone_form = stone_form or c.stone_form
+		reflect_aoe = reflect_aoe or c.reflect_aoe
+		melee_wall_slam += c.melee_wall_slam_add
 		if c.id == "ricochet_frenzy":
 			ricochet_bonus += 0.20
 		border_bounce = border_bounce or c.border_bounce
@@ -1670,6 +1718,10 @@ func apply_stats() -> void:
 	_martyr_dies = false
 	_martyr_exploded = false
 	_stop_martyr_visual()
+	_second_wind_used = false
+	_stone_form_used = false
+	_spin_level = 0.0
+	_bullet_mirror_timer = 0.0
 	poison_damage_per_tick = 4.0 * poison_dmg_mult
 	burn_damage_per_tick = 5.0 * fire_dmg_mult
 	fire_zone_radius_mult = fire_radius_mult
@@ -1722,6 +1774,9 @@ func _physics_process(delta: float) -> void:
 			_dash_tick()
 		return
 	
+	if bullet_mirror and not is_replica and not is_blocking:
+		_mirror_bullets(delta)
+
 	# Universeller Block: Schildwabe anzeigen und Projektile reflektieren.
 	if is_blocking and shield_dome_node:
 		if block_reflect:
@@ -2297,7 +2352,10 @@ func dash() -> void:
 	_dash_kind = hero_id
 	_dash_start = global_position
 	_dash_hit.clear()
+	_dash_stunned.clear()
 	_dash_speed_now = dash_speed
+	if dash_time_bubble:
+		_spawn_dash_time_bubble(global_position)
 	if hero_id == "volt":
 		_volt_blink_dash()
 		return
@@ -2557,6 +2615,15 @@ func shoot() -> void:
 	# Auto-Angriff-Powerup: Fernkämpfer feuern schneller.
 	if powerup_auto_attack_timer > 0.0:
 		fire_timer *= POWERUP_AUTO_ATTACK_FIRE_MULT
+	# Gatling Surge: Dauerfeuer läuft an, eine Pause setzt es zurück.
+	if spin_up_fire:
+		var now := Time.get_ticks_msec()
+		if now - _spin_last_shot_ms <= int((fire_rate_cooldown + SPIN_UP_GRACE) * 1000.0):
+			_spin_level = minf(1.0, _spin_level + SPIN_UP_STEP)
+		else:
+			_spin_level = 0.0
+		_spin_last_shot_ms = now
+		fire_timer *= lerpf(1.0, SPIN_UP_MAX_RATE_MULT, _spin_level)
 	if not rapid_fire:
 		current_ammo -= 1
 		emit_signal("ammo_changed", current_ammo, max_ammo)
@@ -2573,6 +2640,8 @@ func shoot() -> void:
 		total_bullets += POWERUP_MULTISHOT_EXTRA
 		spread_deg += POWERUP_MULTISHOT_SPREAD_DEG
 	var base_angle = aim_direction.angle()
+	if spin_up_fire and _spin_level > 0.0:
+		base_angle += randf_range(-1.0, 1.0) * deg_to_rad(SPIN_UP_SPREAD_DEG * _spin_level)
 	var step_angle = deg_to_rad(spread_deg) / maxf(1.0, float(total_bullets - 1)) if total_bullets > 1 else 0.0
 	var start_angle = base_angle - (deg_to_rad(spread_deg) / 2.0)
 	
@@ -2597,6 +2666,7 @@ func _spawn_bullet(dir: Vector2) -> Bullet:
 	b.bounces_left = bounces
 	b.homing_strength = homing
 	b.explosion_radius = explosion_radius
+	b.breaks_tiles = impact_breaks_tiles
 	b.poison_stacks = poison_stacks
 	b.poison_damage = poison_damage_per_tick
 	b.freeze_duration = freeze_duration
@@ -2836,12 +2906,12 @@ func _melee_strike(dir: Vector2, power: float) -> void:
 				ult_timer = maxf(0.0, ult_timer - ult_max_cooldown * PHANTOM_BLOOD_REFUND)
 		var landed: bool = not was_blocking and not p.is_invulnerable and p.current_health > 0.0
 		if landed:
-			if wall_stun > 0.0:
+			if wall_stun > 0.0 or melee_wall_slam > 0.0:
 				p.melee_wall_stun_timer = MELEE_WALL_STUN_WINDOW
-				p.melee_wall_stun_duration = wall_stun
-				p.wall_slam_damage = 0.0
+				p.melee_wall_stun_duration = maxf(wall_stun, 0.2)
+				p.wall_slam_damage = melee_wall_slam
 				p.wall_slam_shield = 0.0
-				p.wall_slam_source = null
+				p.wall_slam_source = self if melee_wall_slam > 0.0 else null
 			if melee_freeze > 0.0:
 				p.apply_freeze(melee_freeze, self)
 			if melee_poison_stacks > 0:
@@ -4015,6 +4085,8 @@ func _remove_dash_exceptions() -> void:
 
 # Läuft jeden Physik-Frame des Dashs (nur Host bzw. offline).
 func _dash_tick() -> void:
+	if dash_stun > 0.0:
+		_dash_stun_tick()
 	match _dash_kind:
 		"klinge":
 			_klinge_dash_tick()
@@ -5222,6 +5294,53 @@ func _zeit_rift(pos: Vector2) -> void:
 			dir = Vector2.UP
 		_ability_hit(p, ZEITEVO_RIFT_DAMAGE * ability_damage_mult, dir.normalized() * ZEITEVO_RIFT_KNOCKBACK)
 
+# Chronos Drive: kleine Zeitblase am Startpunkt des Dashs.
+func _spawn_dash_time_bubble(pos: Vector2) -> void:
+	if is_replica or get_parent() == null:
+		return
+	var bubble := TimeBubble.new()
+	bubble.owner_player = self
+	bubble.team_id = team_id
+	bubble.radius = DASH_BUBBLE_RADIUS
+	bubble.duration = DASH_BUBBLE_DURATION
+	bubble.slow = ZEIT_BUBBLE_SLOW
+	bubble.bullet_scale = ZEIT_BUBBLE_BULLET_SCALE
+	if ArenaMode.active:
+		bubble.arena_z = arena_z
+	bubble.position = pos
+	get_parent().add_child(bubble)
+	bubble.global_position = pos
+
+# Sonic Dash: Wer beim Dash berührt wird, ist kurz betäubt (einmal pro Dash).
+func _dash_stun_tick() -> void:
+	for target in _opponents_within(global_position, DASH_STUN_RADIUS * _body_scale / BASE_CHARACTER_SCALE):
+		if _dash_stunned.has(target) or not target.has_method("apply_stun"):
+			continue
+		_dash_stunned.append(target)
+		target.apply_stun(dash_stun, self)
+		_fx("ring", NetFx.with_sound(NetFx.ring_args(target.global_position, Color(1.0, 0.95, 0.3, 0.8), 0.3, 3.0, 0.15, 0.2), "bounce", 0.2, 0.0))
+
+# Spiegelkoloss: In regelmäßigen Abständen prallt eine feindliche Kugel zurück.
+func _mirror_bullets(delta: float) -> void:
+	if _bullet_mirror_timer > 0.0:
+		_bullet_mirror_timer -= delta
+		return
+	var reach := BULLET_MIRROR_RADIUS * _body_scale / BASE_CHARACTER_SCALE
+	for b in get_tree().get_nodes_in_group("bullet"):
+		if not is_instance_valid(b) or b.shooter == self:
+			continue
+		if is_instance_valid(b.shooter) and b.shooter is Player and b.shooter.team_id == team_id:
+			continue
+		if global_position.distance_to(b.global_position) > reach:
+			continue
+		b.shooter = self
+		b.target_enemy = _homing_target()
+		b.velocity = -b.velocity * 1.1
+		b.modulate = Color(0.9, 0.65, 1.0)
+		_bullet_mirror_timer = BULLET_MIRROR_COOLDOWN
+		_fx("sound", {"snd": ["bounce", 0.3, 3.0]})
+		return
+
 func _spawn_time_bubble() -> void:
 	if is_replica or get_parent() == null:
 		return
@@ -6061,6 +6180,12 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 		var attacker: Node = source
 		var attacker_pool_before: float = attacker.current_health + attacker.current_shield
 		Player.deal_side_damage(attacker, reflected_damage, Vector2.ZERO, self, true)
+		# Dornenthron: Die Reflexion trifft auch alle anderen Gegner im Umkreis.
+		if reflect_aoe and not is_replica:
+			for other in _opponents_within(global_position, REFLECT_AOE_RADIUS):
+				if other != attacker:
+					Player.deal_side_damage(other, reflected_damage * REFLECT_AOE_SHARE, Vector2.ZERO, self, true)
+			_fx("ring", NetFx.ring_args(global_position, Color(0.8, 0.2, 0.3, 0.6), 0.5, REFLECT_AOE_RADIUS / 8.0, 0.2, 0.25))
 		# Blutspiegel & Co.: Der Tank heilt sich um einen Anteil dessen, was
 		# beim Angreifer nach Rüstung/Block tatsächlich angekommen ist.
 		if reflect_heal_percent > 0.0 and current_health > 0.0 and is_instance_valid(attacker):
@@ -6072,7 +6197,11 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 	_flash_hit(knockback, hit_strength, clampf(effective_damage * 0.008, 0.06, 0.45) if effective_damage > 0.0 else 0.0)
 	emit_signal("health_changed", current_health, max_health, current_shield, max_shield)
 	
+	if current_health > 0.0:
+		_try_stone_form()
 	if current_health <= 0.0:
+		if _try_second_wind():
+			return
 		if _try_powerup_revive():
 			return
 		if _try_martyr_detonate():
@@ -6234,6 +6363,31 @@ func apply_powerup(kind: String) -> void:
 		"turbo":
 			powerup_turbo_timer = maxf(powerup_turbo_timer, POWERUP_TURBO_DURATION * powerup_strength_mult)
 			_flash_powerup(POWERUP_GLOW_COLORS["turbo"])
+
+# Zweites Herz: einmal pro Runde mit 1 HP überleben. Nur Host bzw. offline.
+func _try_second_wind() -> bool:
+	if not second_wind or _second_wind_used or is_replica or is_dead:
+		return false
+	_second_wind_used = true
+	current_health = 1.0
+	ability_invuln_timer = maxf(ability_invuln_timer, SECOND_WIND_INVULN)
+	is_invulnerable = true
+	_fx("ring", NetFx.with_sound(NetFx.ring_args(global_position, Color(1.0, 0.3, 0.45, 0.9), 0.4, 6.0, 0.3, 0.35), "shield", 0.1, 0.0))
+	emit_signal("health_changed", current_health, max_health, current_shield, max_shield)
+	return true
+
+# Ewige Bastion: unter 30 % Leben einmal pro Runde Steinform.
+func _try_stone_form() -> void:
+	if not stone_form or _stone_form_used or is_replica or is_dead:
+		return
+	if current_health >= max_health * STONE_FORM_THRESHOLD:
+		return
+	_stone_form_used = true
+	ability_invuln_timer = maxf(ability_invuln_timer, STONE_FORM_DURATION)
+	is_invulnerable = true
+	stun_timer = maxf(stun_timer, STONE_FORM_DURATION)
+	velocity = Vector2.ZERO
+	_fx("ring", NetFx.with_sound(NetFx.ring_args(global_position, Color(0.7, 0.7, 0.72, 0.9), 0.6, 5.0, 0.4, 0.4), "shield", 0.1, -2.0))
 
 # Unsterblichkeit: statt zu sterben kurz am Boden liegen. Nur der Host (bzw.
 # offline) entscheidet; der Zustand kommt per Snapshot ("revive") zu Clients.

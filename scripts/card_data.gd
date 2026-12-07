@@ -104,6 +104,23 @@ extends Resource
 # Additive Verringerung des Selbstschadens durch eigene Kugeln/Explosionen (0.5 = 50 % weniger).
 @export var self_damage_reduction_add: float = 0.0
 @export var kamikaze: bool = false
+# --- Seltene Karten mit ungewöhnlichen Effekten (Jochen 2026-12-07) ---
+# Einmal pro Runde einen tödlichen Treffer mit 1 HP überleben, danach kurz unverwundbar.
+@export var second_wind: bool = false
+# Nach jedem Dash bleibt am Startpunkt kurz eine Zeitblase, die Kugeln bremst.
+@export var dash_time_bubble: bool = false
+# Dash durch einen Gegner betäubt ihn (Sekunden).
+@export var dash_stun_add: float = 0.0
+# Feuerrate steigt bei Dauerfeuer bis aufs Doppelte, die Streuung wächst mit.
+@export var spin_up_fire: bool = false
+# Explosionen zerstören Blöcke, Kisten und Ranken im Umkreis.
+@export var impact_breaks_tiles: bool = false
+# Feindliche Kugeln prallen in regelmäßigen Abständen sichtbar zurück.
+@export var bullet_mirror: bool = false
+# Unter 30 % Leben einmal pro Runde 2 s Steinform: unverwundbar, aber unbeweglich.
+@export var stone_form: bool = false
+# Reflektierter Schaden trifft zusätzlich alle Gegner im Umkreis.
+@export var reflect_aoe: bool = false
 @export var giant_growth: float = 0.0 # Scale player size up or down
 
 # --- Talentbaum-Effekte ---
@@ -177,6 +194,7 @@ extends Resource
 @export var melee_chain_lightning: bool = false # Treffer springt als Blitz auf einen weiteren Gegner
 @export var melee_echo: bool = false # Zweiter, schwächerer Schlag kurz danach
 @export var melee_parry: bool = false # Schlag wirft gegnerische Projektile im Bogen zurück
+@export var melee_wall_slam_add: float = 0.0 # Zusatzschaden, wenn ein getroffener Gegner gegen eine Wand prallt
 
 # --- Heldenfähigkeit (Klassenkarten) ---
 # Multiplikatoren auf die aktive Fähigkeit des Helden (Rechtsklick).

@@ -91,6 +91,8 @@ var projectile_gravity_mult: float = 1.0
 var bounces_left: int = 0
 var homing_strength: float = 0.0
 var explosion_radius: float = 0.0
+# Meteor Cannon: Explosion zerstört Blöcke, Kisten und Ranken im Umkreis.
+var breaks_tiles: bool = false
 var poison_stacks: int = 0
 var poison_damage: float = 4.0
 var freeze_duration: float = 0.0
@@ -986,6 +988,8 @@ func _trigger_aoe_explosion() -> void:
 	
 	Seesaw.blast_all(get_tree(), global_position, explosion_radius * 1.3, clampf(explosion_radius / 60.0, 0.4, 1.2))
 	RockGridScript.blast_all(get_tree(), global_position, explosion_radius)
+	if breaks_tiles and not is_replica:
+		_break_tiles_in_radius(space_state, explosion_radius * 0.8)
 	var results = space_state.intersect_shape(query, 8)
 	for res in results:
 		var body = res.collider
@@ -996,6 +1000,25 @@ func _trigger_aoe_explosion() -> void:
 		elif body is CharacterBody2D and body.has_method("take_damage"):
 			var knock = (body.global_position - global_position).normalized() * EXPLOSION_KNOCKBACK_FORCE
 			_deal_damage(body, damage * 0.8 * falloff, knock, true)
+
+# Meteor Cannon: zerstörbares Gelände im Umkreis bekommt einen kräftigen Treffer.
+func _break_tiles_in_radius(space_state: PhysicsDirectSpaceState2D, radius: float) -> void:
+	var query := PhysicsShapeQueryParameters2D.new()
+	var circle := CircleShape2D.new()
+	circle.radius = radius
+	query.shape = circle
+	query.transform = Transform2D(0.0, global_position)
+	query.collision_mask = TERRAIN_LAYER
+	for res in space_state.intersect_shape(query, 16):
+		var node = res.get("collider")
+		if not is_instance_valid(node) or not (node is Node):
+			continue
+		if node.has_method("hit_tile_at"):
+			node.hit_tile_at(damage * 3.0, global_position)
+		elif node.has_method("hit_tile"):
+			node.hit_tile(damage * 3.0)
+		elif node.has_method("hit_crate"):
+			node.hit_crate(self)
 
 # Treffer an einem Ziel mit take_damage(). Splitter aus der Heldenfähigkeit
 # markieren den Schützen kurz, damit der Schaden als Fähigkeitsschaden zählt.
