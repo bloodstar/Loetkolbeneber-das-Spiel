@@ -129,7 +129,7 @@ func setup(owner_hud: Node) -> void:
 	_cause_row.add_theme_constant_override("separation", 6)
 	outer.add_child(_cause_row)
 
-	# Links 75 %: Zeitleiste und Details als eigene Abschnitte; rechts 25 %: Textliste.
+	# Links 75 %: Zeitleiste und Textliste als eigene Abschnitte; rechts 25 %: Details.
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 14)
@@ -155,18 +155,20 @@ func setup(owner_hud: Node) -> void:
 	_rows_box.add_theme_constant_override("separation", 8)
 	_scroll.add_child(_rows_box)
 
-	right.add_child(_section_title("ALLE EINTRÄGE"))
+	_scroll.size_flags_stretch_ratio = 1.6
+	left.add_child(_section_title("ALLE EINTRÄGE"))
 	_list_scroll = ScrollContainer.new()
 	_list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_list_scroll.custom_minimum_size = Vector2(0, 160)
 	_list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right.add_child(_list_scroll)
+	left.add_child(_list_scroll)
 	_list_box = VBoxContainer.new()
 	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list_box.add_theme_constant_override("separation", 2)
 	_list_scroll.add_child(_list_box)
 
 	var detail := PanelContainer.new()
-	detail.custom_minimum_size = Vector2(0, 150)
+	detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var dstyle := StyleBoxFlat.new()
 	dstyle.bg_color = Color(0.04, 0.05, 0.08, 0.95)
 	dstyle.set_corner_radius_all(8)
@@ -177,17 +179,18 @@ func setup(owner_hud: Node) -> void:
 	dstyle.content_margin_top = 8
 	dstyle.content_margin_bottom = 8
 	detail.add_theme_stylebox_override("panel", dstyle)
-	left.add_child(_section_title("DETAILS"))
-	left.add_child(detail)
-	var dbox := HBoxContainer.new()
-	dbox.add_theme_constant_override("separation", 24)
+	right.add_child(_section_title("DETAILS"))
+	right.add_child(detail)
+	var dbox := VBoxContainer.new()
+	dbox.add_theme_constant_override("separation", 12)
 	detail.add_child(dbox)
 	_detail_row = HBoxContainer.new()
-	_detail_row.custom_minimum_size = Vector2(420, 0)
 	_detail_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_detail_row.clip_contents = true
 	dbox.add_child(_detail_row)
 	_detail_label = Label.new()
 	_detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail_label.add_theme_font_size_override("font_size", UiTheme.FS_S)
 	_detail_label.add_theme_color_override("font_color", UiTheme.TEXT_SOFT)
 	dbox.add_child(_detail_label)
@@ -490,7 +493,7 @@ func _build_list() -> void:
 		b.add_child(row)
 		var when := Label.new()
 		when.text = "R%d · %s s" % [int(e.get("round", 0)), HUD._fmt_num(float(e.get("t", 0.0)))]
-		when.custom_minimum_size = Vector2(72, 0)
+		when.custom_minimum_size = Vector2(90, 0)
 		when.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		when.add_theme_font_size_override("font_size", UiTheme.FS_S)
 		when.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
