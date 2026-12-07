@@ -38,6 +38,7 @@ var _list_box: VBoxContainer = null
 var _detail_row: HBoxContainer = null
 var _detail_label: Label = null
 var _scroll: ScrollContainer = null
+var _list_scroll: ScrollContainer = null
 var _tracks: Array = []
 var _list_buttons: Dictionary = {}   # entry index -> Button
 
@@ -70,13 +71,15 @@ func setup(owner_hud: Node) -> void:
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
 
-	var center := CenterContainer.new()
+	# Fast bildschirmfüllend, damit die Liste rechts ~25 % der Breite bekommt.
+	var center := MarginContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["left", "right", "top", "bottom"]:
+		center.add_theme_constant_override("margin_" + side, 24)
 	add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(1360, 840)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.07, 0.09, 0.13, 0.98)
 	style.set_corner_radius_all(14)
@@ -126,27 +129,41 @@ func setup(owner_hud: Node) -> void:
 	_cause_row.add_theme_constant_override("separation", 6)
 	outer.add_child(_cause_row)
 
+	# Links 75 %: Zeitleiste und Details als eigene Abschnitte; rechts 25 %: Textliste.
+	var body := HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 14)
+	outer.add_child(body)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 3.0
+	left.add_theme_constant_override("separation", 10)
+	body.add_child(left)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_stretch_ratio = 1.0
+	right.add_theme_constant_override("separation", 6)
+	body.add_child(right)
+
+	left.add_child(_section_title("ZEITLEISTE"))
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	outer.add_child(_scroll)
-	var content := VBoxContainer.new()
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 10)
-	_scroll.add_child(content)
+	left.add_child(_scroll)
 	_rows_box = VBoxContainer.new()
 	_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rows_box.add_theme_constant_override("separation", 8)
-	content.add_child(_rows_box)
-	var list_title := Label.new()
-	list_title.text = "ALLE EINTRÄGE"
-	list_title.add_theme_font_size_override("font_size", UiTheme.FS_M)
-	list_title.add_theme_color_override("font_color", ACCENT)
-	content.add_child(list_title)
+	_scroll.add_child(_rows_box)
+
+	right.add_child(_section_title("ALLE EINTRÄGE"))
+	_list_scroll = ScrollContainer.new()
+	_list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right.add_child(_list_scroll)
 	_list_box = VBoxContainer.new()
 	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list_box.add_theme_constant_override("separation", 2)
-	content.add_child(_list_box)
+	_list_scroll.add_child(_list_box)
 
 	var detail := PanelContainer.new()
 	detail.custom_minimum_size = Vector2(0, 150)
@@ -160,7 +177,8 @@ func setup(owner_hud: Node) -> void:
 	dstyle.content_margin_top = 8
 	dstyle.content_margin_bottom = 8
 	detail.add_theme_stylebox_override("panel", dstyle)
-	outer.add_child(detail)
+	left.add_child(_section_title("DETAILS"))
+	left.add_child(detail)
 	var dbox := HBoxContainer.new()
 	dbox.add_theme_constant_override("separation", 24)
 	detail.add_child(dbox)
@@ -173,6 +191,13 @@ func setup(owner_hud: Node) -> void:
 	_detail_label.add_theme_font_size_override("font_size", UiTheme.FS_S)
 	_detail_label.add_theme_color_override("font_color", UiTheme.TEXT_SOFT)
 	dbox.add_child(_detail_label)
+
+func _section_title(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", UiTheme.FS_M)
+	l.add_theme_color_override("font_color", ACCENT)
+	return l
 
 func open(slot: int = 0) -> void:
 	focus_slot = slot
@@ -415,6 +440,7 @@ func _small_cause_icon(cause: String, px: float) -> Control:
 		return r
 	var l := Label.new()
 	l.text = HUD.kill_cause_short(cause)
+	l.custom_minimum_size = Vector2(float(l.text.length()) * 6.0 + 4.0, 0.0)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.add_theme_font_size_override("font_size", UiTheme.FS_XXS)
 	l.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
@@ -443,6 +469,7 @@ func _build_list() -> void:
 		shown += 1
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(0, 32)
+		b.clip_contents = true
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.tooltip_text = HUD.kill_tooltip(e)
 		var st := StyleBoxFlat.new()
@@ -463,7 +490,7 @@ func _build_list() -> void:
 		b.add_child(row)
 		var when := Label.new()
 		when.text = "R%d · %s s" % [int(e.get("round", 0)), HUD._fmt_num(float(e.get("t", 0.0)))]
-		when.custom_minimum_size = Vector2(110, 0)
+		when.custom_minimum_size = Vector2(72, 0)
 		when.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		when.add_theme_font_size_override("font_size", UiTheme.FS_S)
 		when.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
@@ -504,7 +531,7 @@ func select_entry(index: int) -> void:
 	_update_selection()
 	var b: Button = _list_buttons.get(index, null)
 	if b != null and is_instance_valid(b):
-		_scroll.ensure_control_visible(b)
+		_list_scroll.ensure_control_visible(b)
 
 func _update_selection() -> void:
 	for t in _tracks:
@@ -636,12 +663,18 @@ class Track extends Control:
 		add_child(marker)
 		_markers.append([marker, t, lane, entry])
 
+	# Rechts so viel Platz, dass der breiteste Marker am Rundenende noch ganz hineinpasst.
+	var _pad_right: float = 22.0
+
 	func _x_for(t: float) -> float:
 		var pad := 22.0
-		return pad + clampf(t / maxf(1.0, length), 0.0, 1.0) * maxf(1.0, size.x - pad * 2.0)
+		return pad + clampf(t / maxf(1.0, length), 0.0, 1.0) * maxf(1.0, size.x - pad - _pad_right)
 
 	func _layout() -> void:
 		var right_edge := [-INF, -INF]   # je Spur: rechter Rand des letzten Markers
+		_pad_right = 22.0
+		for m in _markers:
+			_pad_right = maxf(_pad_right, (m[0] as Control).get_combined_minimum_size().x + 8.0)
 		for m in _markers:
 			var c: Control = m[0]
 			var ms: Vector2 = c.get_combined_minimum_size()

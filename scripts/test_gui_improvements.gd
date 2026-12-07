@@ -216,6 +216,13 @@ func _ready() -> void:
 	await _wait(0.1)
 	_check(main.hud._kill_log_view.visible, "Kill-Log-Zeitleiste offen")
 	await _shot("8_killlog_alle")
+	var inside := true
+	for tr in main.hud._kill_log_view._tracks:
+		for m in tr._markers:
+			var c: Control = m[0]
+			if c.position.x + c.size.x > tr.size.x + 0.5:
+				inside = false
+	_check(inside, "Marker am Rundenende passen in die Zeitleiste")
 	main.hud._kill_log_view._set_focus(1)
 	await _wait(0.2)
 	await _shot("9_killlog_p1")
