@@ -165,6 +165,9 @@ var melee_enabled: bool = true
 # Spielern (Gift von A + Feuer von B = Gasexplosion). Kombinationen im eigenen
 # Build wirken immer.
 var element_reactions_enabled: bool = true
+# Lobby-Regel Aufholbonus: Wer im Draft deutlich hinter dem Führenden liegt,
+# sieht öfter epische und legendäre Karten (get_draft_catchup_factor).
+var draft_catchup_enabled: bool = true
 var random_pick_enabled: bool = false
 # Draft-Modifier Gamble: Karten verdeckt (Rückseite = Seltenheit), von links
 # einzeln aufdecken; wer weiterdreht, verkohlt die offene Karte.
@@ -1899,6 +1902,31 @@ func get_team_score_for_slot(slot: int) -> int:
 		return player_scores[slot - 1]
 	return get_team_score(get_team_for_slot(slot))
 
+## Aufholbonus im Draft (Jochen 2026-12-07, Variante B): Rückstand auf den
+## Führenden in Anteilen des Punkteziels. Ab 20 % zählen epische und legendäre
+## Karten x1,25, ab 40 % x1,5. Der Führende selbst bekommt nie einen Bonus.
+const DRAFT_CATCHUP_STEPS: Array = [[0.4, 1.5], [0.2, 1.25]]
+
+func get_draft_catchup_gap(slot: int) -> float:
+	if slot < 1 or slot > MAX_PLAYERS:
+		return 0.0
+	var leader := 0
+	for i in get_active_player_indices():
+		leader = maxi(leader, get_team_score_for_slot(i))
+	var gap := leader - get_team_score_for_slot(slot)
+	if gap <= 0:
+		return 0.0
+	return float(gap) / float(maxi(1, points_to_win))
+
+func get_draft_catchup_factor(slot: int) -> float:
+	if not draft_catchup_enabled:
+		return 1.0
+	var gap := get_draft_catchup_gap(slot)
+	for step in DRAFT_CATCHUP_STEPS:
+		if gap >= float(step[0]):
+			return float(step[1])
+	return 1.0
+
 func get_team_name(team: int) -> String:
 	if not is_team_mode():
 		return "P%d" % team
@@ -2804,6 +2832,13 @@ func set_pre_draft_picks(picks: int) -> void:
 	draft_modifiers_changed.emit()
 	lobby_state_changed.emit()
 
+func set_draft_catchup_enabled(enabled: bool) -> void:
+	if draft_catchup_enabled == enabled:
+		return
+	draft_catchup_enabled = enabled
+	draft_modifiers_changed.emit()
+	lobby_state_changed.emit()
+
 func set_element_reactions_enabled(enabled: bool) -> void:
 	if element_reactions_enabled == enabled:
 		return
@@ -3031,6 +3066,7 @@ func get_current_lobby_settings() -> Dictionary:
 		"disabled_challenges": disabled_challenges.duplicate(),
 		"melee_enabled": melee_enabled,
 		"element_reactions_enabled": element_reactions_enabled,
+		"draft_catchup_enabled": draft_catchup_enabled,
 		"level_modifier_rate_percent": level_modifier_rate_percent,
 		"enabled_level_modifiers": get_enabled_level_modifiers(),
 		"known_level_modifiers": LevelModifierDefsClass.modifier_ids(),
@@ -3066,6 +3102,7 @@ func _default_lobby_settings() -> Dictionary:
 		"disabled_challenges": [],
 		"melee_enabled": true,
 		"element_reactions_enabled": true,
+		"draft_catchup_enabled": true,
 		"level_modifier_rate_percent": LevelModifierDefsClass.RATE_DEFAULT_PERCENT,
 		"enabled_level_modifiers": LevelModifierDefsClass.default_ids(),
 		"base_hp_percent": 100,
@@ -3335,6 +3372,7 @@ func apply_lobby_settings(settings: Dictionary) -> void:
 	set_disabled_challenges(disabled_ch if disabled_ch is Array else [])
 	set_melee_enabled(bool(settings.get("melee_enabled", true)))
 	set_element_reactions_enabled(bool(settings.get("element_reactions_enabled", true)))
+	set_draft_catchup_enabled(bool(settings.get("draft_catchup_enabled", true)))
 	set_level_modifier_rate_percent(
 		int(settings.get(
 			"level_modifier_rate_percent",

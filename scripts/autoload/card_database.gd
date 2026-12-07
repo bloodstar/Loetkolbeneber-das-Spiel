@@ -4701,9 +4701,9 @@ func get_draft_offer(count: int = 5, exclude_ids: Array = [], hero_id: String = 
 	# der Anteil einer Seltenheit am fertigen Angebot den Lobby-Prozenten.
 	var units: Array = []
 	for c in base_cards:
-		units.append({"cards": [c]})
+		units.append({"cards": [c], "weight": 1.0})
 	for group in upgrade_groups.values():
-		units.append({"cards": group})
+		units.append({"cards": group, "weight": UPGRADE_UNIT_WEIGHT})
 
 	var selected: Array[CardData] = []
 
@@ -4738,7 +4738,7 @@ func get_draft_offer(count: int = 5, exclude_ids: Array = [], hero_id: String = 
 			if not selected.has(c):
 				pool.append(c)
 		while selected.size() < count and not pool.is_empty():
-			var weights := _card_rarity_weights(pool)
+			var weights := _card_rarity_weights(pool, rarity_percents)
 			var total := 0.0
 			for weight in weights:
 				total += weight
@@ -4755,11 +4755,29 @@ func get_draft_offer(count: int = 5, exclude_ids: Array = [], hero_id: String = 
 	selected.shuffle()
 	return selected
 
+## Ausbaustufen eigener Karten (Jochen 2026-12-07, Variante B) zählen innerhalb
+## ihrer Seltenheit doppelt, damit Synergien öfter auftauchen. Der Anteil der
+## Seltenheit am Angebot bleibt dabei gleich.
+const UPGRADE_UNIT_WEIGHT: float = 2.0
+
+## Aufholbonus: Lobby-Anteile, bei denen Epic und Legendary mit `factor`
+## multipliziert sind. factor <= 1 = leeres Dictionary (normale Lobby-Werte).
+func get_catchup_rarity_percents(factor: float) -> Dictionary:
+	if factor <= 1.0:
+		return {}
+	var result: Dictionary = {}
+	for rarity in Global.RARITY_ORDER:
+		var percent := maxf(0.0, Global.get_rarity_percent(rarity))
+		if rarity == "Epic" or rarity == "Legendary":
+			percent *= factor
+		result[rarity] = percent
+	return result
+
 func _unit_rarity_weights(units: Array, fitting: Array[int], rarity_percents: Dictionary = {}) -> Array[float]:
 	var counts: Dictionary = {}
 	for i in fitting:
 		var rarity: String = _unit_rarity(units[i]["cards"])
-		counts[rarity] = int(counts.get(rarity, 0)) + 1
+		counts[rarity] = float(counts.get(rarity, 0.0)) + float(units[i].get("weight", 1.0))
 
 	# Eigene Anteile nur, wenn davon überhaupt etwas im Angebot ist.
 	var custom := false
@@ -4784,17 +4802,26 @@ func _unit_rarity_weights(units: Array, fitting: Array[int], rarity_percents: Di
 	for i in fitting:
 		var rarity: String = _unit_rarity(units[i]["cards"])
 		var percent: float = percent_of.call(rarity)
-		weights.append(percent / float(counts[rarity]))
+		weights.append(percent * float(units[i].get("weight", 1.0)) / float(counts[rarity]))
 	return weights
 
-func _card_rarity_weights(pool: Array[CardData]) -> Array[float]:
+func _card_rarity_weights(pool: Array[CardData], rarity_percents: Dictionary = {}) -> Array[float]:
 	var counts: Dictionary = {}
 	for card in pool:
 		counts[card.rarity] = int(counts.get(card.rarity, 0)) + 1
 
+	var custom := false
+	if not rarity_percents.is_empty():
+		for rarity in counts.keys():
+			if float(rarity_percents.get(rarity, 0.0)) > 0.0:
+				custom = true
+				break
+	var percent_of := func(r: String) -> float:
+		return maxf(0.0, float(rarity_percents.get(r, 0.0)) if custom else Global.get_rarity_percent(r))
+
 	var total_percent := 0.0
 	for rarity in counts.keys():
-		total_percent += maxf(0.0, Global.get_rarity_percent(rarity))
+		total_percent += percent_of.call(rarity)
 
 	var weights: Array[float] = []
 	if total_percent <= 0.0:
@@ -4803,7 +4830,7 @@ func _card_rarity_weights(pool: Array[CardData]) -> Array[float]:
 		return weights
 
 	for card in pool:
-		var percent := maxf(0.0, Global.get_rarity_percent(card.rarity))
+		var percent: float = percent_of.call(card.rarity)
 		weights.append(percent / float(counts[card.rarity]))
 	return weights
 

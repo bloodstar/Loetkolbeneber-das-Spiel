@@ -1710,6 +1710,9 @@ func _ready() -> void:
 	assert(int(CardStats.get_card_stats(stat_target.id).get("kills", 0)) == 1, "Kills should be credited to deck cards")
 	for i in range(10):
 		CardStats.record_match(1)
+	assert(CardStats.evaluate_rarity(true).is_empty(), "Rarity promotion is off by default")
+	assert(not CardStats.get_strong_card_hints().is_empty(), "A dominant card should show up as a strong-card hint")
+	CardStats.rarity_promotion_enabled = true
 	var promoted := CardStats.evaluate_rarity(true)
 	assert(not promoted.is_empty(), "A dominant card should be promoted")
 	assert(CardStats.get_rarity_override(stat_target.id) == "Uncommon", "Overperforming Common card should become Uncommon")
@@ -1734,6 +1737,7 @@ func _ready() -> void:
 	assert(stat_target.rarity == "Uncommon", "Reload should reapply the promoted rarity")
 	CardStats.set_persistence_enabled(false)
 	CardStats.reset_statistics(true)
+	CardStats.rarity_promotion_enabled = false
 	CardStats.storage_path = "user://card_statistics.json"
 	assert(stat_target.rarity == CardStats.get_base_rarity(stat_target.id), "Reset should restore the base rarity")
 	assert(CardStats.get_rarity_override(stat_target.id).is_empty(), "Reset should clear rarity overrides")
