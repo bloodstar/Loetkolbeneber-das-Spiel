@@ -1436,6 +1436,21 @@ func get_spawn_position(index: int, total: int) -> Vector2:
 	var spawn_index := clampi(index - 1, 0, positions.size() - 1)
 	return positions[spawn_index]
 
+## Alle gültigen Spawnplätze der aktuellen Karte (freie Standflächen in der
+## Seitenansicht, Spawnzellen in der Draufsicht). Für zufällige Respawns in
+## Challenge-Runden; wird bei jedem Aufruf neu ermittelt, damit zerstörte
+## Kisten oder eingestürzte Kacheln berücksichtigt sind.
+func get_all_spawn_positions() -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	if ArenaMode.active:
+		for c in ArenaBuilder.spawn_cells:
+			result.append((Vector2(c) + Vector2(0.5, 0.5)) * TILE_SIZE)
+		return result
+	_collect_spawn_candidates()
+	for candidate in _spawn_candidates:
+		result.append(candidate["pos"])
+	return result
+
 func _build_round_spawn_positions(total: int) -> Array[Vector2]:
 	if _round_spawn_total == total and _round_spawn_positions.size() >= total:
 		return _round_spawn_positions
@@ -1566,7 +1581,7 @@ func _spawn_position_on_surface(surface_row: int, tile_x: int) -> Vector2:
 func _add_crate_spawn_candidates() -> void:
 	var crates: Array[PhysicsCrate] = []
 	for node in _moving_objects:
-		if node is PhysicsCrate and is_instance_valid(node):
+		if is_instance_valid(node) and node is PhysicsCrate:
 			crates.append(node)
 	for crate in crates:
 		if not _is_exposed_crate_top(crate, crates):
