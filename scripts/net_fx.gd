@@ -24,7 +24,8 @@ extends RefCounted
 #                 "d" Richtung zum Einschlag)
 # Jeder Effekt kann zusätzlich "snd" = [key, pitch_range, volume_db] und
 # "shake" = Stärke mitbringen. "x" = Slot, dessen Rechner den Effekt schon
-# selbst vorhersagt (eigener Schuss/Sprung), "o" = nur dieser Slot.
+# selbst vorhersagt (eigener Schuss/Sprung), "o" = nur dieser Slot,
+# "ss" = Kamerawackeln nur auf dem Rechner dieses Slots.
 
 const FX_BURST := preload("res://scripts/fx_burst.gd")
 
@@ -45,7 +46,11 @@ static func play(parent: Node, fx: String, args: Dictionary) -> void:
 		SoundManager.play_sound(str(snd[0]), float(snd[1]), float(snd[2]))
 	var shake := float(args.get("shake", 0.0))
 	if shake > 0.0:
-		Global.shake_camera(shake)
+		# "ss": Wackeln nur für diesen Slot (Treffer am eigenen Charakter).
+		if args.has("ss"):
+			Global.shake_camera_for(int(args["ss"]), shake)
+		else:
+			Global.shake_camera(shake)
 	match fx:
 		"ring":
 			_ring(parent, args)
