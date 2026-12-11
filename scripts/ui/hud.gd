@@ -35,9 +35,9 @@ var tracked_players: Array[Player] = []
 var _ability_bars_root: HBoxContainer = null
 var ability_bars: Dictionary = {}   # player_index -> AbilityBar
 const ABILITY_BAR_BOTTOM: float = 14.0
-# Rechte Kante der Upgrade-Leiste unten links (siehe _build_upgrade_bar);
-# die Fähigkeitenleiste rückt bei Bedarf daneben.
-const ABILITY_BAR_MIN_LEFT: float = 652.0
+# Abstand der Fähigkeitenleiste zur rechten Kante der Upgrade-Leiste unten
+# links; die Upgrade-Leiste ist so breit wie ihre Karten.
+const ABILITY_BAR_UPGRADE_GAP: float = 12.0
 
 # Fortschrittsbalken bis zum Match-Sieg; der aktuelle Punktestand steht
 # direkt rechts neben jedem Balken.
@@ -46,8 +46,7 @@ var _score_bar_rows: Array[Dictionary] = []
 
 # Eigene Upgrade-Karten: dauerhafte Icon-Leiste unten links + Tab-Overlay.
 var _upgrade_bar: PanelContainer = null
-var _upgrade_flow: HFlowContainer = null
-var _upgrade_title: Label = null
+var _upgrade_flow: HBoxContainer = null
 var _tab_overlay: Control = null
 # Eigene Ebene über der Kartenwahl (CardDraftUI liegt auf Layer 10), damit
 # Tab auch während der Upgrade-Phase sichtbar ist.
@@ -295,7 +294,7 @@ func _update_ability_bars_layout() -> void:
 	_ability_bars_root.size = bar_size
 	var x: float = (view.x - bar_size.x) * 0.5
 	if _upgrade_bar != null and _upgrade_bar.visible:
-		x = maxf(x, ABILITY_BAR_MIN_LEFT)
+		x = maxf(x, _upgrade_bar.position.x + _upgrade_bar.size.x + ABILITY_BAR_UPGRADE_GAP)
 	x = minf(x, view.x - bar_size.x - 12.0)
 	_ability_bars_root.position = Vector2(roundf(x), roundf(view.y - bar_size.y - ABILITY_BAR_BOTTOM))
 
@@ -1183,48 +1182,39 @@ func _build_upgrade_bar() -> void:
 	_upgrade_bar.anchor_right = 0.0
 	_upgrade_bar.anchor_bottom = 1.0
 	_upgrade_bar.offset_left = 18.0
-	_upgrade_bar.offset_top = -108.0
-	_upgrade_bar.offset_right = 640.0
+	# Größe richtet sich nach dem Inhalt (siehe _refresh_upgrade_bar).
+	_upgrade_bar.offset_top = -14.0
+	_upgrade_bar.offset_right = 18.0
 	_upgrade_bar.offset_bottom = -14.0
+	_upgrade_bar.grow_horizontal = Control.GROW_DIRECTION_END
 	_upgrade_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_upgrade_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_upgrade_bar.visible = false
 
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.07, 0.10, 0.82)
+	style.bg_color = Color(0.05, 0.07, 0.10, 0.4)
 	style.set_corner_radius_all(8)
 	style.border_width_left = 2
 	style.border_width_top = 2
 	style.border_width_right = 2
 	style.border_width_bottom = 2
-	style.border_color = Color(0.35, 0.55, 0.70, 0.65)
+	style.border_color = Color(0.35, 0.55, 0.70, 0.35)
 	_upgrade_bar.add_theme_stylebox_override("panel", style)
 	add_child(_upgrade_bar)
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 8)
-	margin.add_theme_constant_override("margin_right", 8)
-	margin.add_theme_constant_override("margin_top", 6)
-	margin.add_theme_constant_override("margin_bottom", 6)
+	margin.add_theme_constant_override("margin_left", 5)
+	margin.add_theme_constant_override("margin_right", 5)
+	margin.add_theme_constant_override("margin_top", 5)
+	margin.add_theme_constant_override("margin_bottom", 5)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_upgrade_bar.add_child(margin)
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 4)
-	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_child(vbox)
-
-	_upgrade_title = Label.new()
-	_upgrade_title.add_theme_font_size_override("font_size", UiTheme.FS_XS)
-	_upgrade_title.add_theme_color_override("font_color", UiTheme.TEXT_SOFT)
-	_upgrade_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_upgrade_title)
-
-	_upgrade_flow = HFlowContainer.new()
-	_upgrade_flow.add_theme_constant_override("h_separation", 4)
-	_upgrade_flow.add_theme_constant_override("v_separation", 4)
+	# Eine Zeile: höchstens MAX_UPGRADE_ICONS Icons plus "+N".
+	_upgrade_flow = HBoxContainer.new()
+	_upgrade_flow.add_theme_constant_override("separation", 4)
 	_upgrade_flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_upgrade_flow)
+	margin.add_child(_upgrade_flow)
 
 func _refresh_upgrade_bar() -> void:
 	if _upgrade_bar == null or _upgrade_flow == null:
@@ -1233,14 +1223,10 @@ func _refresh_upgrade_bar() -> void:
 	if p == null or Global.is_spectator:
 		_upgrade_bar.visible = false
 		return
-	_upgrade_bar.visible = true
 	_clear_ui_children(_upgrade_flow)
-
-	var hero: HeroData = Global.get_hero(Global.get_player_hero_id(p.player_index))
-	var hero_name := hero.name if hero != null else "Spieler %d" % p.player_index
 	var cards := Global.get_player_cards(p.player_index)
-	_upgrade_title.text = "UPGRADES · %s (%d) · TAB HALTEN FÜR DETAILS" % [hero_name.to_upper(), cards.size()]
-	_upgrade_title.add_theme_color_override("font_color", hero.color_tint if hero != null else Color(0.72, 0.82, 0.92, 1.0))
+	# Ohne Karten bleibt die Leiste weg, statt als leerer Kasten Platz zu nehmen.
+	_upgrade_bar.visible = not cards.is_empty()
 
 	var shown := mini(cards.size(), MAX_UPGRADE_ICONS)
 	for i in range(shown):
@@ -1248,7 +1234,7 @@ func _refresh_upgrade_bar() -> void:
 		var holder := PanelContainer.new()
 		holder.mouse_filter = Control.MOUSE_FILTER_PASS
 		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.08, 0.10, 0.14, 0.92)
+		style.bg_color = Color(0.08, 0.10, 0.14, 0.6)
 		style.set_corner_radius_all(5)
 		style.border_width_left = 1
 		style.border_width_top = 1
@@ -1270,6 +1256,19 @@ func _refresh_upgrade_bar() -> void:
 		more.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		more.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_upgrade_flow.add_child(more)
+	_fit_upgrade_bar()
+	call_deferred("_fit_upgrade_bar")
+
+# Leiste auf die Inhaltsgröße bringen: Offsets auf einen Punkt unten links
+# setzen, die Mindestgröße zieht sie dann nach oben/rechts auf. (reset_size
+# würde die Oberkante festhalten und beim Schrumpfen nach unten rutschen.)
+func _fit_upgrade_bar() -> void:
+	if _upgrade_bar == null:
+		return
+	_upgrade_bar.offset_left = 18.0
+	_upgrade_bar.offset_right = 18.0
+	_upgrade_bar.offset_top = -14.0
+	_upgrade_bar.offset_bottom = -14.0
 
 func _build_tab_overlay() -> void:
 	_tab_overlay = Control.new()
