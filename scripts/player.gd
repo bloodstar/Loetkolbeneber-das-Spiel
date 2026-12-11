@@ -2939,7 +2939,7 @@ func _melee_strike(dir: Vector2, power: float) -> void:
 	if dealt > 0.0 and melee_lifesteal > 0.0:
 		heal(dealt * melee_lifesteal)
 	if not targets.is_empty():
-		_fx("sound", {"snd": ["hit", 0.15, 0.0], "shake": clampf(base_damage * 0.006, 0.08, 0.3)})
+		_fx("sound", {"snd": ["hit", 0.15, 0.0], "shake": clampf(base_damage * 0.006, 0.08, 0.3), "ss": player_index})
 
 # Hochspannung/Kettenblitz: vom ersten Treffer springt ein Blitz auf den nächsten
 # weiteren Gegner. Mit Kettenblitz (melee_chain_return) chain_jumps Sprünge und
@@ -3323,7 +3323,7 @@ func _check_melee_wall_stun() -> void:
 	wall_slam_shield = 0.0
 	wall_slam_source = null
 	velocity.x *= -0.15
-	_fx("sound", {"snd": ["bounce", 0.1, -3.0], "shake": 0.2})
+	_fx("sound", {"snd": ["bounce", 0.1, -3.0], "shake": 0.2, "ss": player_index})
 	_spawn_blade_hit_spark(global_position)
 
 # ============================================================
@@ -3383,7 +3383,7 @@ func _barrier_absorb_hit(from_pos: Vector2, source: Object, amount: float) -> vo
 func _break_barrier(dir: Vector2) -> void:
 	_fx("barrier_break", NetFx.with_sound({"p": global_position, "c": _block_dome_color(),
 		"d": dir.normalized() if dir.length_squared() > 0.01 else Vector2.ZERO, "s": player_index,
-		"shake": 0.3}, "barrier_break", 0.12, 1.0))
+		"shake": 0.3, "ss": player_index}, "barrier_break", 0.12, 1.0))
 	if shield_dome_node:
 		shield_dome_node.hide_dome(true)
 	_end_block()
@@ -3482,7 +3482,7 @@ func _block_dome_color() -> Color:
 # shake > 0: Clients wackeln mit der Kamera wie der Host.
 # dir = Richtung zum Einschlag, hits_left = verbleibende Haltbarkeit 0..1.
 func _pulse_block_shield(shake: float = 0.0, dir: Vector2 = Vector2.ZERO, hits_left: float = 1.0) -> void:
-	_net_player_fx("_pulse_block_shield", [0.0, dir, hits_left], {"shake": shake})
+	_net_player_fx("_pulse_block_shield", [0.0, dir, hits_left], {"shake": shake, "ss": player_index})
 	SoundManager.play_sound("bounce", 0.2, 2.0)
 	if shield_dome_node and not _barrier_broken_hold:
 		if not shield_dome_node.active:
@@ -4289,7 +4289,7 @@ func _bastion_ram_release() -> void:
 			p.wall_slam_source = self
 			p.wall_slam_shield = BASTIONEVO_RAM_SHIELD
 	if not _dash_hit.is_empty():
-		_fx("sound", {"snd": ["hit", 0.15, 0.0], "shake": 0.2})
+		_fx("sound", {"snd": ["hit", 0.15, 0.0], "shake": 0.2, "ss": player_index})
 
 # Urkeiler-Ansturm: schleudert Gegner weg und bricht zerstörbares Gelände.
 func _boar_charge_tick() -> void:
@@ -6095,7 +6095,7 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 	if is_blocking:
 		Global.add_match_stat(player_index, "damage_blocked", amount)
 		Global.add_match_stat(player_index, "blocked_hits", 1.0)
-		Global.shake_camera(0.16)
+		Global.shake_camera_for(player_index, 0.16)
 		var hit_from := global_position - knockback
 		if is_instance_valid(source) and source is Node2D and source != self:
 			hit_from = (source as Node2D).global_position
@@ -6166,7 +6166,7 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 			Global.add_match_stat(damage_source_index, "damage_dealt", effective_damage)
 			if source.dealing_ability_damage:
 				Global.add_match_stat(damage_source_index, "ability_damage", effective_damage)
-		Global.shake_camera(clampf(effective_damage * 0.008, 0.06, 0.45))
+		Global.shake_camera_for(player_index, clampf(effective_damage * 0.008, 0.06, 0.45))
 
 	# Schadensreflexion geht an gegnerische Spieler und Horden-Gegner zurück
 	# (Biss oder Geschoss). Reflektierter Schaden darf nicht erneut reflektiert
@@ -6284,7 +6284,7 @@ func get_current_reflect_percent() -> float:
 
 # shake > 0: Clients wackeln mit der Kamera wie der Host.
 func _flash_hit(knockback: Vector2 = Vector2.ZERO, strength: float = 1.0, shake: float = 0.0) -> void:
-	_net_player_fx("_flash_hit", [knockback, strength], {"shake": shake})
+	_net_player_fx("_flash_hit", [knockback, strength], {"shake": shake, "ss": player_index})
 	if not is_instance_valid(sprite):
 		return
 	# Prozedurale Trefferanimation: Stauchen, Zittern, geschlossene Augen und

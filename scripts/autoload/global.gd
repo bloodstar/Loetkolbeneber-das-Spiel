@@ -2063,6 +2063,18 @@ func shake_camera(amount: float) -> void:
 	if cam != null and cam.has_method("shake"):
 		cam.shake(amount)
 
+# Gehört der Slot zum eigenen Charakter? Online nur der lokale Slot, offline
+# jeder menschliche Spieler an diesem Rechner (keine Bots).
+func is_own_slot(slot: int) -> bool:
+	if network_mode:
+		return slot == local_player_index
+	return is_human_slot(slot)
+
+# Kamerawackeln nur, wenn es den eigenen Charakter betrifft (Treffer usw.).
+func shake_camera_for(slot: int, amount: float) -> void:
+	if is_own_slot(slot):
+		shake_camera(amount)
+
 func award_kill(killer_index: int, victim_index: int = 0) -> void:
 	if current_state != GameState.PLAYING:
 		return
