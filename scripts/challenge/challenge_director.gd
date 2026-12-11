@@ -16,6 +16,9 @@ const SLOT_COLORS: Array[Color] = [
 ]
 ## Rennen: Tor zählt, wenn die Körpermitte im Rechteck ist.
 const RACE_RESPAWN_JITTER: float = 26.0
+## Zufällige Respawns: Mindestabstand zu lebenden Gegnern und zur Hügel-Zone.
+const RESPAWN_MIN_ENEMY_DIST: float = 220.0
+const RESPAWN_ZONE_MARGIN: float = 48.0
 # Powerup-Kisten auf der Strecke (Karten-Key "powerup_spots"): nach dem
 # Einsammeln wächst an derselben Stelle nach RACE_POWERUP_RESPAWN s ein neues.
 # Turbo kommt nur hier vor und ist häufiger als jedes einzelne andere Powerup.
@@ -363,11 +366,47 @@ func respawn_position(slot: int) -> Vector2:
 			if passed > 0 and not checkpoints.is_empty():
 				var rect := checkpoints[(passed - 1) % checkpoints.size()]
 				return _free_point_near(rect.get_center())
+			# Noch kein Tor: an der Startlinie bleiben, nicht irgendwo auf der Strecke.
+			var start_idx := _slots.find(slot) + 1
+			return level.get_spawn_position(maxi(1, start_idx), _slots.size())
 		"ballpit":
 			if pen_of.has(slot):
 				return _free_point_near(pens[int(pen_of[slot])].get_center())
+	return _random_respawn_point(slot)
+
+## Zufälliger gültiger Spawnplatz (Jochen 2026-12-11: Respawns auf Event-Maps
+## wie König des Hügels nicht mehr immer am selben Platz). Bevorzugt Plätze
+## mit Abstand zu lebenden Gegnern und außerhalb der Hügel-Zone; findet sich
+## keiner, zählt nur der Abstand, zuletzt der feste Platz des Slots.
+func _random_respawn_point(slot: int) -> Vector2:
 	var idx := _slots.find(slot) + 1
-	return level.get_spawn_position(maxi(1, idx), _slots.size())
+	var fixed := level.get_spawn_position(maxi(1, idx), _slots.size())
+	var cands := level.get_all_spawn_positions()
+	if cands.is_empty():
+		return fixed
+	var team := Global.get_team_for_slot(slot)
+	var enemies: Array[Vector2] = []
+	for p in _alive_players():
+		if p.player_index != slot and Global.get_team_for_slot(p.player_index) != team:
+			enemies.append(p.global_position)
+	var good: Array[Vector2] = []
+	var best := fixed
+	var best_dist := -1.0
+	for c in cands:
+		var nearest := INF
+		for e in enemies:
+			nearest = minf(nearest, c.distance_to(e))
+		if nearest > best_dist:
+			best_dist = nearest
+			best = c
+		if nearest < RESPAWN_MIN_ENEMY_DIST:
+			continue
+		if zone_center != Vector2.INF and c.distance_to(zone_center) < zone_radius + RESPAWN_ZONE_MARGIN:
+			continue
+		good.append(c)
+	if not good.is_empty():
+		return good[_rng.randi() % good.size()]
+	return best
 
 func _free_point_near(p: Vector2) -> Vector2:
 	var grid := ArenaMode.grid
