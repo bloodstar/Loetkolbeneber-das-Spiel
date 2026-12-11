@@ -3294,12 +3294,14 @@ func _play_melee_swing(weapon_id: String, dir: Vector2) -> void:
 	# Die gehaltene Waffe verschwindet, solange der Schlag-Effekt sie zeigt
 	# (2D-Lötkolben hier, Voxel-Waffe über is_melee_swinging()).
 	_melee_swing_visual_until_ms = Time.get_ticks_msec() + int(fx.duration * 1000.0)
-	if wand != null and is_instance_valid(wand):
+	# In der Arena bleibt der 2D-Lötkolben immer aus (_setup_arena_body),
+	# sonst schwebt er nach dem ersten Schlag neben dem Voxel-Eber herum.
+	if wand != null and is_instance_valid(wand) and not ArenaMode.active:
 		wand.visible = false
 		var tw := create_tween()
 		tw.tween_interval(fx.duration)
 		tw.tween_callback(func():
-			if is_instance_valid(wand):
+			if is_instance_valid(wand) and not ArenaMode.active:
 				wand.visible = true
 		)
 
