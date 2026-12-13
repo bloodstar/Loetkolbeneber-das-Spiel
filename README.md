@@ -523,6 +523,89 @@ Max-HP- und Schild-Boni auf Karten wurden verdoppelt, damit man nicht zu schnell
 | Munitionsgurt | +2 Munition | +2 Munition | +2 Munition |
 | Gefechtsbereit | +15 % Schaden, +1 Munition | +15 % Schaden, +1 Munition | +15 % Schaden, +1 Munition |
 
+**Ausbaustufe II (13.12.2026):** Damit in langen Matches die Karten nicht ausgehen, haben 78 Grundkarten ohne eigene Evolution eine **Stufe II**. Sie erscheint erst, wenn die Grundkarte im Deck ist, ist eine Seltenheit höher und wirkt etwa 50 % stärker als die Grundkarte. Die Werte kommen zur Grundkarte dazu. Nachteile (weniger Schaden, Leben usw.) wachsen nicht mit, sie gelten auf Stufe II noch einmal gleich. Ohne Stufe II bleiben Klassenkarten, reine Schalter-Mechaniken (z. B. Parade, Heilzone, Martyrium, Gummiwand), legendäre Karten, Riesen-Karten, Glass Cannon und Ausdauerlunge. Die Obergrenzen im Spiel (z. B. max. 75 % Rüstung, Barriere-Abklingzeit min. 2,5 s) gelten weiter.
+
+| Grundkarte | Ausbau | Seltenheit | Wirkung der Stufe II |
+| :--- | :--- | :--- | :--- |
+| Quick Draw | Quick Draw II | Uncommon → Rare | +45% Feuerrate, +2 Munition. |
+| Homing Micro-Seekers | Homing Micro-Seekers II | Rare → Epic | +50% stärkere Zielsuche, -10% Schaden. |
+| Buckshot Burst | Buckshot Burst II | Rare → Epic | +3 Projektile, -35% Schaden. |
+| Cluster Warhead | Cluster Warhead II | Rare → Epic | +75px Explosionsradius. |
+| Toxic Spores | Toxic Spores II | Rare → Epic | +5 Giftstapel. |
+| Frostbite | Frostbite II | Rare → Epic | Treffer verlangsamen 2,25s länger. |
+| Piercing Rail | Piercing Rail II | Rare → Epic | +3 Durchschlag, +45% Projektilgeschwindigkeit. |
+| Gatling Surge | Gatling Surge II | Epic → Legendary | +22% Feuerrate, +6 Munition. |
+| Leichtes Geschoss | Leichtes Geschoss II | Uncommon → Rare | +15% Schaden, -52% Projektil-Schwerkraft, +15% Projektilgeschwindigkeit. |
+| Schweres Geschoss | Schweres Geschoss II | Uncommon → Rare | +30% Schaden, +45% Projektil-Schwerkraft, +15% Projektilgröße. |
+| Nervengift | Nervengift II | Rare → Epic | +75% Giftschaden, +3 Giftstapel. |
+| Ätzende Salve | Ätzende Salve II | Rare → Epic | +113% Giftschaden, +2 Giftstapel. |
+| Schnelllader | Schnelllader II | Uncommon → Rare | +53% Nachladegeschwindigkeit. |
+| Taktisches Magazin | Taktisches Magazin II | Uncommon → Rare | +83% Nachladegeschwindigkeit, -10% Feuerrate. |
+| Turm-Panzerung | Turm-Panzerung II | Rare → Epic | Turm-Karte: Deine Türme erhalten +113 Leben. |
+| Schnellfeuer-Geschütz | Schnellfeuer-Geschütz II | Rare → Epic | Turm-Karte: Deine Türme feuern noch einmal deutlich schneller (Intervall -30%). |
+| Großes Magazin | Großes Magazin II | Common → Uncommon | +2 Munition. |
+| Grobkaliber | Grobkaliber II | Common → Uncommon | +23% Projektilgröße. |
+| Frostartig | Frostartig II | Common → Uncommon | +0,6s Einfrierdauer. |
+| Giftkapsel | Giftkapsel II | Common → Uncommon | +2 Giftstapel, +15% Giftschaden. |
+| Schnellfeuer | Schnellfeuer II | Common → Uncommon | +27% Feuerrate. |
+| Durchschlag | Durchschlag II | Common → Uncommon | +2 Durchschlag. |
+| Eishaut | Eishaut II | Uncommon → Rare | +0,9s Einfrierdauer, +8% Schaden. |
+| Seuchenbringer | Seuchenbringer II | Uncommon → Rare | +3 Giftstapel. |
+| Halsabschneider | Halsabschneider II | Uncommon → Rare | +3 Durchschlag. |
+| Panzerbrecher | Panzerbrecher II | Rare → Epic | +45% Schaden, +2 Durchschlag, -10% Projektilgeschwindigkeit. |
+| Notvorrat | Notvorrat II | Uncommon → Rare | +3 Munition, +23% Nachladegeschwindigkeit. |
+| Fokuskristall | Fokuskristall II | Uncommon → Rare | -22% Fähigkeits-Abklingzeit, -9% Feuerrate. |
+| Ulti-Akku | Ulti-Akku II | Uncommon → Rare | -22% Ulti-Abklingzeit. |
+| Eissplitter | Eissplitter II | Rare → Epic | +23% Schaden gegen verlangsamte Gegner. |
+| Tiefkühlung | Tiefkühlung II | Uncommon → Rare | Verlangsamung noch stärker: Getroffene laufen 15 Prozentpunkte langsamer (max. 30 insgesamt). |
+| Tactical Vest | Tactical Vest II | Rare → Epic | +90 Max HP, +45 Schild. |
+| Kinetic Barrier | Kinetic Barrier II | Rare → Epic | +135 Schild. |
+| Heilende Hände | Heilende Hände II | Uncommon → Rare | +3,75 HP/s Regeneration, -8% Schaden. |
+| Hartschale | Hartschale II | Common → Uncommon | +60 Schild. |
+| Schildverstärker | Schildverstärker II | Uncommon → Rare | +90 Schild. |
+| Schildschnellbau | Schildschnellbau II | Uncommon → Rare | +60% Schild-Regeneration. |
+| Schildkondensator | Schildkondensator II | Common → Uncommon | -1,1s Schild-Cooldown nach Schaden. |
+| Schnellstart-Generator | Schnellstart-Generator II | Rare → Epic | -1,9s Schild-Cooldown, +30% Schild-Regeneration. |
+| Gummipuffer | Gummipuffer II | Rare → Epic | -75% Selbstschaden durch eigene Kugeln (max. -90% insgesamt). |
+| Barriereübung | Barriereübung II | Common → Uncommon | +0,23s Barrieredauer. |
+| Schnelle Deckung | Schnelle Deckung II | Common → Uncommon | -22% Barriere-Abklingzeit. |
+| Barrierestoß | Barrierestoß II | Uncommon → Rare | +195px Radius, +525 Rückstoß. |
+| Barrierebombe | Barrierebombe II | Rare → Epic | Die Barrierebombe macht 53 statt 35 Schaden. |
+| Druckwelle | Druckwelle II | Rare → Epic | +255px Radius, +900 Rückstoß. |
+| Konterblitz | Konterblitz II | Rare → Epic | Reflektierte Projektile richten +75% Schaden an. |
+| Barriere-Experte | Barriere-Experte II | Rare → Epic | -45% Barriere-Abklingzeit, +0,3s Barrieredauer. |
+| Unzerbrechlich | Unzerbrechlich II | Rare → Epic | +0,6s Barrieredauer, -15% Barriere-Abklingzeit. |
+| Panzerglas | Panzerglas II | Rare → Epic | +2 Treffer, die die Barriere aushält. |
+| Minenschaden | Minenschaden II | Rare → Epic | +75 Minenschaden. |
+| Minenreichweite | Minenreichweite II | Uncommon → Rare | +1,5 Felder Explosionsradius für Minen. |
+| Bollwerk | Bollwerk II | Rare → Epic | +90 Schild, -0,75s Schild-Cooldown. |
+| Stachelweste | Stachelweste II | Common → Uncommon | +45 Max HP, 9% Schadensreflexion. |
+| Rachepanzer | Rachepanzer II | Uncommon → Rare | +8% Rüstung, 12% Schadensreflexion, +18% Reflexion unter 35% Leben. |
+| Blutspiegel | Blutspiegel II | Rare → Epic | +60 Max HP, 18% Schadensreflexion, 75% des reflektierten Schadens heilen dich. |
+| Vergeltungsschild | Vergeltungsschild II | Rare → Epic | +75 Schild, +9% Rüstung, 23% Schadensreflexion, +23% Reflexion unter 35% Leben. |
+| Kältepanzer | Kältepanzer II | Uncommon → Rare | +12% Rüstung. Wer dich im Nahkampf trifft, wird 1,5s verlangsamt. |
+| Sonic Dash | Sonic Dash II | Epic → Legendary | Wen dein Dash berührt, ist 0,9s betäubt. -45% Dash-Abklingzeit |
+| Leichtfüßig | Leichtfüßig II | Common → Uncommon | +8% Tempo, -15% Schwerkraft. |
+| Windläufer | Windläufer II | Rare → Epic | +38% Tempo. |
+| Blitzfüße | Blitzfüße II | Rare → Epic | +53% Tempo, -10% Max HP. |
+| Ausweichrolle | Ausweichrolle II | Common → Uncommon | -22% Dash-Abklingzeit, +9% Tempo. |
+| Federgewicht | Federgewicht II | Common → Uncommon | +12% Tempo, -7% Größe. |
+| Windschatten | Windschatten II | Rare → Epic | +30% Tempo, -30% Dash-Abklingzeit. |
+| Schleifstein | Schleifstein II | Common → Uncommon | +38% Nahkampfschaden. |
+| Langer Griff | Langer Griff II | Common → Uncommon | +0,75 Felder Nahkampf-Reichweite. |
+| Leichter Griff | Leichter Griff II | Common → Uncommon | -22% Nahkampf-Abklingzeit. |
+| Schwerer Kopf | Schwerer Kopf II | Common → Uncommon | +60% Nahkampf-Rückstoß. |
+| Frostklinge | Frostklinge II | Uncommon → Rare | Nahkampftreffer verlangsamen 1,8s. |
+| Giftzahn | Giftzahn II | Uncommon → Rare | +5 Giftstapel pro Nahkampftreffer. |
+| Glühende Spitze | Glühende Spitze II | Uncommon → Rare | Nahkampftreffer entzünden (5 Brandstapel). |
+| Weiter Schwung | Weiter Schwung II | Uncommon → Rare | +45° Schlagbogen (Stich: breiterer Stoß), +0,38 Felder Reichweite. |
+| Gnadenstoß | Gnadenstoß II | Uncommon → Rare | +90% Nahkampfschaden gegen Gegner unter 35% Leben. |
+| Elektroschocker | Elektroschocker II | Rare → Epic | Nahkampftreffer betäuben 0,53s. |
+| Wandklatscher | Wandklatscher II | Rare → Epic | Wer nach einem Nahkampftreffer gegen Wand oder Decke prallt, ist 0,9s betäubt. +30% Nahkampf-Rückstoß. |
+| Blutklinge | Blutklinge II | Rare → Epic | 38% des Nahkampfschadens heilt dich. |
+| Meisterschliff | Meisterschliff II | Rare → Epic | +60% Nahkampfschaden, +0,75 Felder Reichweite, +10% Nahkampf-Abklingzeit. |
+| Eiskern | Eiskern II | Epic → Legendary | Nahkampftreffer verlangsamen 3s. +30% Nahkampfschaden. |
+
 ### Sub-Tags
 
 Jede Karte hat neben ihrem Pool (Haupt-Tag) beliebig viele **Sub-Tags**. Sie werden automatisch aus den Kartenwerten abgeleitet und erscheinen in der Lobby-Kartenliste unter dem Titel.
