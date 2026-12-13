@@ -4038,6 +4038,7 @@ func _init_database() -> void:
 	_register_frost_cards()
 	_register_flocke_cards()
 	_register_element_cards()
+	_register_basic_upgrades()
 
 	# Ausbaukarten, die vor ihrer Grundkarte registriert wurden, übernehmen
 	# hier nachträglich deren Pool.
@@ -4848,3 +4849,123 @@ func _unit_rarity(cards: Array) -> String:
 		return "Common"
 	var card := cards[0] as CardData
 	return card.rarity if card else "Common"
+
+# --- Ausbaustufe II für Grundkarten (Jochen 2026-12-13) ---
+# In langen Matches gingen die Karten aus. Grundkarten ohne eigene Evolution
+# bekommen deshalb eine Stufe II: erscheint nur, wenn die Grundkarte im Deck
+# ist, eine Seltenheit höher, Effekt etwa 50 % stärker als die Grundkarte.
+# Nachteile (z. B. -Schaden, -Leben) bleiben gleich und wachsen nicht mit.
+# Die Werte kommen zur Grundkarte dazu. Ganzzahlige Werte sind aufgerundet.
+# Ausgelassen: Klassenkarten, reine Schalter-Mechaniken (Parade, Heilzone,
+# Martyrium ...), Legendäre Karten, Riesen-Karten, Glass Cannon, Ausdauerlunge.
+# Eintrag: [Grundkarte, Titel, Beschreibung, Werte]
+const BASIC_UPGRADES: Array = [
+	# Offensive / Schuss
+	["quick_draw", "Quick Draw II", "Noch schnellerer Abzug.\n+45% Feuerrate, +2 Munition.", {"fire_rate_mult": 0.55, "max_ammo_add": 2}],
+	["homing_rounds", "Homing Micro-Seekers II", "Noch zielstrebigere Kugeln.\n+50% stärkere Zielsuche, -10% Schaden.", {"homing_strength_add": 0.675, "damage_mult": 0.90}],
+	["shotgun_spread", "Buckshot Burst II", "Noch mehr Schrot im Fächer.\n+3 Projektile, -35% Schaden.", {"multishot_add": 3, "spread_angle_deg": 24.0, "damage_mult": 0.65}],
+	["cluster_bomb", "Cluster Warhead II", "Größere Explosionen.\n+75px Explosionsradius.", {"explosion_radius_add": 75.0}],
+	["toxic_spores", "Toxic Spores II", "Dichtere Sporen.\n+5 Giftstapel.", {"poison_stacks_add": 5}],
+	["frostbite", "Frostbite II", "Tieferer Frost.\nTreffer verlangsamen 2,25s länger.", {"freeze_duration_add": 2.25}],
+	["piercing_rail", "Piercing Rail II", "Noch mehr Durchschlagskraft.\n+3 Durchschlag, +45% Projektilgeschwindigkeit.", {"piercing_add": 3, "bullet_speed_mult": 1.45}],
+	["gatling_surge", "Gatling Surge II", "Größere Trommel.\n+22% Feuerrate, +6 Munition.", {"fire_rate_mult": 0.78, "max_ammo_add": 6}],
+	["leichtes_geschoss", "Leichtes Geschoss II", "Noch flacher und schneller.\n+15% Schaden, -52% Projektil-Schwerkraft, +15% Projektilgeschwindigkeit.", {"damage_mult": 1.15, "projectile_gravity_mult": 0.48, "bullet_speed_mult": 1.15}],
+	["schweres_geschoss", "Schweres Geschoss II", "Noch mehr Wucht.\n+30% Schaden, +45% Projektil-Schwerkraft, +15% Projektilgröße.", {"damage_mult": 1.30, "projectile_gravity_mult": 1.45, "bullet_size_mult": 1.15}],
+	["giftklinge", "Nervengift II", "Lähmendes Gift.\n+75% Giftschaden, +3 Giftstapel.", {"poison_damage_mult": 1.75, "poison_stacks_add": 3}],
+	["aetzende_salve", "Ätzende Salve II", "Frisst sich durch alles.\n+113% Giftschaden, +2 Giftstapel.", {"poison_damage_mult": 2.13, "poison_stacks_add": 2}],
+	["schnelllader", "Schnelllader II", "Blitzschnell nachgeladen.\n+53% Nachladegeschwindigkeit.", {"reload_speed_mult": 1.53}],
+	["taktisches_magazin", "Taktisches Magazin II", "Perfekter Handgriff.\n+83% Nachladegeschwindigkeit, -10% Feuerrate.", {"reload_speed_mult": 1.83, "fire_rate_mult": 1.10}],
+	["turm_panzerung", "Turm-Panzerung II", "Turm-Karte: Deine Türme erhalten +113 Leben.", {"tower_max_health_add": 113}],
+	["turm_schnellfeuer", "Schnellfeuer-Geschütz II", "Turm-Karte: Deine Türme feuern noch einmal deutlich schneller (Intervall -30%).", {"tower_fire_rate_mult": 0.70}],
+	["grosses_magazin", "Großes Magazin II", "Noch mehr Munition.\n+2 Munition.", {"max_ammo_add": 2}],
+	["grobkaliber", "Grobkaliber II", "Noch größere Projektile.\n+23% Projektilgröße.", {"bullet_size_mult": 1.23}],
+	["frostartig", "Frostartig II", "Spürbare Verlangsamung.\n+0,6s Einfrierdauer.", {"freeze_duration_add": 0.6}],
+	["giftkapsel", "Giftkapsel II", "Stärkeres Gift.\n+2 Giftstapel, +15% Giftschaden.", {"poison_stacks_add": 2, "poison_damage_mult": 1.15}],
+	["schnellfeuer", "Schnellfeuer II", "Noch mehr Dauerfeuer.\n+27% Feuerrate.", {"fire_rate_mult": 0.73}],
+	["durchschlag", "Durchschlag II", "Durchschlägt noch mehr.\n+2 Durchschlag.", {"piercing_add": 2}],
+	["eishaut", "Eishaut II", "Eisige Treffer.\n+0,9s Einfrierdauer, +8% Schaden.", {"freeze_duration_add": 0.9, "damage_mult": 1.08}],
+	["seuchenbringer", "Seuchenbringer II", "Noch mehr Gift.\n+3 Giftstapel.", {"poison_stacks_add": 3}],
+	["halsabschneider", "Halsabschneider II", "Durchschlägt ganze Reihen.\n+3 Durchschlag.", {"piercing_add": 3}],
+	["panzerbrecher", "Panzerbrecher II", "Bricht jede Deckung.\n+45% Schaden, +2 Durchschlag, -10% Projektilgeschwindigkeit.", {"damage_mult": 1.45, "piercing_add": 2, "bullet_speed_mult": 0.90}],
+	["notvorrat", "Notvorrat II", "Noch größerer Vorrat.\n+3 Munition, +23% Nachladegeschwindigkeit.", {"max_ammo_add": 3, "reload_speed_mult": 1.23}],
+	["fokuskristall", "Fokuskristall II", "Geschliffener Fokus.\n-22% Fähigkeits-Abklingzeit, -9% Feuerrate.", {"ability_cooldown_mult": 0.78, "fire_rate_mult": 0.91}],
+	["ulti_akku", "Ulti-Akku II", "-22% Ulti-Abklingzeit.", {"ult_cooldown_mult": 0.78}],
+	["frost_eissplitter", "Eissplitter II", "Gefrorenes zerspringt.\n+23% Schaden gegen verlangsamte Gegner.", {"chill_damage_bonus_add": 0.225}],
+	["frost_tiefkuehlung", "Tiefkühlung II", "Eisiger Klammergriff.\nVerlangsamung noch stärker: Getroffene laufen 15 Prozentpunkte langsamer (max. 30 insgesamt).", {"chill_strength_add": 0.15}],
+	# Defensive
+	["tactical_vest", "Tactical Vest II", "Schwere Panzerung.\n+90 Max HP, +45 Schild.", {"max_hp_flat": 90, "shield_max_add": 45}],
+	["kinetic_barrier", "Kinetic Barrier II", "Gewaltiger Schutzschild!\n+135 Schild.", {"shield_max_add": 135}],
+	["heilende_haende", "Heilende Hände II", "Heilt noch schneller, auch unter Beschuss.\n+3,75 HP/s Regeneration, -8% Schaden.", {"hp_regen_always_add": 3.75, "damage_mult": 0.92}],
+	["hartschale", "Hartschale II", "Noch mehr Schild.\n+60 Schild.", {"shield_max_add": 60}],
+	["schildverstaerker", "Schildverstärker II", "Gewaltiger Schild.\n+90 Schild.", {"shield_max_add": 90}],
+	["schildschnellbau", "Schildschnellbau II", "Schild lädt rasend schnell.\n+60% Schild-Regeneration.", {"shield_regen_mult": 1.60}],
+	["schildkondensator", "Schildkondensator II", "Schild lädt noch früher nach.\n-1,1s Schild-Cooldown nach Schaden.", {"shield_regen_delay_add": -1.1}],
+	["schnellstart_generator", "Schnellstart-Generator II", "Schild springt sofort wieder an.\n-1,9s Schild-Cooldown, +30% Schild-Regeneration.", {"shield_regen_delay_add": -1.9, "shield_regen_mult": 1.30}],
+	["gummipuffer", "Gummipuffer II", "Eigene Querschläger kitzeln nur noch.\n-75% Selbstschaden durch eigene Kugeln (max. -90% insgesamt).", {"self_damage_reduction_add": 0.75}],
+	["block_uebung", "Barriereübung II", "Noch längere Deckung.\n+0,23s Barrieredauer.", {"block_duration_add": 0.225}],
+	["schnelle_deckung", "Schnelle Deckung II", "Noch schneller wieder bereit.\n-22% Barriere-Abklingzeit.", {"block_cooldown_mult": 0.78}],
+	["schildstoss", "Barrierestoß II", "Barriere schleudert Gegner weg.\n+195px Radius, +525 Rückstoß.", {"block_knockback_radius_add": 195.0, "block_knockback_force_add": 525.0}],
+	["blockbombe", "Barrierebombe II", "Größere Ladung in der Barriere.\nDie Barrierebombe macht 53 statt 35 Schaden.", {"block_bomb": true, "block_bomb_damage": 53.0}],
+	["druckwelle", "Druckwelle II", "Gewaltiger Rückstoß beim Aktivieren der Barriere.\n+255px Radius, +900 Rückstoß.", {"block_knockback_radius_add": 255.0, "block_knockback_force_add": 900.0}],
+	["spiegelblock", "Konterblitz II", "Reflektierte Projektile richten +75% Schaden an.", {"block_reflect_damage_add": 0.75}],
+	["block_experte", "Barriere-Experte II", "Großmeisterliche Deckung.\n-45% Barriere-Abklingzeit, +0,3s Barrieredauer.", {"block_cooldown_mult": 0.55, "block_duration_add": 0.30}],
+	["unzerbrechlich", "Unzerbrechlich II", "Fast unendliche Deckung.\n+0,6s Barrieredauer, -15% Barriere-Abklingzeit.", {"block_duration_add": 0.60, "block_cooldown_mult": 0.85}],
+	["panzerglas", "Panzerglas II", "Die Barriere hält noch mehr aus.\n+2 Treffer, die die Barriere aushält.", {"block_hits_add": 2}],
+	["minenschaden", "Minenschaden II", "Minen-Karte: Noch mehr Sprengstoff.\n+75 Minenschaden.", {"mine_damage_add": 75.0}],
+	["minenreichweite", "Minenreichweite II", "Minen-Karte: Noch größere Druckwelle.\n+1,5 Felder Explosionsradius für Minen.", {"mine_radius_add": 1.5}],
+	["bollwerk", "Bollwerk II", "Noch mehr Schild, der noch früher lädt.\n+90 Schild, -0,75s Schild-Cooldown.", {"shield_max_add": 90, "shield_regen_delay_add": -0.75}],
+	["stachelweste", "Stachelweste II", "Längere Stacheln.\n+45 Max HP, 9% Schadensreflexion.", {"max_hp_flat": 45, "damage_reflect_percent_add": 0.09}],
+	["rachepanzer", "Rachepanzer II", "Je angeschlagener, desto tödlicher.\n+8% Rüstung, 12% Schadensreflexion, +18% Reflexion unter 35% Leben.", {"armor_percent_add": 0.075, "damage_reflect_percent_add": 0.12, "reflect_low_hp_bonus_add": 0.18}],
+	["blutspiegel", "Blutspiegel II", "Zurückgeworfener Schaden nährt dich stärker.\n+60 Max HP, 18% Schadensreflexion, 75% des reflektierten Schadens heilen dich.", {"max_hp_flat": 60, "damage_reflect_percent_add": 0.18, "reflect_heal_percent_add": 0.75}],
+	["vergeltungsschild", "Vergeltungsschild II", "Schild und Spiegel, verstärkt.\n+75 Schild, +9% Rüstung, 23% Schadensreflexion, +23% Reflexion unter 35% Leben.", {"shield_max_add": 75, "armor_percent_add": 0.09, "damage_reflect_percent_add": 0.225, "reflect_low_hp_bonus_add": 0.225}],
+	["frost_kaeltepanzer", "Kältepanzer II", "Wer zuschlägt, erstarrt.\n+12% Rüstung. Wer dich im Nahkampf trifft, wird 1,5s verlangsamt.", {"armor_percent_add": 0.12, "chill_on_melee_hit_add": 1.5}],
+	# Bewegung
+	["sonic_dash", "Sonic Dash II", "Doppelter Überschallknall.\nWen dein Dash berührt, ist 0,9s betäubt.\n-45% Dash-Abklingzeit", {"dash_cooldown_mult": 0.55, "dash_stun_add": 0.9}],
+	["leichtfuessig", "Leichtfüßig II", "Noch leichter und flinker.\n+8% Tempo, -15% Schwerkraft.", {"move_speed_mult": 1.08, "gravity_mult": 0.85}],
+	["windlaeufer", "Windläufer II", "Rasend schnell.\n+38% Tempo.", {"move_speed_mult": 1.38}],
+	["blitzfuesse", "Blitzfüße II", "Kaum noch zu sehen.\n+53% Tempo, -10% Max HP.", {"move_speed_mult": 1.53, "max_hp_mult": 0.90}],
+	["ausweichrolle", "Ausweichrolle II", "Noch schneller wieder bereit.\n-22% Dash-Abklingzeit, +9% Tempo.", {"dash_cooldown_mult": 0.78, "move_speed_mult": 1.09}],
+	["federgewicht", "Federgewicht II", "Noch leichter und schneller.\n+12% Tempo, -7% Größe.", {"move_speed_mult": 1.12, "body_size_mult": 0.93}],
+	["windschatten", "Windschatten II", "Noch schneller laufen und dash-en.\n+30% Tempo, -30% Dash-Abklingzeit.", {"move_speed_mult": 1.30, "dash_cooldown_mult": 0.70}],
+	# Nahkampf
+	["nk_schleifstein", "Schleifstein II", "Rasiermesserscharf.\n+38% Nahkampfschaden.", {"melee_damage_mult": 1.38}],
+	["nk_langer_griff", "Langer Griff II", "Noch mehr Abstand zum Gegner.\n+0,75 Felder Nahkampf-Reichweite.", {"melee_range_add": 0.75}],
+	["nk_leichter_griff", "Leichter Griff II", "Noch schneller ausgeholt.\n-22% Nahkampf-Abklingzeit.", {"melee_cooldown_mult": 0.78}],
+	["nk_schwerer_kopf", "Schwerer Kopf II", "Noch mehr Wucht im Schlag.\n+60% Nahkampf-Rückstoß.", {"melee_knockback_mult": 1.6}],
+	["nk_frostklinge", "Frostklinge II", "Klirrende Schneide.\nNahkampftreffer verlangsamen 1,8s.", {"melee_freeze_add": 1.8}],
+	["nk_giftzahn", "Giftzahn II", "Triefende Spitze.\n+5 Giftstapel pro Nahkampftreffer.", {"melee_poison_stacks_add": 5}],
+	["nk_gluehende_spitze", "Glühende Spitze II", "Weißglühend.\nNahkampftreffer entzünden (5 Brandstapel).", {"melee_burn_stacks_add": 5}],
+	["nk_weiter_schwung", "Weiter Schwung II", "Ausholen mit aller Kraft.\n+45° Schlagbogen (Stich: breiterer Stoß), +0,38 Felder Reichweite.", {"melee_arc_add": 45.0, "melee_range_add": 0.375}],
+	["nk_gnadenstoss", "Gnadenstoß II", "Wer wankt, ist erledigt.\n+90% Nahkampfschaden gegen Gegner unter 35% Leben.", {"melee_execute_bonus_add": 0.9}],
+	["nk_elektroschocker", "Elektroschocker II", "Hochstrom auf der Klinge.\nNahkampftreffer betäuben 0,53s.", {"melee_stun_add": 0.525}],
+	["nk_wandklatscher", "Wandklatscher II", "Mit Schwung gegen die Wand.\nWer nach einem Nahkampftreffer gegen Wand oder Decke prallt, ist 0,9s betäubt.\n+30% Nahkampf-Rückstoß.", {"melee_wall_stun_add": 0.9, "melee_knockback_mult": 1.3}],
+	["nk_blutklinge", "Blutklinge II", "Jeder Hieb nährt stärker.\n38% des Nahkampfschadens heilt dich.", {"melee_lifesteal_add": 0.375}],
+	["nk_meisterschliff", "Meisterschliff II", "Noch schwerer, schärfer, länger.\n+60% Nahkampfschaden, +0,75 Felder Reichweite, +10% Nahkampf-Abklingzeit.", {"melee_damage_mult": 1.6, "melee_range_add": 0.75, "melee_cooldown_mult": 1.1}],
+	["nk_eiskern", "Eiskern II", "Ewiges Eis.\nNahkampftreffer verlangsamen 3s.\n+30% Nahkampfschaden.", {"melee_freeze_add": 3.0, "melee_damage_mult": 1.3}],
+]
+
+func _register_basic_upgrades() -> void:
+	for entry in BASIC_UPGRADES:
+		var parent: CardData = cards_by_id.get(str(entry[0]), null)
+		if parent == null:
+			push_warning("Ausbaustufe II: Grundkarte %s fehlt" % entry[0])
+			continue
+		var up := CardData.new()
+		up.id = parent.id + "_2"
+		up.title = str(entry[1])
+		up.description = str(entry[2])
+		var tier: int = Global.RARITY_ORDER.find(parent.rarity)
+		up.rarity = Global.RARITY_ORDER[mini(tier + 1, Global.RARITY_ORDER.size() - 1)] if tier >= 0 else parent.rarity
+		up.pool = parent.pool
+		up.color = parent.color.lightened(0.18)
+		up.family_id = parent.id
+		up.parent_card_id = parent.id
+		up.evolution_branch = "A"
+		up.attack_type = parent.attack_type
+		up.required_mechanic = parent.required_mechanic
+		up.required_element = parent.required_element
+		up.sub_tags = parent.sub_tags.duplicate()
+		var values: Dictionary = entry[3]
+		for key in values:
+			up.set(key, values[key])
+		_register(up)

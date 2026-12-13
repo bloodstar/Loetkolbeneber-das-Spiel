@@ -505,6 +505,16 @@ func _ready() -> void:
 			assert(stage != null and stage.parent_card_id == prev_id, "%s stage %d should evolve from %s" % [line_id, lvl, prev_id])
 			assert(not CardDatabase.is_card_available_for_player(stage, "ignis", []), "%s stage %d needs the previous stage" % [line_id, lvl])
 			assert(CardDatabase.is_card_available_for_player(stage, "ignis", ["%s_1" % line_id, prev_id]), "%s stage %d unlocks after %s" % [line_id, lvl, prev_id])
+	# Ausbaustufe II der Grundkarten: braucht die Grundkarte, eine Seltenheit höher.
+	for up_entry in CardDatabase.BASIC_UPGRADES:
+		var up_base := CardDatabase.get_card(str(up_entry[0]))
+		var up_card := CardDatabase.get_card(str(up_entry[0]) + "_2")
+		assert(up_base != null and up_card != null, "%s should have a stage II" % up_entry[0])
+		assert(up_card.parent_card_id == up_base.id and up_card.pool == up_base.pool, "%s II should evolve from its base card" % up_entry[0])
+		assert(Global.RARITY_ORDER.find(up_card.rarity) >= Global.RARITY_ORDER.find(up_base.rarity), "%s II must not be commoner than its base" % up_entry[0])
+	var schnellfeuer_2 := CardDatabase.get_card("schnellfeuer_2")
+	assert(not CardDatabase.is_card_available_for_player(schnellfeuer_2, "ignis", []), "Schnellfeuer II needs Schnellfeuer")
+	assert(CardDatabase.is_card_available_for_player(schnellfeuer_2, "ignis", ["schnellfeuer"]), "Schnellfeuer II unlocks with Schnellfeuer")
 	# Nova: Fähigkeitsschaden-Karten erst mit Implosion.
 	assert(not CardDatabase.is_card_available_for_player(CardDatabase.get_card("kraftladung"), "nova", []), "Kraftladung needs Implosion for Nova")
 	assert(CardDatabase.is_card_available_for_player(CardDatabase.get_card("kraftladung"), "nova", ["nova_implosion"]), "Kraftladung unlocks with Implosion")
