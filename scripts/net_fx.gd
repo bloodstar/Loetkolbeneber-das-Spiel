@@ -28,6 +28,7 @@ extends RefCounted
 # "ss" = Kamerawackeln nur auf dem Rechner dieses Slots.
 
 const FX_BURST := preload("res://scripts/fx_burst.gd")
+const KillReplayRec := preload("res://scripts/replay/kill_replay.gd")
 
 static func emit(parent: Node, fx: String, args: Dictionary = {}) -> void:
 	play(parent, fx, args)
@@ -35,6 +36,7 @@ static func emit(parent: Node, fx: String, args: Dictionary = {}) -> void:
 
 # Nur an die Clients schicken (der Host hat den Effekt schon selbst erzeugt).
 static func send(fx: String, args: Dictionary = {}) -> void:
+	KillReplayRec.record_event("fx", {"fx": fx, "args": args})
 	if Global.network_mode and NetworkManager.is_host:
 		NetworkManager.send_fx(fx, args)
 

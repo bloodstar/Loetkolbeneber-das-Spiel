@@ -97,6 +97,8 @@ var show_fps: bool = false
 var show_damage_numbers: bool = true
 var show_kill_feed: bool = true
 var show_kill_announcements: bool = true
+# Kill-Replay: bester Clip der Runde am Rundenende (scripts/replay).
+var mvp_replay: bool = true
 var low_hp_warning: bool = true
 # Level-Grafik der Seitenansicht: "pixel" = verspielte Pixel-Kacheln mit Deko
 # und Parallax-Hintergrund, "classic" = die alten Kacheln. Nur Optik, gilt
@@ -195,6 +197,7 @@ func load_settings() -> void:
 	show_damage_numbers = bool(cfg.get_value("hud", "damage_numbers", show_damage_numbers))
 	show_kill_feed = bool(cfg.get_value("hud", "kill_feed", show_kill_feed))
 	show_kill_announcements = bool(cfg.get_value("hud", "kill_announcements", show_kill_announcements))
+	mvp_replay = bool(cfg.get_value("hud", "mvp_replay", mvp_replay))
 	low_hp_warning = bool(cfg.get_value("hud", "low_hp_warning", low_hp_warning))
 	bindings.clear()
 	if cfg.has_section("controls"):
@@ -224,6 +227,7 @@ func save_settings() -> void:
 	cfg.set_value("hud", "damage_numbers", show_damage_numbers)
 	cfg.set_value("hud", "kill_feed", show_kill_feed)
 	cfg.set_value("hud", "kill_announcements", show_kill_announcements)
+	cfg.set_value("hud", "mvp_replay", mvp_replay)
 	cfg.set_value("hud", "low_hp_warning", low_hp_warning)
 	for action in bindings.keys():
 		cfg.set_value("controls", action, bindings[action])
@@ -386,6 +390,11 @@ func set_show_damage_numbers(enabled: bool) -> void:
 
 func set_show_kill_feed(enabled: bool) -> void:
 	show_kill_feed = enabled
+	save_settings()
+	settings_changed.emit()
+
+func set_mvp_replay(enabled: bool) -> void:
+	mvp_replay = enabled
 	save_settings()
 	settings_changed.emit()
 

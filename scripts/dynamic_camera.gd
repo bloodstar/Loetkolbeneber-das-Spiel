@@ -165,6 +165,51 @@ func start_kill_cam(point: Vector2, killer: Node2D = null) -> void:
 	_kill_cam_from_pos = global_position
 	_kill_cam_from_zoom = zoom.x
 
+# --- Kill-Replay: Kamera folgt dem Schützen, das Opfer kommt mit ins Bild,
+# solange beide bei mindestens replay_min_fit_zoom hineinpassen. ---
+@export var replay_zoom: float = 1.35
+@export var replay_min_fit_zoom: float = 0.8
+var _replay_active: bool = false
+var _replay_focus: Node2D = null
+var _replay_secondary: Node2D = null
+
+func start_replay_cam(focus: Node2D) -> void:
+	cancel_round_intro()
+	stop_kill_cam()
+	_replay_active = true
+	_replay_focus = focus
+	_replay_secondary = null
+	if is_instance_valid(focus):
+		global_position = focus.global_position
+		zoom = Vector2(replay_zoom, replay_zoom)
+
+func set_replay_secondary(node: Node2D) -> void:
+	_replay_secondary = node
+
+func stop_replay_cam() -> void:
+	_replay_active = false
+	_replay_focus = null
+	_replay_secondary = null
+
+func _process_replay_cam(real_delta: float) -> void:
+	if not is_instance_valid(_replay_focus):
+		return
+	var center := _replay_focus.global_position
+	var target_zoom := replay_zoom
+	if is_instance_valid(_replay_secondary) and _replay_secondary.visible:
+		var other := _replay_secondary.global_position
+		var span := (other - center).abs()
+		var screen_size := get_viewport_rect().size
+		var fit := minf(screen_size.x / maxf(span.x + 360.0, 1.0), screen_size.y / maxf(span.y + 300.0, 1.0))
+		if fit >= replay_min_fit_zoom:
+			center = (center + other) * 0.5
+			target_zoom = minf(replay_zoom, fit)
+	if ArenaMode.active:
+		center = _arena_clamp_center(center, target_zoom)
+	var weight := minf(1.0, 5.0 * real_delta)
+	global_position = global_position.lerp(center, weight)
+	zoom = zoom.lerp(Vector2(target_zoom, target_zoom), weight)
+
 func stop_kill_cam() -> void:
 	_kill_cam_active = false
 	_kill_cam_killer = null
@@ -212,6 +257,11 @@ func _process(delta: float) -> void:
 
 	# delta ist um Engine.time_scale verkürzt; Kill-Cam und Shake laufen in Echtzeit.
 	var real_delta := delta / maxf(Engine.time_scale, 0.001)
+	if _replay_active:
+		_process_replay_cam(real_delta)
+		_apply_shake(real_delta)
+		_apply_arena_squash()
+		return
 	if _kill_cam_active:
 		_process_kill_cam(real_delta)
 		_apply_shake(real_delta)
