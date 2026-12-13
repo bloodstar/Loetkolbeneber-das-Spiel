@@ -1,6 +1,8 @@
 class_name EffectZone
 extends Node2D
 
+const KillReplayRec := preload("res://scripts/replay/kill_replay.gd")
+
 # Boden-/Flächeneffekt für Gift, Feuer, Eis, Blitz sowie die rein visuellen
 # Zonen Void (Singularität) und Heilung.
 # Der Host simuliert Schaden und Status. Auf dem Client existiert die Zone nur
@@ -192,6 +194,8 @@ func _deal_zone_damage(target) -> void:
 func end_zone() -> void:
 	if is_queued_for_deletion():
 		return
+	if not is_replica:
+		KillReplayRec.record_event("zone_end", {"kind": int(kind), "pos": global_position})
 	if not is_replica and Global.network_mode and NetworkManager.is_host:
 		NetworkManager.send_zone_end(int(kind), global_position)
 	queue_free()

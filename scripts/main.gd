@@ -6,6 +6,8 @@ extends Node2D
 const LevelModifierManagerClass = preload("res://scripts/level_modifier_manager.gd")
 const FloorLavaOverlayClass = preload("res://scripts/level/floor_lava_overlay.gd")
 const KillLog = preload("res://scripts/kill_log.gd")
+const KillReplay = preload("res://scripts/replay/kill_replay.gd")
+const ReplayPlayerScript = preload("res://scripts/replay/replay_player.gd")
 # Wird von der Testszene gesetzt, um das Hauptmenü zu überspringen.
 @export var skip_menu: bool = false
 
@@ -99,6 +101,10 @@ var kill_cam_enabled: bool = true
 var kill_cam_active: bool = false
 # Jeder Start und Abbruch erhöht den Zähler; ein veralteter Timer tut dann nichts.
 var kill_cam_token: int = 0
+# MVP-Clip am Rundenende (scripts/replay). _replay_pending = [winner, award_survival],
+# solange der Host das Replay abspielt und die Runde danach wertet.
+var replay_player: Node2D = null
+var _replay_pending: Array = []
 
 # Stechen: kurze Pause mit Ansage, dann startet die Finalrunde.
 const TIEBREAK_DELAY: float = 2.5
@@ -140,6 +146,11 @@ func _ready() -> void:
 	Global.match_over.connect(_on_match_over)
 	Global.match_reset.connect(MatchHonors.reset)
 	Global.match_reset.connect(func(): KillLog.reset())
+	replay_player = ReplayPlayerScript.new()
+	replay_player.name = "KillReplayPlayer"
+	replay_player.main = self
+	add_child(replay_player)
+	replay_player.finished.connect(_on_replay_finished)
 	Global.tiebreak_started.connect(_on_tiebreak_started)
 	hud.restart_requested.connect(_on_hud_restart_requested)
 	hud.continue_requested.connect(_on_hud_continue_requested)
@@ -211,6 +222,7 @@ func _ready() -> void:
 	NetworkManager.zone_end_received.connect(_on_network_zone_end)
 	NetworkManager.fx_received.connect(_on_network_fx)
 	NetworkManager.kill_cam_received.connect(_on_network_kill_cam)
+	NetworkManager.replay_received.connect(_on_network_replay)
 	NetworkManager.kill_feed_received.connect(_on_network_kill_feed)
 	NetworkManager.draft_finished_received.connect(_on_network_draft_finished)
 	level_generator.tile_broken.connect(_on_level_tile_broken)
@@ -387,6 +399,8 @@ func _start_fresh_round(forced_seed: int = 0, forced_map_id: String = "", forced
 		modifier_manager.start_round_modifiers(active_mods, self, level_generator)
 	PlayerProfile.begin_round(map_id)
 	KillLog.begin_round(Global.get_map_name(map_id))
+	# Kill-Replay: Aufnahme der Runde (nicht in Horde, Testraum, Bot-Test).
+	KillReplay.begin_round(not horde and not Global.test_room_active and not Global.is_bot_test_active())
 	if not is_network_client and not horde and not Global.test_room_active:
 		RoundStats.begin_round(level_seed, map_id, active_mods)
 		AchievementManager.begin_round(active_mods)
@@ -753,6 +767,8 @@ func _play_local_spawn_intro() -> void:
 func _process(delta: float) -> void:
 	if countdown_active:
 		_update_round_countdown(delta)
+	if Global.current_state == Global.GameState.PLAYING:
+		_record_replay_frame(delta)
 
 	if is_network_client:
 		_process_network_client(delta)
@@ -998,6 +1014,7 @@ func _report_kill_feed(dead_player_index: int) -> void:
 	entry["run"] = KillLog.run_of(killer_slot) + 1 if killer_slot > 0 else 0
 	entry["ended_run"] = KillLog.run_of(dead_player_index)
 	_add_assists(entry, killer_slot, dead_player_index)
+	_replay_kill_fields(entry, get_player(killer_slot) if killer_slot > 0 else null, dead_player)
 	KillLog.add(entry)
 	hud.add_kill_feed_entry(entry)
 	if Global.network_mode:
@@ -1095,16 +1112,115 @@ func _on_kill_cam_finished(token: int, winner: int, award_survival: bool) -> voi
 	_cancel_kill_cam()
 	if Global.current_state != Global.GameState.PLAYING:
 		return
+	if _start_mvp_replay(winner, award_survival):
+		return
 	_finish_round(winner, award_survival)
 
 ## Beendet Zeitlupe und Kill-Cam sofort. Wird auch bei Neustart, Abbruch und
 ## Rundenstart aufgerufen, damit das Spiel nie verlangsamt hängen bleibt.
+## Ein laufendes Kill-Replay endet ebenfalls (ohne die Runde zu werten).
 func _cancel_kill_cam() -> void:
 	kill_cam_token += 1
 	kill_cam_active = false
 	_apply_game_speed()
 	if camera != null:
 		camera.stop_kill_cam()
+	_replay_pending = []
+	if replay_player != null and replay_player.is_playing():
+		replay_player.stop()
+
+# --- Kill-Replay (scripts/replay) ---
+
+## Host/offline: alle KillReplay.REC_INTERVAL einen schlanken Snapshot
+## aufnehmen. Clients nehmen die Snapshots vom Host auf (_on_network_snapshot).
+func _record_replay_frame(delta: float) -> void:
+	# Erst ab "Los!" aufnehmen, damit kein Clip im Countdown beginnt.
+	if not KillReplay.active or countdown_active:
+		return
+	if is_network_client:
+		KillReplay.advance_client(delta)
+		return
+	if KillReplay.advance(delta):
+		var with_look := KillReplay.frames.size() % SNAPSHOT_APPEARANCE_EVERY == 0
+		KillReplay.add_frame(_build_snapshot(with_look, true))
+
+## Nach der Kill-Cam: bester Clip der Runde. true = Replay läuft, die Runde
+## wird erst danach gewertet (_on_replay_finished).
+func _start_mvp_replay(winner: int, award_survival: bool) -> bool:
+	if not GameSettings.mvp_replay or not KillReplay.active or replay_player == null:
+		return false
+	if _challenge_running() or Global.is_bot_test_active() or Global.test_room_active:
+		return false
+	var entries: Array = []
+	for e in KillLog.entries:
+		if int(e.get("round", 0)) == KillLog.round_index:
+			entries.append(e)
+	var clips := KillReplay.pick_mvp(KillReplay.build_clips(entries))
+	if clips.is_empty():
+		return false
+	if is_network_host and NetworkManager.has_clients():
+		NetworkManager.send_replay(clips)
+	if not replay_player.play(clips):
+		return false
+	# Die Runde ist vorbei; nichts mehr aufnehmen (die Aufnahme bleibt erhalten).
+	KillReplay.stop()
+	_replay_pending = [winner, award_survival]
+	return true
+
+func _on_replay_finished() -> void:
+	if _replay_pending.is_empty():
+		return
+	var pending := _replay_pending
+	_replay_pending = []
+	if Global.current_state != Global.GameState.PLAYING:
+		return
+	_finish_round(int(pending[0]), bool(pending[1]))
+
+## Client: Der Host zeigt den MVP-Clip; abgespielt wird die eigene Aufnahme.
+## Beendet wird er spätestens durch den Draft vom Host (_cancel_kill_cam).
+func _on_network_replay(clips: Array) -> void:
+	if not is_network_client or Global.current_state != Global.GameState.PLAYING:
+		return
+	_cancel_kill_cam()
+	KillReplay.stop()
+	if GameSettings.mvp_replay:
+		replay_player.play(clips)
+
+## Seitenansicht: nicht auf dem Boden; Arena: nicht auf dem Boden der Höhe.
+func _is_airborne(p: Player) -> bool:
+	if ArenaMode.active:
+		return not p.arena_grounded
+	return not p.is_on_floor()
+
+## Zusatzwerte für die Bewertung der Kill-Clips (KillReplay._finish_clip).
+func _replay_kill_fields(entry: Dictionary, killer: Player, victim: Player) -> void:
+	entry["rt"] = snappedf(KillReplay.clock, 0.01)
+	if victim == null or not is_instance_valid(victim):
+		return
+	entry["vmax"] = victim.max_health
+	if killer == null or not is_instance_valid(killer):
+		return
+	var killer_alive := killer.current_health > 0.0 or killer.is_reviving()
+	entry["khp"] = snappedf(killer.current_health / maxf(1.0, killer.max_health), 0.01) if killer_alive else -1.0
+	entry["dist"] = roundf(killer.global_position.distance_to(victim.global_position))
+	entry["air"] = _is_airborne(killer) and _is_airborne(victim)
+	# Clutch (nur Teams): Schütze ist der Letzte seines Teams, gegen mindestens
+	# zwei Gegner (das Opfer mitgezählt).
+	if Global.is_team_mode() and killer_alive:
+		var team_size := 0
+		var allies_alive := 0
+		var enemies_alive := 0
+		for p in players:
+			if not is_instance_valid(p) or p == killer:
+				continue
+			var alive := p.current_health > 0.0 or p.is_reviving()
+			if p.team_id == killer.team_id:
+				team_size += 1
+				if alive:
+					allies_alive += 1
+			elif alive:
+				enemies_alive += 1
+		entry["clutch"] = team_size >= 1 and allies_alive == 0 and enemies_alive + 1 >= 2
 
 func _on_network_kill_cam(point: Vector2, killer_slot: int, duration: float) -> void:
 	if not is_network_client or Global.current_state != Global.GameState.PLAYING:
@@ -1722,21 +1838,33 @@ func _on_network_input(slot: int, data: Dictionary) -> void:
 func _send_snapshot() -> void:
 	if not is_network_host or not NetworkManager.has_clients():
 		return
-	var snap_list: Array = []
 	var with_appearance := net_snapshot_count % SNAPSHOT_APPEARANCE_EVERY == 0
 	net_snapshot_count += 1
+	NetworkManager.send_snapshot(_build_snapshot(with_appearance))
+
+## Zustand der Runde für Clients und für das Kill-Replay. "rt" ist die
+## Rundenzeit des Hosts (KillReplay.clock), damit Clients ihre Aufnahme
+## auf dieselbe Zeitachse legen.
+func _build_snapshot(with_appearance: bool, replay_only: bool = false) -> Dictionary:
+	var snap_list: Array = []
 	for i in range(Global.MAX_PLAYERS):
 		snap_list.append({})
 	for p in players:
 		if is_instance_valid(p):
 			snap_list[p.player_index - 1] = _player_snapshot(p, with_appearance)
-	NetworkManager.send_snapshot({
+	var data := {
+		"rt": KillReplay.clock,
 		"players": snap_list,
 		"bullets": _bullet_snapshots(),
 		"towers": _tower_snapshots(),
 		"mines": _mine_snapshots(),
 		"dwalls": _druid_wall_snapshots(),
 		"ents": _entity_snapshots(),
+	}
+	# Das Replay braucht nur Figuren, Geschosse und Fähigkeits-Objekte.
+	if replay_only:
+		return data
+	data.merge({
 		"map_objects": level_generator.get_moving_object_snapshots(),
 		"statics": level_generator.get_static_object_snapshot(),
 		"scores": Global.get_scores(),
@@ -1748,6 +1876,7 @@ func _send_snapshot() -> void:
 		"horde": horde_director.get_network_state() if horde_director != null and is_instance_valid(horde_director) else {},
 		"challenge": challenge_director.get_network_state() if challenge_director != null and is_instance_valid(challenge_director) else {},
 	})
+	return data
 
 func _player_snapshot(player: Player, with_appearance: bool = true) -> Dictionary:
 	if not player or not is_instance_valid(player) or not player.visible:
@@ -1867,6 +1996,9 @@ func _tower_snapshots() -> Array:
 func _on_network_snapshot(data: Dictionary) -> void:
 	if not is_network_client:
 		return
+	if replay_player != null and replay_player.is_playing():
+		return
+	KillReplay.add_frame(data)
 	var snap_list: Array = data.get("players", [])
 	for i in range(snap_list.size()):
 		_apply_player_snapshot(i + 1, snap_list[i])
@@ -1922,13 +2054,17 @@ func _apply_player_snapshot(index: int, data: Dictionary) -> void:
 	player.apply_network_state(data)
 
 func _sync_remote_bullets(list: Array) -> void:
+	_sync_bullets_into(list, remote_bullets, self)
+
+# Auch für das Kill-Replay (eigene Liste, eigener Elternknoten).
+func _sync_bullets_into(list: Array, registry: Dictionary, parent: Node) -> void:
 	var seen := {}
 	for entry in list:
 		var bullet_id := int(entry.get("id", 0))
 		if bullet_id == 0:
 			continue
 		seen[bullet_id] = true
-		var b = remote_bullets.get(bullet_id, null)
+		var b = registry.get(bullet_id, null)
 		if b == null or not is_instance_valid(b):
 			b = bullet_scene.instantiate()
 			b.is_replica = true
@@ -1936,16 +2072,16 @@ func _sync_remote_bullets(list: Array) -> void:
 			# Position vor add_child setzen: _ready() startet dort den Schweif,
 			# sonst beginnt er beim Client im Ursprung (links oben).
 			b.position = entry.get("pos", Vector2.ZERO)
-			add_child(b)
-			remote_bullets[bullet_id] = b
+			parent.add_child(b)
+			registry[bullet_id] = b
 		b.apply_network_state(entry)
 
-	for bullet_id in remote_bullets.keys():
+	for bullet_id in registry.keys():
 		if not seen.has(bullet_id):
-			var b = remote_bullets[bullet_id]
+			var b = registry[bullet_id]
 			if is_instance_valid(b):
 				b.queue_free()
-			remote_bullets.erase(bullet_id)
+			registry.erase(bullet_id)
 
 func _clear_remote_bullets() -> void:
 	for b in remote_bullets.values():
@@ -1954,21 +2090,25 @@ func _clear_remote_bullets() -> void:
 	remote_bullets.clear()
 
 func _sync_remote_towers(list: Array) -> void:
+	_sync_towers_into(list, remote_towers, self)
+
+# Auch für das Kill-Replay (eigene Liste, eigener Elternknoten).
+func _sync_towers_into(list: Array, registry: Dictionary, parent: Node) -> void:
 	var seen := {}
 	for entry in list:
 		var tower_id := int(entry.get("id", 0))
 		if tower_id == 0:
 			continue
 		seen[tower_id] = true
-		var tower = remote_towers.get(tower_id, null)
+		var tower = registry.get(tower_id, null)
 		if tower == null or not is_instance_valid(tower):
 			tower = Companion.new()
 			tower.mode = Companion.Mode.TOWER
 			tower.is_replica = true
 			var owner_index := int(entry.get("owner", 1))
-			tower.owner_player = get_player(owner_index)
-			add_child(tower)
-			remote_towers[tower_id] = tower
+			tower.owner_player = parent.call("get_player", owner_index)
+			parent.add_child(tower)
+			registry[tower_id] = tower
 		tower.apply_network_state(
 			entry.get("pos", tower.global_position),
 			float(entry.get("hp", -1.0)),
@@ -1976,12 +2116,12 @@ func _sync_remote_towers(list: Array) -> void:
 			float(entry.get("aim", 0.0))
 		)
 
-	for tower_id in remote_towers.keys():
+	for tower_id in registry.keys():
 		if not seen.has(tower_id):
-			var tower = remote_towers[tower_id]
+			var tower = registry[tower_id]
 			if is_instance_valid(tower):
 				tower.queue_free()
-			remote_towers.erase(tower_id)
+			registry.erase(tower_id)
 
 # Minen (Karte Minenleger): Clients zeigen nur die Optik; ob sie für den
 # lokalen Spieler sichtbar sind, entscheidet BlockMine selbst.
@@ -1994,28 +2134,32 @@ func _mine_snapshots() -> Array:
 	return result
 
 func _sync_remote_mines(list: Array) -> void:
+	_sync_mines_into(list, remote_mines, self)
+
+# Auch für das Kill-Replay (eigene Liste, eigener Elternknoten).
+func _sync_mines_into(list: Array, registry: Dictionary, parent: Node) -> void:
 	var seen := {}
 	for entry in list:
 		var mine_id := int(entry.get("id", 0))
 		if mine_id == 0:
 			continue
 		seen[mine_id] = true
-		var mine = remote_mines.get(mine_id, null)
+		var mine = registry.get(mine_id, null)
 		if mine == null or not is_instance_valid(mine):
 			mine = BlockMine.new()
 			mine.is_replica = true
 			mine.net_id = mine_id
 			mine.position = entry.get("pos", Vector2.ZERO)
-			add_child(mine)
-			remote_mines[mine_id] = mine
+			parent.add_child(mine)
+			registry[mine_id] = mine
 		mine.apply_network_state(entry)
 
-	for mine_id in remote_mines.keys():
+	for mine_id in registry.keys():
 		if not seen.has(mine_id):
-			var mine = remote_mines[mine_id]
+			var mine = registry[mine_id]
 			if is_instance_valid(mine):
 				mine.remove_replica()
-			remote_mines.erase(mine_id)
+			registry.erase(mine_id)
 
 # Wände des Druiden: Clients bekommen Lage, Zustand und Kollision, die
 # Lebensdauer und alle Berührungseffekte simuliert der Host.
@@ -2028,13 +2172,17 @@ func _druid_wall_snapshots() -> Array:
 	return result
 
 func _sync_remote_druid_walls(list: Array) -> void:
+	_sync_druid_walls_into(list, remote_druid_walls, self)
+
+# Auch für das Kill-Replay (eigene Liste, eigener Elternknoten).
+func _sync_druid_walls_into(list: Array, registry: Dictionary, parent: Node) -> void:
 	var seen := {}
 	for entry in list:
 		var wall_id := int(entry.get("id", 0))
 		if wall_id == 0:
 			continue
 		seen[wall_id] = true
-		var wall = remote_druid_walls.get(wall_id, null)
+		var wall = registry.get(wall_id, null)
 		if wall == null or not is_instance_valid(wall):
 			wall = DruidWall.new()
 			wall.is_replica = true
@@ -2044,15 +2192,15 @@ func _sync_remote_druid_walls(list: Array) -> void:
 			wall.position = entry.get("pos", Vector2.ZERO)
 			wall.rotation = float(entry.get("rot", 0.0))
 			wall.base_z = float(entry.get("bz", 0.0))
-			add_child(wall)
-			remote_druid_walls[wall_id] = wall
+			parent.add_child(wall)
+			registry[wall_id] = wall
 		wall.apply_network_state(entry)
-	for wall_id in remote_druid_walls.keys():
+	for wall_id in registry.keys():
 		if not seen.has(wall_id):
-			var wall = remote_druid_walls[wall_id]
+			var wall = registry[wall_id]
 			if is_instance_valid(wall):
 				wall.remove_replica()
-			remote_druid_walls.erase(wall_id)
+			registry.erase(wall_id)
 
 # Fähigkeits-Objekte (Köder, Kugelblitz): der Host simuliert, Clients bauen
 # sie nach ihrer Art ("k") nach. Siehe NetEntity.
@@ -2065,13 +2213,17 @@ func _entity_snapshots() -> Array:
 	return result
 
 func _sync_remote_entities(list: Array) -> void:
+	_sync_entities_into(list, remote_entities, self)
+
+# Auch für das Kill-Replay (eigene Liste, eigener Elternknoten).
+func _sync_entities_into(list: Array, registry: Dictionary, parent: Node) -> void:
 	var seen := {}
 	for entry in list:
 		var ent_id := int(entry.get("id", 0))
 		if ent_id == 0:
 			continue
 		seen[ent_id] = true
-		var ent = remote_entities.get(ent_id, null)
+		var ent = registry.get(ent_id, null)
 		if ent == null or not is_instance_valid(ent):
 			ent = NetEntity.create_replica(str(entry.get("k", "")))
 			if ent == null:
@@ -2081,15 +2233,15 @@ func _sync_remote_entities(list: Array) -> void:
 			if "owner_index" in ent:
 				ent.owner_index = int(entry.get("o", 0))
 			ent.position = entry.get("pos", Vector2.ZERO)
-			add_child(ent)
-			remote_entities[ent_id] = ent
+			parent.add_child(ent)
+			registry[ent_id] = ent
 		ent.apply_network_state(entry)
-	for ent_id in remote_entities.keys():
+	for ent_id in registry.keys():
 		if not seen.has(ent_id):
-			var ent = remote_entities[ent_id]
+			var ent = registry[ent_id]
 			if is_instance_valid(ent):
 				ent.remove_replica()
-			remote_entities.erase(ent_id)
+			registry.erase(ent_id)
 
 func _clear_remote_towers() -> void:
 	for t in remote_towers.values():
@@ -2124,6 +2276,7 @@ func _clear_round_effects() -> void:
 func _on_network_zone_spawn(data: Dictionary) -> void:
 	if not is_network_client:
 		return
+	KillReplay.record_event("zone", data)
 	var owner_index := int(data.get("owner_index", 1))
 	var owner := get_player(owner_index)
 	if owner and is_instance_valid(owner):
@@ -2132,6 +2285,7 @@ func _on_network_zone_spawn(data: Dictionary) -> void:
 func _on_network_zone_end(kind: int, pos: Vector2) -> void:
 	if not is_network_client:
 		return
+	KillReplay.record_event("zone_end", {"kind": kind, "pos": pos})
 	var best: EffectZone = null
 	var best_d := 24.0
 	for node in get_tree().get_nodes_in_group("effect_zone"):
@@ -2149,6 +2303,7 @@ func _on_network_zone_end(kind: int, pos: Vector2) -> void:
 func _on_network_fx(fx: String, args: Dictionary) -> void:
 	if not is_network_client:
 		return
+	KillReplay.record_event("fx", {"fx": fx, "args": args})
 	# Eigene Schüsse und Sprünge spielt der Client schon selbst ab.
 	if int(args.get("x", 0)) == Global.local_player_index:
 		return

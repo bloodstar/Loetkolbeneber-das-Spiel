@@ -21,6 +21,7 @@ var shot_color: Color = Color(1.0, 1.0, 1.0, 1.0)
 # GrundgrÃƒÂ¶ÃƒÅ¸e der Spielfigur. Karten mit body_size_mult/giant_growth wirken
 # zusÃƒÂ¤tzlich auf diesen Wert.
 const BASE_CHARACTER_SCALE: float = 1.7
+const KillReplayRec := preload("res://scripts/replay/kill_replay.gd")
 const GRAVITY: float = 980.0
 # Treffer nehmen kurz Bewegungskontrolle weg, damit der Rückstoß nicht sofort
 # von Eingabe und Reibung geschluckt wird.
@@ -1106,6 +1107,9 @@ var _poison_bubbles: PoisonBubbleEffect = null
 # --- Netzwerk ---
 # Replica: wird auf dem Client nur aus Snapshots dargestellt, keine eigene Physik.
 var is_replica: bool = false
+## Nachbildung im Kill-Replay: Gebüsch und Unsichtbarkeit nur halb
+## durchsichtig, damit man die Aktion sieht.
+var replay_view: bool = false
 # Remote: wird auf dem Host von der Eingabe des Clients gesteuert.
 var is_remote: bool = false
 var net_target_pos: Vector2 = Vector2.ZERO
@@ -6506,6 +6510,8 @@ func _bush_reveal() -> void:
 		bush_reveal_timer = BUSH_REVEAL_TIME
 
 func _bush_viewer_alpha() -> float:
+	if replay_view:
+		return BUSH_SEEN_ALPHA
 	if Global.network_mode:
 		for p in get_tree().get_nodes_in_group("player"):
 			if p is Player and p.player_index == Global.local_player_index:
@@ -6528,6 +6534,8 @@ func _bush_viewer_alpha() -> float:
 	return INVISIBLE_SHARED_SCREEN_ALPHA if human_outside else BUSH_SEEN_ALPHA
 
 func _invisible_viewer_alpha() -> float:
+	if replay_view:
+		return 0.45
 	if Global.network_mode:
 		# Online sieht jeder Rechner nur Unsichtbare aus dem eigenen Team.
 		if Global.get_team_for_slot(Global.local_player_index) == team_id:
@@ -6861,7 +6869,9 @@ func spawn_effect_zone(kind: int, pos: Vector2, radius: float, duration: float, 
 	if not visual_only:
 		ElementReactions.on_zone_spawned(zone)
 
-	if Global.network_mode and NetworkManager.is_host:
+	# Online an die Clients, außerdem fürs Kill-Replay aufnehmen.
+	var net_host := Global.network_mode and NetworkManager.is_host
+	if (net_host or KillReplayRec.active) and not is_replica:
 		var net_data := {
 			"kind": kind,
 			"pos": pos,
@@ -6881,7 +6891,9 @@ func spawn_effect_zone(kind: int, pos: Vector2, radius: float, duration: float, 
 		}
 		if EffectZone.is_floor_kind(kind):
 			net_data.merge(zone.fire_network_data())
-		NetworkManager.send_zone_spawn(net_data)
+		KillReplayRec.record_event("zone", net_data)
+		if net_host:
+			NetworkManager.send_zone_spawn(net_data)
 
 # Arena: Bodenhöhe an pos, höchstens bis zur eigenen Höhe (Plattform unter
 # dem Eber, nicht ein höheres Plateau daneben). Seitenansicht: 0.

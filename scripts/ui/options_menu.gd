@@ -348,6 +348,12 @@ func _build_graphics_tab() -> Control:
 		GameSettings.set_show_kill_announcements(on)
 	)
 	_graphics_refreshers.append(func(): ann_box.set_pressed_no_signal(GameSettings.show_kill_announcements))
+	var mvp_box := _check_row(list, "MVP-Clip am Rundenende", "Die krasseste Aktion der Runde als kurzes Replay (Multikill, knapp überlebt ...). Online entscheidet der Host.")
+	mvp_box.toggled.connect(func(on: bool):
+		SoundManager.play_sound("click")
+		GameSettings.set_mvp_replay(on)
+	)
+	_graphics_refreshers.append(func(): mvp_box.set_pressed_no_signal(GameSettings.mvp_replay))
 	var low_box := _check_row(list, "Warnung bei wenig Leben", "Roter Bildschirmrand unter 25 % Leben.")
 	low_box.toggled.connect(func(on: bool):
 		SoundManager.play_sound("click")

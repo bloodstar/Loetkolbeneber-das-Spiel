@@ -34,6 +34,7 @@ signal draft_gamble_flip_requested(slot: int, revealed: int)
 signal draft_finished_received()
 signal match_over_received(winner_index: int, scores: Array, stats: Array, reason: String, honors: Array)
 signal kill_cam_received(point: Vector2, killer_slot: int, duration: float)
+signal replay_received(clips: Array)
 signal kill_feed_received(entry: Dictionary)
 signal tile_broken_received(tile_id: int)
 signal tiles_fell_received(old_ids: PackedInt32Array, drops: PackedInt32Array)
@@ -973,6 +974,18 @@ func send_kill_cam(point: Vector2, killer_slot: int, duration: float) -> void:
 @rpc("authority", "call_remote", "reliable")
 func receive_kill_cam(point: Vector2, killer_slot: int, duration: float) -> void:
 	kill_cam_received.emit(point, killer_slot, duration)
+
+# MVP-Clip am Rundenende: Der Host wählt die Clips, jeder Rechner spielt sie
+# aus seiner eigenen Aufnahme ab (scripts/replay).
+func send_replay(clips: Array) -> void:
+	if not is_host:
+		return
+	for peer_id in _broadcast_targets():
+		receive_replay.rpc_id(int(peer_id), clips)
+
+@rpc("authority", "call_remote", "reliable")
+func receive_replay(clips: Array) -> void:
+	replay_received.emit(clips)
 
 # Killfeed: der Host meldet jeden Tod mit Schütze (0 = keiner) an die Clients.
 func send_kill_feed(entry: Dictionary) -> void:

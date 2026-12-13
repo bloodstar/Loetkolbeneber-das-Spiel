@@ -1222,6 +1222,8 @@ heraus.</li>
 sofort Punkte, der Überlebende den Überlebensbonus.</li>
 <li>Beim entscheidenden Tod läuft eine kurze <strong>Kill-Cam</strong>
 in Zeitlupe.</li>
+<li>Danach läuft der <strong>MVP-Clip</strong>: die krasseste Aktion der
+Runde als Replay (siehe unten). Jede Taste überspringt ihn.</li>
 <li>Die Verlierer wählen Karten, dann startet die nächste Runde.</li>
 <li><strong>Sudden Death</strong>: Dauert eine Runde nach dem Countdown
 länger als <strong>38 s</strong>, steigt Lava auf. Der Zähler startet
@@ -1231,6 +1233,68 @@ an.</li>
 <p><strong>Weiterspielen</strong>: Nach dem Match-Sieg kann der Host
 <strong>WEITERSPIELEN</strong> wählen. Punkte und Decks bleiben, das
 Ziel steigt um 30 %.</p>
+<h3 id="mvp-clip-kill-replay">MVP-Clip (Kill-Replay)</h3>
+<p>Das Spiel nimmt jede Runde mit (Figuren, Geschosse, Effekte). Aus
+jedem Kill wird ein Clip: <strong>4 s davor bis 1 s danach</strong>.
+Kills desselben Spielers im Abstand von höchstens 4 s landen im selben
+Clip, <strong>bis zu 5 Kills</strong>. Dann beginnt der Clip 3 s vor dem
+ersten Kill und endet 1 s nach dem letzten.</p>
+<p>Jeder Clip bekommt Punkte, wie krass die Aktion war:</p>
+<table>
+<thead>
+<tr class="header">
+<th>Was</th>
+<th>Punkte</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Grundwert</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Jeder weitere Kill (Doppelkill, Triplekill ...)</td>
+<td>+40</td>
+</tr>
+<tr class="odd">
+<td>Knapp überlebt (Schütze unter 15 % / 30 % Leben)</td>
+<td>+30 / +15</td>
+</tr>
+<tr class="even">
+<td>Aus dem Grab (Schütze war schon tot)</td>
+<td>+25</td>
+</tr>
+<tr class="odd">
+<td>Clutch (Letzter im Team gegen 2 oder mehr)</td>
+<td>+30</td>
+</tr>
+<tr class="even">
+<td>Burst (Opfer verlor über 70 % Leben in 1 s)</td>
+<td>+15</td>
+</tr>
+<tr class="odd">
+<td>Umgebung genutzt (Lava, Zone, Laser, Gummiwand ...)</td>
+<td>+15</td>
+</tr>
+<tr class="even">
+<td>Rundenentscheidend</td>
+<td>+15</td>
+</tr>
+<tr class="odd">
+<td>Ulti-Kill, Fernschuss (ab 600 px), beide in der Luft</td>
+<td>je +10</td>
+</tr>
+</tbody>
+</table>
+<p>Ab <strong>40 Punkten</strong> läuft der beste Clip nach der
+Kill-Cam. Haben zwei Clips <strong>80 Punkte</strong> oder mehr, laufen
+beide. Die Kamera folgt dem Schützen und nimmt das Opfer mit ins Bild,
+solange beide hineinpassen. Kurz vor jedem Todestreffer wird es
+langsamer, zwischen den Kills eines Multikills etwas schneller. Online
+wählt der Host den Clip, jeder Rechner spielt ihn aus seiner eigenen
+Aufnahme ab. Abschaltbar unter Optionen → Grafik → <strong>MVP-Clip am
+Rundenende</strong>. Nicht im Horden-Modus, in Challenge-Runden und im
+Bot-Test.</p>
 <h3 id="mvp-ehrungen">MVP-Ehrungen</h3>
 <p>Am Matchende zeigt der Win-Screen unter der Match-Statistik bis zu
 <strong>8 Ehrungen</strong>. Pro Spieler gibt es höchstens 2 (bei 2 bis
