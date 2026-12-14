@@ -1791,7 +1791,7 @@ func _physics_process(delta: float) -> void:
 					if is_instance_valid(b.shooter) and b.shooter is Player and b.shooter.team_id == team_id:
 						continue
 					# Abgewehrte Kugeln zählen als Treffer auf die Barriere.
-					_barrier_absorb_hit(b.global_position, b.shooter, b.damage)
+					_barrier_absorb_hit(b.global_position, b.shooter if is_instance_valid(b.shooter) else null, b.damage)
 					b.shooter = self
 					b.target_enemy = _homing_target()
 					b.velocity = -b.velocity * 1.3
@@ -3368,7 +3368,10 @@ func _end_block() -> void:
 # Ein Treffer auf die aktive Barriere (Schaden oder abgewehrte Kugel).
 # Zählt die Haltbarkeit herunter; beim letzten Treffer zerbricht sie.
 # Nur dort, wo simuliert wird; Clients sehen Puls und Bruch über NetFx.
-func _barrier_absorb_hit(from_pos: Vector2, source: Object, amount: float) -> void:
+# source bleibt untypisiert: Schütze/Angreifer kann schon freigegeben sein
+# (z. B. Drohne oder Spieler nach Rundenende), und ein freigegebenes Objekt
+# an einem typisierten Object-Parameter bricht den Aufruf ab.
+func _barrier_absorb_hit(from_pos: Vector2, source, amount: float) -> void:
 	if not is_blocking:
 		return
 	var dir := from_pos - global_position
