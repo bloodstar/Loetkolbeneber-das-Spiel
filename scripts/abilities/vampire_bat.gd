@@ -106,7 +106,7 @@ func _physics_process(delta: float) -> void:
 func _find_target() -> Node2D:
 	var best: Node2D = null
 	var best_dist := INF
-	for p in owner_player._opponents_within(global_position, 1400.0):
+	for p in owner_player._opponents_within(global_position, 1400.0, false):
 		if p is Player and (p as Player).is_stealthed():
 			continue
 		var dist: float = global_position.distance_to(p.global_position)
