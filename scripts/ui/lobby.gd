@@ -3259,7 +3259,7 @@ func _build_modifier_tab() -> void:
 			str(definition.get("icon", "?")),
 			str(definition.get("title", id)),
 		]
-		check.tooltip_text = str(definition.get("description", ""))
+		check.tooltip_text = LevelModifierDefsClass.tooltip_text(id)
 		check.button_pressed = Global.is_level_modifier_enabled(id)
 		check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		check.add_theme_font_size_override("font_size", UiTheme.FS_M)
