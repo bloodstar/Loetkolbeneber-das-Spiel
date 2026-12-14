@@ -58,7 +58,64 @@ static var events: Array = []
 ## Slot -> Aussehen (Clients bekommen es nur mit jedem n-ten Snapshot).
 static var appearance: Dictionary = {}
 static var _rec_timer: float = 0.0
+## Clips des ganzen Matches fürs Kill-Log: [{clip, frames, events, look, info}].
+## info = Karte der Runde (seed, map, mods), damit sie wieder aufgebaut wird.
+static var archive: Array = []
+static var _archived_round: int = 0
+const MAX_ARCHIVE_CLIPS: int = 120
 const APPEARANCE_KEYS := ["fur", "eyes", "pants", "wand_shape", "tusks", "wand_tip", "shot"]
+
+static func reset_match() -> void:
+	archive.clear()
+	_archived_round = 0
+	frames.clear()
+	events.clear()
+	active = false
+
+## Alle Clips einer beendeten Runde aus der Aufnahme ausschneiden und für das
+## Kill-Log aufheben. Mehrfachaufrufe für dieselbe Runde tun nichts.
+static func archive_round(round_no: int, all_entries: Array, info: Dictionary) -> void:
+	if round_no <= 0 or round_no == _archived_round or frames.is_empty():
+		return
+	_archived_round = round_no
+	var entries: Array = []
+	for e in all_entries:
+		if int(e.get("round", 0)) == round_no:
+			entries.append(e)
+	for c in build_clips(entries):
+		if not has_frames_for(c):
+			continue
+		var t0 := float(c["t0"]) - REC_INTERVAL * 2.0
+		var t1 := float(c["t1"]) + REC_INTERVAL
+		var fr: Array = []
+		for f in frames:
+			var t := float(f["t"])
+			if t >= t0 and t <= t1:
+				fr.append(f)
+		var ev: Array = []
+		for e in events:
+			var et := float(e["t"])
+			if et >= t0 and et <= t1:
+				ev.append(e)
+		var stored: Dictionary = c.duplicate(true)
+		stored["_arch"] = archive.size()
+		archive.append({"clip": stored, "frames": fr, "events": ev,
+			"look": appearance.duplicate(true), "info": info.duplicate(true)})
+	while archive.size() > MAX_ARCHIVE_CLIPS:
+		archive.pop_front()
+		for i in range(archive.size()):
+			archive[i]["clip"]["_arch"] = i
+
+## Archivierter Clip, der den Kill (Runde, rt) enthält, sonst {}.
+static func find_archived(round_no: int, rt: float) -> Dictionary:
+	for item in archive:
+		var c: Dictionary = item["clip"]
+		if int(c.get("round", 0)) != round_no:
+			continue
+		for kt in c.get("kills_rt", []):
+			if absf(float(kt) - rt) < 0.02:
+				return item
+	return {}
 
 static func begin_round(enabled: bool) -> void:
 	frames.clear()
@@ -138,28 +195,44 @@ static func decode(frame: Dictionary) -> Dictionary:
 
 ## Snapshots und Ereignisse eines Clips, Snapshots schon entpackt.
 static func extract(clip: Dictionary) -> Dictionary:
+	var src_frames: Array = frames
+	var src_events: Array = events
+	var look: Dictionary = appearance
+	var item := _archived_item(clip)
+	if not item.is_empty():
+		src_frames = item["frames"]
+		src_events = item["events"]
+		look = item["look"]
 	var t0 := float(clip.get("t0", 0.0))
 	var t1 := float(clip.get("t1", 0.0))
 	var out_frames: Array = []
-	for i in range(frames.size()):
-		var t := float(frames[i]["t"])
+	for i in range(src_frames.size()):
+		var t := float(src_frames[i]["t"])
 		# Ein Snapshot vor t0 dazu, damit der Anfang nicht leer ist.
-		if t < t0 and i + 1 < frames.size() and float(frames[i + 1]["t"]) < t0:
+		if t < t0 and i + 1 < src_frames.size() and float(src_frames[i + 1]["t"]) < t0:
 			continue
 		if t > t1 + REC_INTERVAL:
 			break
-		var d := decode(frames[i])
+		var d := decode(src_frames[i])
 		if not d.is_empty():
 			d["rt"] = t
 			out_frames.append(d)
 	var out_events: Array = []
-	for e in events:
+	for e in src_events:
 		var et := float(e["t"])
 		if et >= t0 and et <= t1:
 			out_events.append(e)
-	return {"frames": out_frames, "events": out_events, "look": appearance.duplicate(true)}
+	return {"frames": out_frames, "events": out_events, "look": look.duplicate(true)}
+
+static func _archived_item(clip: Dictionary) -> Dictionary:
+	if not clip.has("_arch"):
+		return {}
+	var i := int(clip["_arch"])
+	return archive[i] if i >= 0 and i < archive.size() else {}
 
 static func has_frames_for(clip: Dictionary) -> bool:
+	if not _archived_item(clip).is_empty():
+		return true
 	if frames.is_empty():
 		return false
 	return float(frames[0]["t"]) <= float(clip.get("t0", 0.0)) + 0.5 \

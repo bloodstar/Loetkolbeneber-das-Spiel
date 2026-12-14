@@ -37,6 +37,7 @@ var _rows_box: VBoxContainer = null
 var _list_box: VBoxContainer = null
 var _detail_row: HBoxContainer = null
 var _detail_label: Label = null
+var _replay_button: Button = null
 var _scroll: ScrollContainer = null
 var _list_scroll: ScrollContainer = null
 var _tracks: Array = []
@@ -194,6 +195,35 @@ func setup(owner_hud: Node) -> void:
 	_detail_label.add_theme_font_size_override("font_size", UiTheme.FS_S)
 	_detail_label.add_theme_color_override("font_color", UiTheme.TEXT_SOFT)
 	dbox.add_child(_detail_label)
+	# Kill-Replay (scripts/replay): Clip des gewählten Kills abspielen.
+	_replay_button = Button.new()
+	_replay_button.text = "▶  REPLAY ANSEHEN"
+	_replay_button.custom_minimum_size = Vector2(0, 40)
+	_replay_button.add_theme_font_size_override("font_size", UiTheme.FS_M)
+	_replay_button.tooltip_text = "Den Clip dieses Kills abspielen (auch Enter). Jede Taste beendet ihn."
+	_replay_button.visible = false
+	_replay_button.pressed.connect(_play_selected_replay)
+	dbox.add_child(_replay_button)
+
+func _main_game() -> Node:
+	return get_tree().get_first_node_in_group("main_game")
+
+func _has_replay(e: Dictionary) -> bool:
+	var main = _main_game()
+	return main != null and e.has("rt") and main.has_kill_log_replay(int(e.get("round", 0)), float(e["rt"]))
+
+func _play_selected_replay() -> void:
+	if selected < 0 or selected >= KillLog.entries.size():
+		return
+	var e: Dictionary = KillLog.entries[selected]
+	var main = _main_game()
+	if main == null or not e.has("rt"):
+		return
+	SoundManager.play_sound("click")
+	visible = false
+	var ok: bool = main.play_kill_log_replay(int(e.get("round", 0)), float(e["rt"]), func(): visible = true)
+	if not ok:
+		visible = true
 
 func _section_title(text: String) -> Label:
 	var l := Label.new()
@@ -502,6 +532,14 @@ func _build_list() -> void:
 		var kill_row: HBoxContainer = hud.build_kill_row(e)
 		_ignore_mouse(kill_row)
 		row.add_child(kill_row)
+		if _has_replay(e):
+			var play := Label.new()
+			play.text = "▶"
+			play.tooltip_text = "Replay vorhanden"
+			play.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			play.add_theme_color_override("font_color", ACCENT)
+			play.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(play)
 		b.pressed.connect(select_entry.bind(i))
 		_list_box.add_child(b)
 		_list_buttons[i] = b
@@ -547,6 +585,7 @@ func _update_selection() -> void:
 			st.set_border_width_all(2 if i == selected else 0)
 			st.border_color = ACCENT
 	_clear(_detail_row)
+	_replay_button.visible = false
 	if selected < 0:
 		_detail_label.text = "Marker oder Eintrag anklicken für Details."
 		return
@@ -554,6 +593,7 @@ func _update_selection() -> void:
 	var row: HBoxContainer = hud.build_kill_row(e)
 	_detail_row.add_child(row)
 	_detail_label.text = HUD.kill_tooltip(e)
+	_replay_button.visible = _has_replay(e)
 
 func _visible_indices() -> Array:
 	var out: Array = []
@@ -567,6 +607,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed:
+		return
+	if (key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER) and _replay_button.visible:
+		_play_selected_replay()
+		get_viewport().set_input_as_handled()
 		return
 	if key.keycode != KEY_LEFT and key.keycode != KEY_RIGHT:
 		return
