@@ -189,6 +189,95 @@ func _deal_zone_damage(target) -> void:
 	if tag and is_instance_valid(owner_player):
 		owner_player.dealing_ability_damage = false
 
+# --- Auffrischen statt Stapeln ---
+# Feuer, Eis und Giftwolke desselben Spielers stapeln sich nicht an einer
+# Stelle: Eine neue Fläche nahe einer bestehenden frischt diese auf (Dauer,
+# Größe, Werte), statt eine weitere Zone zu erzeugen. Spart Zonen-Nodes,
+# Zeichenaufrufe und Ticks. Am Schaden ändert das praktisch nichts: Brand,
+# Gift und Frost setzen pro Treffer ohnehin den Höchstwert (max), zwei
+# deckungsgleiche Zonen wirkten also wie eine.
+# Abstand, ab dem eine neue Fläche als "gleiche Stelle" gilt (Anteil am Radius).
+const MERGE_DIST_FRAC: float = 0.5
+
+static func is_merge_kind(k: int) -> bool:
+	return k == Kind.FIRE or k == Kind.ICE or k == Kind.POISON
+
+# Host: bestehende Zone, die eine neue Fläche an pos auffrischen kann, sonst null.
+static func find_merge_target(tree: SceneTree, k: int, pos: Vector2, new_radius: float,
+		owner_p: Player, is_visual: bool, ability: bool) -> EffectZone:
+	if tree == null or not is_merge_kind(k):
+		return null
+	var best: EffectZone = null
+	var best_d := INF
+	for node in tree.get_nodes_in_group("effect_zone"):
+		var z := node as EffectZone
+		if z == null or z.is_replica or int(z.kind) != k or z.is_queued_for_deletion():
+			continue
+		if z.owner_player != owner_p or z.visual_only != is_visual or z.from_ability != ability:
+			continue
+		# Feuer auf Plattformen/Wippen fährt mit, dort nicht zusammenlegen.
+		if z.carrier_id != -1 or z.no_react:
+			continue
+		var d := z.global_position.distance_to(pos)
+		if d <= minf(z.radius, new_radius) * MERGE_DIST_FRAC and d < best_d:
+			best_d = d
+			best = z
+	return best
+
+## Restdauer (für Netz und Replay).
+func remaining() -> float:
+	return maxf(duration - _elapsed, 0.0)
+
+# Dauer und Größe übernehmen, falls die neue Fläche mehr bietet. Die Zone
+# bleibt an ihrer Stelle; ein angefangener Ausblend-Übergang endet.
+func refresh(new_radius: float, new_duration: float) -> void:
+	duration = _elapsed + maxf(remaining(), new_duration)
+	if new_radius > radius + 0.5:
+		radius = new_radius
+		# Bodenspalten passen zum alten Radius: neu abtasten. Clients bekommen
+		# beim Feuer die Spalten vom Host (apply_fire_network_data).
+		if not is_replica and is_floor_kind(kind):
+			_scan_fire_floor()
+		elif kind == Kind.ICE:
+			_fire_scanned = false
+	queue_redraw()
+
+# Host: Werte einer neuen Fläche übernehmen (jeweils der stärkere).
+func refresh_host(new_radius: float, new_duration: float, params: Dictionary) -> void:
+	refresh(new_radius, new_duration)
+	tick_interval = minf(tick_interval, float(params.get("tick_interval", tick_interval)))
+	damage = maxf(damage, float(params.get("damage", 0.0)))
+	poison_stacks = maxi(poison_stacks, int(params.get("poison_stacks", 2)))
+	poison_damage = maxf(poison_damage, float(params.get("poison_damage", 4.0)))
+	burn_stacks = maxi(burn_stacks, int(params.get("burn_stacks", 3)))
+	burn_damage = maxf(burn_damage, float(params.get("burn_damage", 5.0)))
+	freeze_duration = maxf(freeze_duration, float(params.get("freeze_duration", 1.2)))
+	also_burn = also_burn or bool(params.get("also_burn", false))
+	var data := {"kind": int(kind), "pos": global_position, "radius": radius, "rest": remaining(),
+			"also_burn": also_burn}
+	if is_floor_kind(kind):
+		data["cols"] = _fire_columns
+	KillReplayRec.record_event("zone_refresh", data)
+	if Global.network_mode and NetworkManager.is_host:
+		NetworkManager.send_zone_refresh(data)
+
+# Client / Replay: die Replik an Art und Position finden und auffrischen.
+static func apply_refresh(zones: Array, data: Dictionary) -> void:
+	var k := int(data.get("kind", -1))
+	var pos: Vector2 = data.get("pos", Vector2.ZERO)
+	for node in zones:
+		var z := node as EffectZone
+		if z == null or int(z.kind) != k or z.is_queued_for_deletion() \
+				or z.global_position.distance_to(pos) >= 24.0:
+			continue
+		z.refresh(float(data.get("radius", z.radius)), float(data.get("rest", 0.0)))
+		z.also_burn = bool(data.get("also_burn", z.also_burn))
+		var cols = data.get("cols", null)
+		if cols is PackedFloat32Array and not (cols as PackedFloat32Array).is_empty():
+			z._fire_columns = cols
+			z._fire_scanned = true
+		return
+
 # Host: Zone vorzeitig beenden (verbraucht von einer Element-Reaktion). Clients
 # entfernen ihre Replik über NetworkManager.send_zone_end.
 func end_zone() -> void:

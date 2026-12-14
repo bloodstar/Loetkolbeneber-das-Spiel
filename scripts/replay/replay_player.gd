@@ -321,6 +321,9 @@ func _play_event(e: Dictionary) -> void:
 			var zone_owner := get_player(int(a.get("owner_index", 0)))
 			if zone_owner != null:
 				zone_owner.spawn_network_zone(a)
+		"zone_refresh":
+			if _world != null:
+				EffectZone.apply_refresh(_world.get_children(), a)
 		"zone_end":
 			var pos: Vector2 = a.get("pos", Vector2.ZERO)
 			var kind := int(a.get("kind", -1))

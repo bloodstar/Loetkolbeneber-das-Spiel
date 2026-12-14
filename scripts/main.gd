@@ -220,6 +220,7 @@ func _ready() -> void:
 	NetworkManager.tile_regrown_received.connect(_on_network_tile_regrown)
 	NetworkManager.zone_spawn_received.connect(_on_network_zone_spawn)
 	NetworkManager.zone_end_received.connect(_on_network_zone_end)
+	NetworkManager.zone_refresh_received.connect(_on_network_zone_refresh)
 	NetworkManager.fx_received.connect(_on_network_fx)
 	NetworkManager.kill_cam_received.connect(_on_network_kill_cam)
 	NetworkManager.replay_received.connect(_on_network_replay)
@@ -2283,6 +2284,12 @@ func _on_network_zone_spawn(data: Dictionary) -> void:
 	var owner := get_player(owner_index)
 	if owner and is_instance_valid(owner):
 		owner.spawn_network_zone(data)
+
+func _on_network_zone_refresh(data: Dictionary) -> void:
+	if not is_network_client:
+		return
+	KillReplay.record_event("zone_refresh", data)
+	EffectZone.apply_refresh(get_tree().get_nodes_in_group("effect_zone"), data)
 
 func _on_network_zone_end(kind: int, pos: Vector2) -> void:
 	if not is_network_client:

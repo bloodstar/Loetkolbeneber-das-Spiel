@@ -191,6 +191,12 @@ func sync() -> void:
 			mmi.set_instance_shader_parameter("seed", float(id % 1000) * 0.618)
 			add_child(mmi)
 			_zones[id] = mmi
+			mmi.set_meta("r", z.radius)
+		elif float(mmi.get_meta("r", z.radius)) != z.radius:
+			# Aufgefrischte Fläche ist größer geworden (EffectZone.refresh).
+			mmi.multimesh = _mesh_for(z, level)
+			mmi.extra_cull_margin = z.radius + 40.0
+			mmi.set_meta("r", z.radius)
 		mmi.visible = true
 		mmi.position = Vector3(z.global_position.x, z.ground_z, z.global_position.y)
 		mmi.set_instance_shader_parameter("fade", z.modulate.a)
