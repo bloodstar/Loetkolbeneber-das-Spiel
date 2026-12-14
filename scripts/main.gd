@@ -115,6 +115,8 @@ var _match_rounds: Array = []
 # Kill-Log-Replay: Karte danach zurückbauen, dann on_done aufrufen.
 var _log_replay_restore: bool = false
 var _log_replay_done: Callable = Callable()
+# Läuft ein Replay aus Kill-Log, Matchverlauf oder Match-Replay (nicht MVP-Clip).
+var _log_replay_active: bool = false
 
 # Stechen: kurze Pause mit Ansage, dann startet die Finalrunde.
 const TIEBREAK_DELAY: float = 2.5
@@ -1137,6 +1139,8 @@ func _cancel_kill_cam() -> void:
 	_replay_pending = []
 	_log_replay_restore = false
 	_log_replay_done = Callable()
+	_log_replay_active = false
+	_restore_menu_after_replay()
 	if replay_player != null and replay_player.is_playing():
 		replay_player.stop()
 
@@ -1179,7 +1183,7 @@ func _start_mvp_replay(winner: int, award_survival: bool) -> bool:
 	return true
 
 func _on_replay_finished() -> void:
-	if _log_replay_restore or _log_replay_done.is_valid():
+	if _log_replay_active or _log_replay_restore or _log_replay_done.is_valid():
 		_finish_log_replay()
 		return
 	if _replay_pending.is_empty():
@@ -1210,6 +1214,7 @@ func play_kill_log_replay(round_no: int, rt: float, on_done: Callable = Callable
 		_load_map_for_replay(info)
 	_log_replay_restore = not same_map and not _round_info.is_empty()
 	_log_replay_done = on_done
+	_log_replay_active = true
 	_hide_menu_for_replay()
 	if not replay_player.play([item["clip"]]):
 		_finish_log_replay()
@@ -1260,7 +1265,31 @@ func _restore_menu_after_replay() -> void:
 			layer.visible = true
 	_menu_layers_hidden.clear()
 
+## Ganzes Match (oder ab einer Runde) als Replay: jede Runde komplett, mit
+## Zeitleiste. Die Karten der Runden baut der ReplayPlayer selbst auf.
+func play_full_match_replay(start_round: int = 0, on_done: Callable = Callable()) -> bool:
+	if replay_player == null or replay_player.is_playing() or Global.current_state == Global.GameState.PLAYING:
+		return false
+	var clips: Array = []
+	for i in range(KillReplay.full_rounds.size()):
+		if int(KillReplay.full_rounds[i].get("round", 0)) >= start_round:
+			clips.append(KillReplay.full_clip(i))
+	if clips.is_empty():
+		return false
+	_log_replay_restore = not _round_info.is_empty()
+	_log_replay_done = on_done
+	_log_replay_active = true
+	_hide_menu_for_replay()
+	if not replay_player.play_full(clips):
+		_finish_log_replay()
+		return false
+	return true
+
+func has_full_match_replay() -> bool:
+	return not KillReplay.full_rounds.is_empty()
+
 func _finish_log_replay() -> void:
+	_log_replay_active = false
 	_restore_menu_after_replay()
 	# Aus dem Matchverlauf im Hauptmenü: Arena/Level wieder abbauen.
 	if Global.current_state == Global.GameState.MENU:
@@ -1341,6 +1370,7 @@ func build_match_record(winner_index: int) -> Dictionary:
 		"kill_log": KillLog.entries.duplicate(true),
 		"round_maps": KillLog._round_maps.duplicate(true),
 		"clips": KillReplay.archive.duplicate(true),
+		"full_rounds": KillReplay.full_rounds.duplicate(),
 	}
 
 ## Gespeichertes Match zum Ansehen laden: Kill-Log und Clips kommen in die
@@ -1352,6 +1382,7 @@ func load_history_view(record: Dictionary) -> void:
 	KillLog._round_maps = (record.get("round_maps", {}) as Dictionary).duplicate(true)
 	KillLog.round_index = (record.get("rounds", []) as Array).size()
 	KillReplay.archive = (record.get("clips", []) as Array).duplicate(true)
+	KillReplay.full_rounds = (record.get("full_rounds", []) as Array).duplicate()
 	var roster := {}
 	for p in record.get("players", []):
 		roster[int(p.get("slot", 0))] = {"name": str(p.get("name", "")), "hero": str(p.get("hero", "ignis")),

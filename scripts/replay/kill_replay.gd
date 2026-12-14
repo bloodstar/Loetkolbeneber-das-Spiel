@@ -63,10 +63,18 @@ static var _rec_timer: float = 0.0
 static var archive: Array = []
 static var _archived_round: int = 0
 const MAX_ARCHIVE_CLIPS: int = 120
+## Ganze Runden fürs Match-Replay: [{round, frames, events, look, info, kills}].
+## Die Snapshots sind dieselben Einträge wie in frames, nur ohne 60-s-Grenze.
+static var full_rounds: Array = []
+static var _full_frames: Array = []
+static var _full_events: Array = []
 const APPEARANCE_KEYS := ["fur", "eyes", "pants", "wand_shape", "tusks", "wand_tip", "shot"]
 
 static func reset_match() -> void:
 	archive.clear()
+	full_rounds.clear()
+	_full_frames.clear()
+	_full_events.clear()
 	_archived_round = 0
 	frames.clear()
 	events.clear()
@@ -82,6 +90,15 @@ static func archive_round(round_no: int, all_entries: Array, info: Dictionary) -
 	for e in all_entries:
 		if int(e.get("round", 0)) == round_no:
 			entries.append(e)
+	if _full_frames.size() >= 2:
+		var kills: Array = []
+		for e in entries:
+			if e.has("rt"):
+				kills.append({"rt": float(e["rt"]), "killer": int(e.get("killer", 0)),
+					"victim": int(e.get("victim", 0)), "cause": str(e.get("cause", ""))})
+		full_rounds.append({"round": round_no, "frames": _full_frames.duplicate(),
+			"events": _full_events.duplicate(), "look": appearance.duplicate(true),
+			"info": info.duplicate(true), "kills": kills})
 	for c in build_clips(entries):
 		if not has_frames_for(c):
 			continue
@@ -120,6 +137,8 @@ static func find_archived(round_no: int, rt: float) -> Dictionary:
 static func begin_round(enabled: bool) -> void:
 	frames.clear()
 	events.clear()
+	_full_frames = []
+	_full_events = []
 	appearance.clear()
 	clock = 0.0
 	_rec_timer = REC_INTERVAL
@@ -155,13 +174,17 @@ static func add_frame(data: Dictionary) -> void:
 	if not frames.is_empty() and t <= float(frames[frames.size() - 1]["t"]):
 		return
 	var raw := var_to_bytes(data)
-	frames.append({"t": t, "b": raw.compress(FileAccess.COMPRESSION_ZSTD), "n": raw.size()})
+	var f := {"t": t, "b": raw.compress(FileAccess.COMPRESSION_ZSTD), "n": raw.size()}
+	frames.append(f)
+	_full_frames.append(f)
 	_trim(t)
 
 static func record_event(kind: String, args: Dictionary) -> void:
 	if not active:
 		return
-	events.append({"t": clock, "k": kind, "a": args.duplicate(true)})
+	var e := {"t": clock, "k": kind, "a": args.duplicate(true)}
+	events.append(e)
+	_full_events.append(e)
 
 static func _trim(now: float) -> void:
 	var cut := 0
@@ -199,6 +222,8 @@ static func extract(clip: Dictionary) -> Dictionary:
 	var src_events: Array = events
 	var look: Dictionary = appearance
 	var item := _archived_item(clip)
+	if item.is_empty():
+		item = _full_item(clip)
 	if not item.is_empty():
 		src_frames = item["frames"]
 		src_events = item["events"]
@@ -230,8 +255,34 @@ static func _archived_item(clip: Dictionary) -> Dictionary:
 	var i := int(clip["_arch"])
 	return archive[i] if i >= 0 and i < archive.size() else {}
 
+## Ganze Runde als Clip fürs Match-Replay (ReplayPlayer.play_full).
+static func full_clip(index: int) -> Dictionary:
+	if index < 0 or index >= full_rounds.size():
+		return {}
+	var item: Dictionary = full_rounds[index]
+	var fr: Array = item["frames"]
+	var kills_rt: Array = []
+	for k in item.get("kills", []):
+		kills_rt.append(float(k["rt"]))
+	return {"_full": index, "round": int(item.get("round", 0)), "killer": 0, "victims": [],
+		"kills_rt": kills_rt, "kills": item.get("kills", []), "tags": [],
+		"t0": float(fr[0]["t"]), "t1": float(fr[fr.size() - 1]["t"])}
+
+static func _full_item(clip: Dictionary) -> Dictionary:
+	if not clip.has("_full"):
+		return {}
+	var i := int(clip["_full"])
+	return full_rounds[i] if i >= 0 and i < full_rounds.size() else {}
+
+## Rundeninfo (Karte, Karten-Wahl) eines archivierten Clips oder einer ganzen Runde.
+static func clip_info(clip: Dictionary) -> Dictionary:
+	var item := _archived_item(clip)
+	if item.is_empty():
+		item = _full_item(clip)
+	return item.get("info", {}) if not item.is_empty() else {}
+
 static func has_frames_for(clip: Dictionary) -> bool:
-	if not _archived_item(clip).is_empty():
+	if not _archived_item(clip).is_empty() or not _full_item(clip).is_empty():
 		return true
 	if frames.is_empty():
 		return false

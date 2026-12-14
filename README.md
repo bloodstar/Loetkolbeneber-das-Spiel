@@ -320,6 +320,8 @@ Links im Replay steht, welche Karten jeder Spieler **vor dieser Runde gewählt**
 
 Hauptmenü → **MATCHVERLAUF** zeigt die letzten 30 Matches. Für jedes Match gibt es das Ergebnis, die Match-Statistik und die Ehrungen wie auf dem Win-Screen. Dazu kommen pro Runde die Karte, die vor der Runde gewählten Karten und die Kill-Clips zum Abspielen (▶), außerdem das ganze Kill-Log. Gespeichert wird nach jedem Match unter `user://match_history`, auch online auf jedem Rechner. Nicht im Horden-Modus, im Bot-Test und im Testraum. LÖSCHEN (zweimal klicken) entfernt ein Match.
 
+**Ganzes Match als Replay**: Jede Runde wird komplett aufgenommen. Auf dem Win-Screen startet **▶ GANZES MATCH ALS REPLAY** alle Runden nacheinander, im Matchverlauf gibt es **▶ GANZES MATCH** und pro Runde **▶ RUNDE KOMPLETT**. Steuerung: Leertaste Pause, ←/→ 5 s spulen, ↑/↓ Tempo (0,25x bis 4x), 1-6 einem Spieler folgen, 0 alle im Bild, Bild↑/Bild↓ (oder B/N) vorige/nächste Runde, Klick auf die Zeitleiste springt, ESC beendet. Kills sind auf der Zeitleiste in der Farbe des Schützen markiert. Ganze Runden brauchen etwa 2-3 MB pro Minute, deshalb behalten nur die neuesten 10 Matches das ganze Replay, ältere nur Statistik und Kill-Clips. Beim Springen fehlen Feuer-/Eisflächen, die vor dem Sprungziel entstanden sind.
+
 ### MVP-Ehrungen
 
 Am Matchende zeigt der Win-Screen unter der Match-Statistik bis zu **8 Ehrungen**. Pro Spieler gibt es höchstens 2 (bei 2 bis 3 Spielern etwas mehr), der MVP-Titel zählt nicht mit. Spaß-Ehrungen erscheinen höchstens zwei.
