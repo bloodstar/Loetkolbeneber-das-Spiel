@@ -55,6 +55,10 @@ var _pop_time: float = 0.0
 var _bar: ColorRect = null
 var _bar_bg: ColorRect = null
 var _dot: Label = null
+var _cards_panel: PanelContainer = null
+var _cards_box: VBoxContainer = null
+## Höchstens so viele neue Karten pro Spieler, der Rest als "+n".
+const MAX_CARD_CHIPS: int = 6
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -148,6 +152,7 @@ func _next_clip() -> void:
 	if cam != null and is_instance_valid(cam):
 		cam.start_replay_cam(get_player(int(_clip.get("killer", 0))))
 	_update_banner()
+	_update_cards_panel()
 
 func _end(emit: bool) -> void:
 	_playing = false
@@ -388,6 +393,110 @@ func _update_banner() -> void:
 	_tags.text = "  ·  ".join(PackedStringArray(tags)) if not tags.is_empty() else "Kill"
 	_pop.visible = false
 
+## Links: welche Karten jeder vor dieser Runde gewählt hat (aus der Rundeninfo).
+## Archivierte Clips bringen ihre eigene Info mit, sonst die laufende Runde.
+func _update_cards_panel() -> void:
+	for child in _cards_box.get_children():
+		_cards_box.remove_child(child)
+		child.queue_free()
+	var item := KillReplay._archived_item(_clip)
+	var info: Dictionary = item.get("info", {}) if not item.is_empty() else {}
+	if item.is_empty() and main != null:
+		info = main.get("_round_info")
+	var picks: Dictionary = info.get("cards", {}) if info is Dictionary else {}
+	var slots: Array = []
+	var killer := int(_clip.get("killer", 0))
+	if killer > 0:
+		slots.append(killer)
+	var others: Array = []
+	for key in picks.keys():
+		var s := int(key)
+		if s != killer:
+			others.append(s)
+	others.sort()
+	slots.append_array(others)
+	var shown := 0
+	for slot in slots:
+		var row: Dictionary = picks.get(str(slot), {})
+		var fresh: Array = row.get("new", [])
+		if fresh.is_empty():
+			continue
+		_cards_box.add_child(_make_card_row(slot, fresh))
+		shown += 1
+	if shown == 0:
+		_cards_panel.visible = false
+		return
+	var head := Label.new()
+	head.text = "GEWÄHLT VOR RUNDE %d" % int(_clip.get("round", 0))
+	head.add_theme_font_override("font", UiTheme.FONT_BOLD)
+	head.add_theme_font_size_override("font_size", UiTheme.FS_S)
+	head.add_theme_color_override("font_color", UiTheme.GOLD)
+	_cards_box.add_child(head)
+	_cards_box.move_child(head, 0)
+	_cards_panel.visible = true
+	_cards_panel.reset_size()
+
+func _make_card_row(slot: int, ids: Array) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var name_label := Label.new()
+	var hero: HeroData = Global.get_hero(Global.get_player_hero_id(slot))
+	name_label.text = Global.get_player_name(slot) + ((" · " + hero.name) if hero != null else "")
+	name_label.add_theme_font_override("font", UiTheme.FONT_BOLD)
+	name_label.add_theme_font_size_override("font_size", UiTheme.FS_S)
+	name_label.add_theme_color_override("font_color", HUD.player_color(slot))
+	box.add_child(name_label)
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 4)
+	flow.add_theme_constant_override("v_separation", 4)
+	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(flow)
+	var count := 0
+	for id in ids:
+		var card: CardData = CardDatabase.get_card(str(id))
+		if card == null:
+			continue
+		if count >= MAX_CARD_CHIPS:
+			var more := Label.new()
+			more.text = "+%d" % (ids.size() - count)
+			more.add_theme_font_size_override("font_size", UiTheme.FS_S)
+			more.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
+			flow.add_child(more)
+			break
+		flow.add_child(_make_card_chip(card))
+		count += 1
+	return box
+
+func _make_card_chip(card: CardData) -> Control:
+	var chip := PanelContainer.new()
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.09, 0.11, 0.15, 0.94)
+	style.set_corner_radius_all(6)
+	style.set_border_width_all(1)
+	style.border_color = CardDatabase.get_rarity_color(card.rarity)
+	style.content_margin_left = 4
+	style.content_margin_right = 8
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	chip.add_theme_stylebox_override("panel", style)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.add_child(row)
+	var icon := CardIcon.new()
+	icon.setup(card, 22.0, false)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(icon)
+	var title := Label.new()
+	title.text = card.title
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", UiTheme.FS_S)
+	title.add_theme_color_override("font_color", card.color)
+	row.add_child(title)
+	return chip
+
 func _show_pop(text: String) -> void:
 	_pop.text = text
 	_pop.visible = true
@@ -483,6 +592,25 @@ func _build_overlay() -> void:
 	_bar.size = Vector2(0, 6)
 	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar_bg.add_child(_bar)
+	# Links unter dem Kinobalken: Karten, die vor dieser Runde gewählt wurden.
+	_cards_panel = PanelContainer.new()
+	_cards_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.04, 0.05, 0.08, 0.78)
+	panel_style.set_corner_radius_all(8)
+	panel_style.set_border_width_all(1)
+	panel_style.border_color = Color(1.0, 0.82, 0.25, 0.45)
+	panel_style.set_content_margin_all(10)
+	_cards_panel.add_theme_stylebox_override("panel", panel_style)
+	_cards_panel.position = Vector2(18, 90)
+	_cards_panel.custom_minimum_size = Vector2(0, 0)
+	_cards_panel.visible = false
+	root.add_child(_cards_panel)
+	_cards_box = VBoxContainer.new()
+	_cards_box.add_theme_constant_override("separation", 8)
+	_cards_box.custom_minimum_size = Vector2(300, 0)
+	_cards_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cards_panel.add_child(_cards_box)
 	var hint := Label.new()
 	hint.text = "Beliebige Taste: überspringen"
 	hint.add_theme_font_override("font", UiTheme.FONT_BODY)
