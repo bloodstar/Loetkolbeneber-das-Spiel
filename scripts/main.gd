@@ -1860,6 +1860,8 @@ func _build_snapshot(with_appearance: bool, replay_only: bool = false) -> Dictio
 		"mines": _mine_snapshots(),
 		"dwalls": _druid_wall_snapshots(),
 		"ents": _entity_snapshots(),
+		# Höchste Lava-Oberfläche (INF = keine), fürs Kill-Replay.
+		"lv": get_lava_surface_y(),
 	}
 	# Das Replay braucht nur Figuren, Geschosse und Fähigkeits-Objekte.
 	if replay_only:
