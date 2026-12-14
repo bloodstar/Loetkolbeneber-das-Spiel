@@ -501,6 +501,8 @@ static func _fmt_num(v: float) -> String:
 
 ## Farbe eines Spielers für Rahmen (Team-Farbe in Team-Modi, sonst Heldenfarbe).
 static func player_color(slot: int) -> Color:
+	if Global.view_roster.has(slot):
+		return Global.view_roster[slot].get("color", Color.WHITE)
 	if Global.is_team_mode():
 		return Global.get_team_color(Global.get_team_for_slot(slot))
 	var hero: HeroData = Global.get_hero(Global.get_player_hero_id(slot))

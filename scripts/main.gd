@@ -8,6 +8,7 @@ const FloorLavaOverlayClass = preload("res://scripts/level/floor_lava_overlay.gd
 const KillLog = preload("res://scripts/kill_log.gd")
 const KillReplay = preload("res://scripts/replay/kill_replay.gd")
 const ReplayPlayerScript = preload("res://scripts/replay/replay_player.gd")
+const MatchHistory = preload("res://scripts/match_history.gd")
 # Wird von der Testszene gesetzt, um das Hauptmenü zu überspringen.
 @export var skip_menu: bool = false
 
@@ -109,6 +110,8 @@ var _replay_pending: Array = []
 var _round_info: Dictionary = {}
 # Karten-IDs je Slot beim letzten Rundenstart: daraus die neu gewählten Karten.
 var _prev_round_cards: Dictionary = {}
+# Alle Rundeninfos des Matches (Karte, Karten-Wahl) für den Matchverlauf.
+var _match_rounds: Array = []
 # Kill-Log-Replay: Karte danach zurückbauen, dann on_done aufrufen.
 var _log_replay_restore: bool = false
 var _log_replay_done: Callable = Callable()
@@ -155,6 +158,9 @@ func _ready() -> void:
 	Global.match_reset.connect(func(): KillLog.reset())
 	Global.match_reset.connect(func(): KillReplay.reset_match())
 	Global.match_reset.connect(func(): _prev_round_cards.clear())
+	Global.match_reset.connect(func():
+		_match_rounds.clear()
+		MatchHistory.new_match())
 	replay_player = ReplayPlayerScript.new()
 	replay_player.name = "KillReplayPlayer"
 	replay_player.main = self
@@ -413,6 +419,9 @@ func _start_fresh_round(forced_seed: int = 0, forced_map_id: String = "", forced
 		modifier_manager.start_round_modifiers(active_mods, self, level_generator)
 	PlayerProfile.begin_round(map_id)
 	KillLog.begin_round(Global.get_map_name(map_id))
+	_round_info["round"] = KillLog.round_index
+	_round_info["map_name"] = KillLog.map_name(KillLog.round_index)
+	_match_rounds.append(_round_info)
 	# Kill-Replay: Aufnahme der Runde (nicht in Horde, Testraum, Bot-Test).
 	KillReplay.begin_round(not horde and not Global.test_room_active and not Global.is_bot_test_active())
 	if not is_network_client and not horde and not Global.test_room_active:
@@ -1208,10 +1217,14 @@ func play_kill_log_replay(round_no: int, rt: float, on_done: Callable = Callable
 	var info: Dictionary = item.get("info", {})
 	var same_map := int(info.get("seed", -1)) == int(_round_info.get("seed", -2)) \
 		and str(info.get("map", "")) == str(_round_info.get("map", ""))
+	# Im Hauptmenü (Matchverlauf) ist die Arena abgebaut: immer neu aufbauen.
+	if Global.current_state == Global.GameState.MENU:
+		same_map = false
 	if not same_map and not info.is_empty():
 		_load_map_for_replay(info)
 	_log_replay_restore = not same_map and not _round_info.is_empty()
 	_log_replay_done = on_done
+	_hide_menu_for_replay()
 	if not replay_player.play([item["clip"]]):
 		_finish_log_replay()
 		return false
@@ -1242,7 +1255,31 @@ func _round_card_picks() -> Dictionary:
 func has_kill_log_replay(round_no: int, rt: float) -> bool:
 	return not KillReplay.find_archived(round_no, rt).is_empty()
 
+## Matchverlauf: Hauptmenü und Verlauf liegen über dem Replay, also ausblenden.
+var _menu_layers_hidden: Array = []
+
+func _hide_menu_for_replay() -> void:
+	_menu_layers_hidden.clear()
+	if Global.current_state != Global.GameState.MENU:
+		return
+	var layers: Array = [main_menu, main_menu.get_node_or_null("MatchHistoryScreen")]
+	for layer in layers:
+		if layer is CanvasLayer and (layer as CanvasLayer).visible:
+			(layer as CanvasLayer).visible = false
+			_menu_layers_hidden.append(layer)
+
+func _restore_menu_after_replay() -> void:
+	for layer in _menu_layers_hidden:
+		if is_instance_valid(layer):
+			layer.visible = true
+	_menu_layers_hidden.clear()
+
 func _finish_log_replay() -> void:
+	_restore_menu_after_replay()
+	# Aus dem Matchverlauf im Hauptmenü: Arena/Level wieder abbauen.
+	if Global.current_state == Global.GameState.MENU:
+		_log_replay_restore = false
+		_leave_arena()
 	if _log_replay_restore:
 		_load_map_for_replay(_round_info)
 		_configure_camera_world()
@@ -1262,6 +1299,83 @@ func _load_map_for_replay(info: Dictionary) -> void:
 	var no_targets: Array[Node2D] = []
 	camera.configure_world(Rect2(Vector2.ZERO, level_generator.get_map_pixel_size()),
 		level_generator.is_scrolling_map() or ArenaMode.active, no_targets)
+
+# --- Matchverlauf (scripts/match_history.gd) ---
+
+## Nach dem Win-Screen alles fürs Hauptmenü speichern: Ergebnis, Statistik,
+## Ehrungen, Kill-Log, Karten pro Runde und die archivierten Kill-Clips.
+func _save_match_history(winner_index: int) -> void:
+	if Global.is_bot_test_active() or Global.test_room_active or Global.is_horde_mode():
+		return
+	MatchHistory.save(build_match_record(winner_index))
+
+func build_match_record(winner_index: int) -> Dictionary:
+	var stats := Global.get_match_stats()
+	var players: Array = []
+	for slot in Global.get_active_player_indices():
+		var ids: Array = []
+		for value in Global.get_player_cards(slot):
+			var card := value as CardData
+			if card != null:
+				ids.append(card.id)
+		players.append({
+			"slot": slot,
+			"name": Global.get_player_name(slot),
+			"display": hud._player_display_name(slot) if hud != null else Global.get_player_name(slot),
+			"title": Global.get_player_title_text(slot),
+			"hero": Global.get_player_hero_id(slot),
+			"bot": Global.is_bot_slot(slot),
+			"team": Global.get_team_for_slot(slot),
+			"color": HUD.player_color(slot),
+			"score": Global.player_scores[slot - 1],
+			"stats": stats[slot - 1] if slot - 1 < stats.size() else {},
+			"cards": ids,
+		})
+	var honors: Array = []
+	for honor in MatchHonors.get_honors():
+		var slot := int(honor.get("slot", 0))
+		var who: String = hud._player_display_name(slot) if hud != null and slot > 0 else "—"
+		honors.append({"honor": honor, "info": MatchHonors.describe(honor), "who": who})
+	var rounds: Array = []
+	for info in _match_rounds:
+		rounds.append((info as Dictionary).duplicate(true))
+	var d := Time.get_datetime_dict_from_system()
+	return {
+		"time": "%02d.%02d.%04d %02d:%02d" % [d.day, d.month, d.year, d.hour, d.minute],
+		"mode_name": "%s · %s" % [Global.get_match_mode_name(), Global.get_game_mode_name()],
+		"team_mode": Global.is_team_mode(),
+		"winner": winner_index,
+		"winner_text": hud.winner_label.text if hud != null else "",
+		"reason": Global.match_end_reason,
+		"mvp": Global.get_match_mvp_index(),
+		"online": Global.network_mode,
+		"players": players,
+		"honors": honors,
+		"rounds": rounds,
+		"kill_log": KillLog.entries.duplicate(true),
+		"round_maps": KillLog._round_maps.duplicate(true),
+		"clips": KillReplay.archive.duplicate(true),
+	}
+
+## Gespeichertes Match zum Ansehen laden: Kill-Log und Clips kommen in die
+## statischen Speicher, Namen/Helden/Farben über Global.view_roster.
+func load_history_view(record: Dictionary) -> void:
+	KillLog.entries.clear()
+	for e in record.get("kill_log", []):
+		KillLog.entries.append(e)
+	KillLog._round_maps = (record.get("round_maps", {}) as Dictionary).duplicate(true)
+	KillLog.round_index = (record.get("rounds", []) as Array).size()
+	KillReplay.archive = (record.get("clips", []) as Array).duplicate(true)
+	var roster := {}
+	for p in record.get("players", []):
+		roster[int(p.get("slot", 0))] = {"name": str(p.get("name", "")), "hero": str(p.get("hero", "ignis")),
+			"bot": bool(p.get("bot", false)), "color": p.get("color", Color.WHITE)}
+	Global.view_roster = roster
+
+func clear_history_view() -> void:
+	Global.view_roster = {}
+	KillLog.reset()
+	KillReplay.reset_match()
 
 ## Client: Der Host zeigt den MVP-Clip; abgespielt wird die eigene Aufnahme.
 ## Beendet wird er spätestens durch den Draft vom Host (_cancel_kill_cam).
@@ -1420,6 +1534,7 @@ func _on_match_over(winner_index: int) -> void:
 	if is_network_host and NetworkManager.has_clients():
 		_send_snapshot()
 		NetworkManager.send_match_over(winner_index, Global.get_scores(), Global.get_match_stats(), Global.match_end_reason, MatchHonors.get_honors())
+	call_deferred("_save_match_history", winner_index)
 	# Abgebrochene Matches verfälschen die Karten-Siegquoten nicht.
 	if Global.match_end_reason != "early":
 		_record_card_statistics(winner_index)
@@ -2469,6 +2584,7 @@ func _on_network_match_over(winner_index: int, scores: Array, stats: Array, reas
 	Global.set_network_scores(scores)
 	MatchHonors.set_received(honors)
 	Global.set_network_match_over(winner_index, stats, reason)
+	call_deferred("_save_match_history", winner_index)
 
 func _clear_players() -> void:
 	for p in players:

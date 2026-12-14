@@ -518,6 +518,9 @@ var player_kind: Array[int] = [
 	PlayerKind.OFF, PlayerKind.OFF, PlayerKind.OFF
 ]
 var player_scores: Array[int] = [0, 0, 0, 0, 0, 0]
+## Matchverlauf im Hauptmenü: Spieler eines gespeicherten Matches
+## (slot -> {name, hero, bot, color}). Leer im normalen Spiel.
+var view_roster: Dictionary = {}
 
 const MATCH_STAT_KEYS: Array[String] = [
 	"kills", "deaths", "damage_dealt", "damage_taken", "damage_blocked",
@@ -1438,6 +1441,8 @@ func get_custom_player_name(index: int) -> String:
 
 # Anzeigename: eingegebener Benutzername oder Ersatz wie "Spieler 2" / "Bot 3".
 func get_player_name(index: int) -> String:
+	if not view_roster.is_empty() and view_roster.has(index):
+		return str(view_roster[index]["name"])
 	var custom := get_custom_player_name(index)
 	if not custom.is_empty():
 		return custom
@@ -1634,6 +1639,8 @@ func _color_from_json(value: Variant, fallback: Color) -> Color:
 	return fallback
 
 func get_player_hero_id(index: int) -> String:
+	if not view_roster.is_empty() and view_roster.has(index):
+		return str(view_roster[index]["hero"])
 	if index < 1 or index > MAX_PLAYERS:
 		return "ignis"
 	return player_hero_ids[index - 1]
@@ -1672,6 +1679,8 @@ func is_active_slot(index: int) -> bool:
 	return index >= 1 and index <= player_count and player_kind[index - 1] != PlayerKind.OFF
 
 func is_bot_slot(index: int) -> bool:
+	if not view_roster.is_empty() and view_roster.has(index):
+		return bool(view_roster[index]["bot"])
 	if is_bot_test_active() and is_active_slot(index):
 		return true
 	return get_player_kind(index) == PlayerKind.BOT
@@ -1750,6 +1759,11 @@ func _draw_bot_test(deck: Array, pool: Array, avoid: Array) -> String:
 
 func get_active_player_indices() -> Array[int]:
 	var result: Array[int] = []
+	if not view_roster.is_empty():
+		for k in view_roster.keys():
+			result.append(int(k))
+		result.sort()
+		return result
 	for i in range(1, player_count + 1):
 		if is_active_slot(i):
 			result.append(i)
