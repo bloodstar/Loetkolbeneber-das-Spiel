@@ -109,6 +109,7 @@ const KILL_CAUSES: Dictionary = {
 	"burn": ["Feuer", "ist verbrannt"],
 	"self": ["Eigentor", "hat sich selbst erwischt"],
 	"lava": ["Lava", "ist in der Lava verglüht"],
+	"abyss": ["Abgrund", "ist in den Abgrund gestürzt"],
 	"zone": ["Zone", "wurde von der Zone verschlungen"],
 	"laser": ["Laser", "wurde vom Laser gegrillt"],
 	"orbital": ["Orbitalschlag", "wurde vom Orbitalschlag getroffen"],
@@ -555,7 +556,7 @@ static func _kill_cause_color(cause: String) -> Color:
 			return Color(1.0, 0.55, 0.25)
 		"poison":
 			return Color(0.55, 0.95, 0.35)
-		"zone", "crush", "spikes", "rubber_wall", "scroll", "jellyfish", "object":
+		"zone", "crush", "spikes", "rubber_wall", "scroll", "jellyfish", "object", "abyss":
 			return Color(1.0, 0.7, 0.35)
 	if cause.begins_with("obj:") or cause.begins_with("horde:"):
 		return Color(1.0, 0.7, 0.35)

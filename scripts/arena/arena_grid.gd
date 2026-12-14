@@ -28,6 +28,11 @@ var destructible: Dictionary = {}
 # in Pixeln. Für Bots und Spawns zusätzlich grob ins Raster übertragen.
 var segments: Array = []
 var segment_cells: Dictionary = {} # Vector2i -> höchste Oberkante
+# Löcher (Abgrund, Kartenzeichen "o"): Vector2i -> true. Kein Boden, wer
+# hineinfällt, stürzt ab. Mit open_edge zählt auch alles außerhalb der Karte
+# als Loch (Karten ohne Randmauer).
+var holes: Dictionary = {}
+var open_edge: bool = false
 
 func setup(w: int, h: int, tile_size: float) -> void:
 	width = w
@@ -40,6 +45,21 @@ func setup(w: int, h: int, tile_size: float) -> void:
 	destructible.clear()
 	segments.clear()
 	segment_cells.clear()
+	holes.clear()
+	open_edge = false
+
+## true, wenn die Zelle keinen Boden hat (Loch oder offener Kartenrand).
+func is_hole(cell: Vector2i) -> bool:
+	if holes.has(cell):
+		return true
+	return open_edge and not in_bounds(cell)
+
+## true, wenn unter dem Punkt pos Abgrund ist (Mitte der Fußfläche zählt,
+## damit man an Lochkanten nicht sofort abrutscht).
+func hole_at(pos: Vector2) -> bool:
+	if holes.is_empty() and not open_edge:
+		return false
+	return is_hole(cell_of(pos))
 
 func add_segment(a: Vector2, b: Vector2, thick: float, bottom: float, top: float) -> void:
 	segments.append({"a": a, "b": b, "thick": thick, "bottom": bottom, "top": top})
@@ -147,7 +167,7 @@ func stand_height(cell: Vector2i) -> float:
 ## springt (höchstens reach höher). -1, wenn nicht erreichbar. Stege mit
 ## genug Luft darunter lassen den Boden darunter begehbar.
 func reach_height(cell: Vector2i, z: float, reach: float) -> float:
-	if not in_bounds(cell):
+	if not in_bounds(cell) or holes.has(cell):
 		return -1.0
 	var seg_top := float(segment_cells.get(cell, 0.0))
 	var cands: Array[float] = [maxf(ramp_span(cell).y, seg_top)]
@@ -182,4 +202,4 @@ func ceiling_height(pos: Vector2, z: float, half: Vector2) -> float:
 	return best
 
 func is_free_cell(cell: Vector2i) -> bool:
-	return in_bounds(cell) and not blocks.has(cell) and not segment_cells.has(cell)
+	return in_bounds(cell) and not blocks.has(cell) and not segment_cells.has(cell) and not holes.has(cell)

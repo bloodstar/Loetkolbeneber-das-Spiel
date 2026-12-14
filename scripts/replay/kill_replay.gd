@@ -46,7 +46,7 @@ const MVP_MIN_SCORE: int = 40
 const MVP_SECOND_MIN: int = 80
 const FAR_DISTANCE: float = 600.0
 const BURST_FRACTION: float = 0.7
-const ENV_CAUSES := ["lava", "zone", "scroll", "rubber_wall", "orbital", "meteor", "laser", "jellyfish"]
+const ENV_CAUSES := ["lava", "zone", "scroll", "rubber_wall", "orbital", "meteor", "laser", "jellyfish", "abyss"]
 
 static var active: bool = false
 ## Rundenzeit in Spielsekunden (Host-Zeitachse).

@@ -62,6 +62,7 @@ static func navigate(ai: AIController, delta: float) -> void:
 		dir = to_goal.orthogonal().normalized() * float(st.get("strafe", 1.0))
 		dir += to_goal.normalized() * 0.15
 	dir = _avoid_walls(p, dir)
+	dir = _avoid_holes(ai, p, dir)
 	ArenaMotion.apply_planar(p, dir.normalized() if dir != Vector2.ZERO else Vector2.ZERO)
 
 	# Springen: über niedrige Deckung, gegen Wände, und ab und zu zum Ausweichen.
@@ -135,6 +136,20 @@ static func _bfs(start: Vector2i, end: Vector2i, z: float) -> Array:
 			var n: Vector2i = c + d
 			if came.has(n):
 				continue
+			# Schmales Loch (eine Kachel) gerade voraus: drüberspringen.
+			if grid.is_hole(n):
+				if d.x != 0 and d.y != 0:
+					continue
+				var over: Vector2i = n + d
+				if came.has(over) or grid.is_hole(over):
+					continue
+				var oz := grid.reach_height(over, hz, 2.0)
+				if oz < 0.0:
+					continue
+				came[over] = c
+				height[over] = oz
+				queue.append(over)
+				continue
 			var nz := grid.reach_height(n, hz, JUMPABLE_TOP)
 			if nz < 0.0:
 				continue
@@ -153,6 +168,33 @@ static func _bfs(start: Vector2i, end: Vector2i, z: float) -> Array:
 		path.push_front(cur)
 		cur = came[cur]
 	return path
+
+## Löcher (Abgrund): Ist direkt voraus ein Loch und dahinter wieder Boden,
+## springt der Bot hinüber. Sonst weicht er seitlich aus oder bleibt stehen.
+static func _avoid_holes(ai: AIController, p: Player, dir: Vector2) -> Vector2:
+	var grid := ArenaMode.grid
+	if grid == null or dir == Vector2.ZERO or (grid.holes.is_empty() and not grid.open_edge):
+		return dir
+	if not p.arena_grounded:
+		return dir
+	var pos := p.global_position
+	var n := dir.normalized()
+	var probe := pos + n * 26.0
+	if not grid.hole_at(probe):
+		return dir
+	# Schmale Lücke: Boden etwa eine Kachel weiter -> springen.
+	var beyond := probe + n * (grid.tile + 8.0)
+	if not grid.hole_at(beyond) and grid.hole_at(probe + n * grid.tile * 0.5) \
+			and not grid.hole_at(pos + n * 6.0):
+		if ai.jump_cooldown <= 0.0:
+			p.jump()
+			ai.jump_cooldown = 0.5
+		return dir
+	for ang in [0.7, -0.7, 1.4, -1.4, 2.2, -2.2]:
+		var alt := n.rotated(ang)
+		if not grid.hole_at(pos + alt * 26.0):
+			return alt
+	return Vector2.ZERO
 
 ## Leichtes Abstoßen von hohen Wänden, damit Bots nicht an Ecken kleben.
 static func _avoid_walls(p: Player, dir: Vector2) -> Vector2:

@@ -12,6 +12,8 @@ extends RefCounted
 #   P  Erhöhung, 2 Bänder (72 px)
 #   T  Erhöhung, 3 Bänder (108 px)
 #   =  Steg: Holzsteg von 72 bis 108 px, darunter kann man durchlaufen
+#   o  Loch (Abgrund): kein Boden, wer hineinfällt oder gestoßen wird, stürzt
+#      ab. Darunter sieht man den Hintergrund der Karte ("abyss").
 #   > < ^ v  Rampe, steigt nach Osten / Westen / Norden / Süden. Eine Reihe
 #      gleicher Rampenzeichen bildet eine Rampe: Sie beginnt auf der Höhe der
 #      Zelle vor dem unteren Ende und endet auf der Höhe der Zelle hinter dem
@@ -24,6 +26,10 @@ extends RefCounted
 #            nach dem Einsammeln nachwachsen (ChallengeDirector).
 #   "walls": schräge Wände [x1, y1, x2, y2, Höhenzeichen] in Kachel-Koordinaten
 #            (Eckpunkte, 0..Breite / 0..Höhe), Höhe wie oben (#, H, c).
+#   "abyss": lava | clouds | space – Hintergrund unter Löchern und um die
+#            Karte (Parallax). Mit "abyss" hat die Karte keine Randmauer: der
+#            Rand ist offen, außerhalb ist Abgrund ("edge": "wall" erzwingt
+#            trotzdem die Mauer).
 #   "floor_tex": grass | sand | cobble   "wall_tex": brick | rock
 #   "cliff": Farbe der Felswände von Erhöhungen und Rampen
 #   "top", "top_tex": Farbe/Textur der Oberseite von Erhöhungen
@@ -34,6 +40,7 @@ const MAP_IDS: Array[String] = [
 	"arena_steppe", "arena_marktplatz", "arena_canyon",
 	"arena_plateau", "arena_stegwerk", "arena_rennstrecke",
 	"arena_bergrennen", "arena_hafen", "arena_festung",
+	"arena_lavainsel", "arena_wolkeninseln", "arena_sternenriff",
 ]
 
 const BLOCK_HEIGHTS: Dictionary = {
@@ -55,6 +62,10 @@ const BLOCK_BOTTOMS: Dictionary = {
 # Geländeblöcke (Bodentextur oben, Felswand seitlich).
 const TERRAIN_CHARS: String = "pPT"
 
+# Loch / Abgrund.
+const HOLE_CHAR: String = "o"
+const ABYSS_KINDS: Array[String] = ["lava", "clouds", "space"]
+
 const RAMP_DIRS: Dictionary = {
 	">": Vector2i(1, 0),
 	"<": Vector2i(-1, 0),
@@ -63,6 +74,145 @@ const RAMP_DIRS: Dictionary = {
 }
 
 const MAPS: Dictionary = {
+	"arena_lavainsel": {
+		# Insel über einem Lavasee: kein Randwall, rundherum und in der Mitte
+		# Abgrund. Wer hineingestoßen wird, verglüht.
+		"name": "Lavainsel",
+		"description": "Basaltinsel über dem Lavasee: offene Ränder, Lavaschlund in der Mitte, Deckung und ein kleines Plateau.",
+		"abyss": "lava",
+		"floor": Color(0.44, 0.38, 0.36),
+		"wall": Color(0.36, 0.31, 0.3),
+		"cliff": Color(0.32, 0.23, 0.2),
+		"top": Color(0.5, 0.42, 0.37),
+		"top_tex": "cobble",
+		"accent": Color(1.0, 0.45, 0.15, 0.95),
+		"floor_tex": "cobble",
+		"wall_tex": "rock",
+		"rows": [
+			"oooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooo.......pppppp.......oooooooooooo",
+			"oooooooooo.......x.pppppp.x.......oooooooooo",
+			"oooooooo....S..................S....oooooooo",
+			"ooooooo..............................ooooooo",
+			"oooooo................................oooooo",
+			"ooooo.........cc............cc.........ooooo",
+			"oooo....ooo......................ooo....oooo",
+			"oooo....ooo......................ooo....oooo",
+			"ooo................oooooo................ooo",
+			"ooo..S......H.....oooooooo.....H......S..ooo",
+			"ooo...c........S..oooooooo..S........c...ooo",
+			"ooo...c...........oooooooo...........c...ooo",
+			"ooo.........H.....oooooooo.....H.........ooo",
+			"ooo................oooooo................ooo",
+			"oooo....ooo......................ooo....oooo",
+			"ooooo...ooo......................ooo...ooooo",
+			"oooooo........cc............cc........oooooo",
+			"ooooooo..............................ooooooo",
+			"ooooooooo....S................S....ooooooooo",
+			"ooooooooooo......................ooooooooooo",
+			"oooooooooooooo...x........x...oooooooooooooo",
+			"oooooooooooooooo............oooooooooooooooo",
+			"ooooooooooooooooo..........ooooooooooooooooo",
+			"oooooooooooooooooooo....oooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooo",
+		],
+	},
+	"arena_wolkeninseln": {
+		# Schwebende Grasinseln über den Wolken, verbunden über schmale Lücken
+		# zum Drüberspringen. In der Mitte ein Plateau mit Rampen.
+		"name": "Wolkeninseln",
+		"description": "Schwebende Inseln über den Wolken: Lücken zum Drüberspringen, Plateau in der Mitte, kein Randwall.",
+		"abyss": "clouds",
+		"floor": Color(0.46, 0.7, 0.38),
+		"wall": Color(0.86, 0.83, 0.76),
+		"cliff": Color(0.6, 0.5, 0.4),
+		"top": Color(0.52, 0.76, 0.42),
+		"top_tex": "grass",
+		"accent": Color(1.0, 0.95, 0.6, 0.95),
+		"floor_tex": "grass",
+		"wall_tex": "brick",
+		"rows": [
+			"oooooooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooooo",
+			"ooooooo...oooooooooooooooooooooooooooo...ooooooo",
+			"ooooo......oooooooooooooooooooooooooo......ooooo",
+			"oooo.........oooooooooooooooooooooo.........oooo",
+			"ooo...........oooooooooooooooooooo...........ooo",
+			"ooo..S.........oooooooooooooooooo.........S..ooo",
+			"ooo............oooooooooooooooooo............ooo",
+			"ooo......S.....oooo..........oooo.....S......ooo",
+			"ooo...c.......ooo..............ooo.......c...ooo",
+			"ooo...........o......vvvvvv......o...........ooo",
+			"oooo..........o......vvvvvv......o..........oooo",
+			"ooooooo..oooooooo....PPPPPP....oooooooo..ooooooo",
+			"ooooooo..oooooooo....PPPPPP....oooooooo..ooooooo",
+			"ooooooooooooooooo.c..PPPPPP..c.ooooooooooooooooo",
+			"ooooooo..oooooooo....PPPPPP....oooooooo..ooooooo",
+			"oooooo...oooooooo....^^^^^^....oooooooo...oooooo",
+			"ooooo......o..o......^^^^^^......o..o......ooooo",
+			"oooo..........o..................o..........oooo",
+			"ooo...c........oo..............oo........c...ooo",
+			"ooo......S.....oooo..........oooo.....S......ooo",
+			"ooo............oooooooooooooooooo............ooo",
+			"ooo..S........oooooooooooooooooooo........S..ooo",
+			"oooo..........oooooooooooooooooooo..........oooo",
+			"oooo.........oooooooooooooooooooooo.........oooo",
+			"ooooo.......oooooooooooooooooooooooo.......ooooo",
+			"oooooo...oooooooooooooooooooooooooooooo...oooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooooo",
+		],
+	},
+	"arena_sternenriff": {
+		# Ringstation im All: Ring außen, Nabe in der Mitte, vier Speichen.
+		# Zwischen Ring und Nabe nur Leere.
+		"name": "Sternenriff",
+		"description": "Ringstation im Weltraum: Ring, Nabe und vier Speichen über dem leeren All.",
+		"abyss": "space",
+		"floor": Color(0.5, 0.54, 0.62),
+		"wall": Color(0.38, 0.42, 0.54),
+		"cliff": Color(0.3, 0.32, 0.4),
+		"top": Color(0.56, 0.6, 0.68),
+		"top_tex": "cobble",
+		"accent": Color(0.35, 0.9, 1.0, 0.95),
+		"floor_tex": "cobble",
+		"wall_tex": "brick",
+		"rows": [
+			"oooooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooo",
+			"ooooooooooooooo.....x....x.....ooooooooooooooo",
+			"oooooooooooo......................oooooooooooo",
+			"oooooooooo...#..................#...oooooooooo",
+			"oooooooo.....#..................#.....oooooooo",
+			"oooooooo..S........................S..oooooooo",
+			"ooooooo...........oooo..oooo...........ooooooo",
+			"ooooo..........ooooooo..ooooooo..........ooooo",
+			"oooo..........oooooooo..oooooooo..........oooo",
+			"oooo........oooooooooo..oooooooooo........oooo",
+			"ooo..S.....ooooooooooo..ooooooooooo.....S..ooo",
+			"ooo........ooooooooo......ooooooooo........ooo",
+			"ooo.......ooooooooo........ooooooooo.......ooo",
+			"ooo.c.................cc.................c.ooo",
+			"ooo.c....................................c.ooo",
+			"ooo.......ooooooooo........ooooooooo.......ooo",
+			"ooo........ooooooooo......ooooooooo........ooo",
+			"ooo..S.....ooooooooooo..ooooooooooo.....S..ooo",
+			"oooo........oooooooooo..oooooooooo........oooo",
+			"oooo..........oooooooo..oooooooo..........oooo",
+			"ooooo..........ooooooo..ooooooo..........ooooo",
+			"ooooooo...........oooo..oooo...........ooooooo",
+			"oooooooo..S........................S..oooooooo",
+			"oooooooo.....#..................#.....oooooooo",
+			"oooooooooo...#..................#...oooooooooo",
+			"oooooooooooo......................oooooooooooo",
+			"ooooooooooooooo.....x....x.....ooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooo",
+		],
+	},
 	"arena_bergrennen": {
 		# Autoscroll durch eine Felsschlucht: über den Hügel (Rampen auf ein
 		# Plateau) oder außen herum, dann über die Brücke zwischen zwei Türmen
@@ -820,6 +970,23 @@ static func get_map(map_id: String) -> Dictionary:
 	if is_horde_map(map_id):
 		return horde_map(map_id)
 	return custom.get(map_id, {})
+
+## Hintergrund unter Löchern/um die Karte: "lava", "clouds", "space" oder
+## leer (klassische Karte mit Randmauer, keine Löcher).
+static func abyss_kind(data: Dictionary) -> String:
+	var kind := str(data.get("abyss", ""))
+	if ABYSS_KINDS.has(kind):
+		return kind
+	for r in data.get("rows", []):
+		if str(r).contains(HOLE_CHAR):
+			return "space"
+	return ""
+
+## Offener Rand (keine Randmauer, außerhalb Abgrund): Karten mit "abyss".
+static func has_open_edge(data: Dictionary) -> bool:
+	if not ABYSS_KINDS.has(str(data.get("abyss", ""))):
+		return false
+	return str(data.get("edge", "open")) != "wall"
 
 static func display_name(map_id: String) -> String:
 	return str(get_map(map_id).get("name", map_id))

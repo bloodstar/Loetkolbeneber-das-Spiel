@@ -38,6 +38,7 @@ static func build(lg: LevelGenerator, map_id: String, level_seed: int) -> void:
 
 	var grid := ArenaGrid.new()
 	grid.setup(w, h, LevelGenerator.TILE_SIZE)
+	grid.open_edge = ArenaMaps.has_open_edge(data)
 	ArenaMode.grid = grid
 	ArenaMode.active = true
 	set_world_gravity(lg, false)
@@ -49,6 +50,10 @@ static func build(lg: LevelGenerator, map_id: String, level_seed: int) -> void:
 			var ch := row[x] if x < row.length() else "."
 			if ch == "S":
 				spawn_cells.append(Vector2i(x, y))
+				x += 1
+				continue
+			if ch == ArenaMaps.HOLE_CHAR:
+				grid.holes[Vector2i(x, y)] = true
 				x += 1
 				continue
 			if ch == "x":
@@ -96,7 +101,7 @@ static func build(lg: LevelGenerator, map_id: String, level_seed: int) -> void:
 		_add_segment_body(lg, a, b, WALL_THICKNESS, 0.0, top_w)
 		grid.add_segment(a, b, WALL_THICKNESS, 0.0, top_w)
 
-	_build_border(lg, w, h)
+	_build_border(lg, w, h, grid.open_edge)
 	# Booster-Felder (Karten-Key "boosts").
 	var pads := ArenaBoostPads.create(data)
 	if pads != null:
@@ -115,10 +120,14 @@ static func build_grid(data: Dictionary) -> ArenaGrid:
 		w = maxi(w, str(r).length())
 	var grid := ArenaGrid.new()
 	grid.setup(w, h, LevelGenerator.TILE_SIZE)
+	grid.open_edge = ArenaMaps.has_open_edge(data)
 	for y in range(h):
 		var row := str(rows[y])
 		for x in range(row.length()):
 			var ch := row[x]
+			if ch == ArenaMaps.HOLE_CHAR:
+				grid.holes[Vector2i(x, y)] = true
+				continue
 			if not ArenaMaps.BLOCK_HEIGHTS.has(ch):
 				continue
 			var cell := Vector2i(x, y)
@@ -272,16 +281,22 @@ static func _add_segment_body(lg: Node, a: Vector2, b: Vector2, thick: float, bo
 	body.add_child(col)
 	lg.add_child(body)
 
-static func _build_border(lg: Node, w: int, h: int) -> void:
+## Offener Rand (Abgrund statt Mauer): Die unsichtbare Grenze liegt so weit
+## draußen, dass Spieler vorher abstürzen. Sie fängt nur noch Kugeln, Kisten
+## und anderes, das nicht fallen kann.
+const OPEN_EDGE_MARGIN: float = 5.0 * 36.0
+
+static func _build_border(lg: Node, w: int, h: int, open_edge: bool = false) -> void:
 	var tile := LevelGenerator.TILE_SIZE
-	var mw := float(w) * tile
-	var mh := float(h) * tile
+	var m := OPEN_EDGE_MARGIN if open_edge else 0.0
+	var mw := float(w) * tile + m * 2.0
+	var mh := float(h) * tile + m * 2.0
 	var t := BORDER_THICKNESS
 	for r in [
-		Rect2(-t, -t, t, mh + t * 2.0),
-		Rect2(mw, -t, t, mh + t * 2.0),
-		Rect2(0, -t, mw, t),
-		Rect2(0, mh, mw, t),
+		Rect2(-t - m, -t - m, t, mh + t * 2.0),
+		Rect2(mw - m, -t - m, t, mh + t * 2.0),
+		Rect2(-m, -t - m, mw, t),
+		Rect2(-m, mh - m, mw, t),
 	]:
 		var rect: Rect2 = r
 		var body := StaticBody2D.new()

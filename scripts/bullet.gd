@@ -447,10 +447,18 @@ func _update_arena_band_mask() -> void:
 
 # Aufschlag am Boden: mit Abprallern hüpft die Kugel weiter, sonst landet sie
 # (Explosion, Flächen-Effekte wie bei einem Wandtreffer).
+const ARENA_ABYSS_DEPTH: float = 120.0
+
 func _arena_check_ground() -> void:
 	if ArenaMode.grid == null or arena_vz > 0.0:
 		return
 	var floor_z: float = ArenaMode.grid.support_height(global_position, arena_z, Vector2(2.0, 2.0), ARENA_GROUND_STEP)
+	# Über einem Loch (Abgrund) gibt es keinen Boden: Die Kugel fällt
+	# hinein und verschwindet ohne Aufschlag.
+	if floor_z <= 0.0 and ArenaMode.grid.hole_at(global_position):
+		if arena_z < -ARENA_ABYSS_DEPTH:
+			queue_free()
+		return
 	if arena_z > floor_z:
 		return
 	arena_z = floor_z
