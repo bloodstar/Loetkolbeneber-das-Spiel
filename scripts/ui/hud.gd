@@ -109,7 +109,7 @@ const KILL_CAUSES: Dictionary = {
 	"burn": ["Feuer", "ist verbrannt"],
 	"self": ["Eigentor", "hat sich selbst erwischt"],
 	"lava": ["Lava", "ist in der Lava verglüht"],
-	"abyss": ["Abgrund", "ist in den Abgrund gestürzt"],
+	"abyss": ["Abgrund", "ist am Abgrund zerschellt"],
 	"zone": ["Zone", "wurde von der Zone verschlungen"],
 	"laser": ["Laser", "wurde vom Laser gegrillt"],
 	"orbital": ["Orbitalschlag", "wurde vom Orbitalschlag getroffen"],
