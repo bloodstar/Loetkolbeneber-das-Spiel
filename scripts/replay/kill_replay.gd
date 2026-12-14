@@ -249,6 +249,7 @@ static func _finish_clip(c: Dictionary, last_entry: Dictionary) -> Dictionary:
 		"t1": last_rt + POST,
 		"score": score,
 		"tags": tags,
+		"decider": flags.has("decider"),
 		"round": int(kills[0].get("round", 0)),
 	}
 
@@ -271,8 +272,14 @@ static func _multi_label(n: int) -> String:
 
 ## MVP-Clips einer Runde: der beste ab MVP_MIN_SCORE, ein zweiter nur, wenn
 ## beide MVP_SECOND_MIN erreichen. Reihenfolge: zeitlich.
+## Ein einzelner rundenentscheidender Kill lief gerade in der Kill-Cam und
+## wird nicht noch einmal gezeigt (Jochen 2026-12-14).
 static func pick_mvp(clips: Array) -> Array:
-	var sorted := clips.duplicate()
+	var sorted: Array = []
+	for c in clips:
+		if bool(c.get("decider", false)) and (c.get("kills_rt", []) as Array).size() <= 1:
+			continue
+		sorted.append(c)
 	sorted.sort_custom(func(a, b): return int(a["score"]) > int(b["score"]))
 	var out: Array = []
 	if sorted.is_empty() or int(sorted[0]["score"]) < MVP_MIN_SCORE:
