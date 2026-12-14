@@ -349,6 +349,8 @@ const FLOCKE_LANCE_WIDTH: float = 16.0
 const FLOCKE_LANCE_DAMAGE: float = 26.0
 const FLOCKE_LANCE_CHILL: float = 1.6
 const FLOCKE_LANCE_NOVA_RADIUS: float = 70.0
+# Gezielte Lanze: kürzeste Strahllänge, wenn der Zielpunkt direkt am Eber liegt.
+const FLOCKE_LANCE_MIN_RANGE: float = 40.0
 ## Schlitterschritt: Dash, der eine Eisbahn hinterlässt.
 const FLOCKE_SLIDE_ZONE_INTERVAL: float = 0.035
 const FLOCKE_SLIDE_ZONE_RADIUS: float = 26.0
@@ -475,7 +477,7 @@ const DRUID_WEB_MAX_SPAN: float = 2.1
 # Helden, deren Fähigkeit an einem Zielpunkt landet. Mit der Maus wird der
 # Punkt gezielt (siehe tick_ability_aim), Bots und Tastatur-Spieler nutzen
 # weiter die feste Entfernung in Zielrichtung.
-const TARGETED_ABILITY_HEROES: Array[String] = ["druid", "ignis", "spore"]
+const TARGETED_ABILITY_HEROES: Array[String] = ["druid", "ignis", "spore", "flocke"]
 # Helden, deren Ulti an einem Zielpunkt landet (Taste E halten und loslassen).
 const TARGETED_ULT_HEROES: Array[String] = ["ignis", "nova", "flocke"]
 # Liegt ein Zielpunkt in festem Gelände, rückt er in diesen Schritten zum
@@ -4872,6 +4874,14 @@ func _flocke_lance() -> void:
 	if is_replica or get_parent() == null:
 		return
 	var dir := aim_direction.normalized()
+	# Gezielt: Strahl Richtung Zielpunkt, die Eisnova landet dort (oder an
+	# der ersten Wand davor). Ohne Ziel (Bots, Tastatur): volle Reichweite.
+	var reach := -1.0
+	if _cast_has_target:
+		var from := _flocke_lance_origin()
+		if _cast_target.distance_squared_to(from) > 1.0:
+			dir = (_cast_target - from).normalized()
+		reach = _flocke_lance_reach(from, _cast_target)
 	if dir.length_squared() < 0.01:
 		dir = Vector2.LEFT if sprite.flip_h else Vector2.RIGHT
 	var dirs: Array[Vector2] = [dir]
@@ -4885,10 +4895,20 @@ func _flocke_lance() -> void:
 			dirs.append(dir.rotated(off))
 	_fx("sound", {"snd": ["laser_small", 0.1, 0.0], "shake": 0.08})
 	for d in dirs:
-		_flocke_cast_lance(d, dmg_share)
+		_flocke_cast_lance(d, dmg_share, reach)
 
-func flocke_lance_end(from: Vector2, dir: Vector2) -> Vector2:
-	var reach := FLOCKE_LANCE_RANGE * ability_range_mult
+func _flocke_lance_origin() -> Vector2:
+	return muzzle.global_position if muzzle != null else global_position
+
+# Strahllänge bis zum Zielpunkt, geklemmt auf Mindest- und volle Reichweite.
+func _flocke_lance_reach(from: Vector2, point: Vector2) -> float:
+	var full := FLOCKE_LANCE_RANGE * ability_range_mult
+	return clampf(from.distance_to(point), minf(FLOCKE_LANCE_MIN_RANGE, full), full)
+
+# reach < 0: volle Reichweite.
+func flocke_lance_end(from: Vector2, dir: Vector2, reach: float = -1.0) -> Vector2:
+	if reach < 0.0:
+		reach = FLOCKE_LANCE_RANGE * ability_range_mult
 	var to := from + dir * reach
 	if not is_inside_tree():
 		return to
@@ -4899,9 +4919,9 @@ func flocke_lance_end(from: Vector2, dir: Vector2) -> Vector2:
 		to = (hit["position"] as Vector2) - dir * 4.0
 	return _clamp_to_map(to)
 
-func _flocke_cast_lance(dir: Vector2, dmg_share: float) -> void:
-	var from := muzzle.global_position if muzzle != null else global_position
-	var to := flocke_lance_end(from, dir)
+func _flocke_cast_lance(dir: Vector2, dmg_share: float, reach: float = -1.0) -> void:
+	var from := _flocke_lance_origin()
+	var to := flocke_lance_end(from, dir, reach)
 	var width := FLOCKE_LANCE_WIDTH * ability_radius_mult
 	var damage := FLOCKE_LANCE_DAMAGE * ability_damage_mult * dmg_share
 	for e in _opponents_within((from + to) * 0.5, from.distance_to(to) * 0.5 + width + 30.0):
@@ -5653,6 +5673,8 @@ func ability_target_range(ult := false) -> float:
 			return DRUID_WALL_RANGE * ability_range_mult
 		"ignis":
 			return ROCKET_LEAP_SPEED * ROCKET_LEAP_DURATION * ability_range_mult
+		FLOCKE_ID:
+			return FLOCKE_LANCE_RANGE * ability_range_mult
 	return 0.0
 
 # Flugweite des gezielten Raketensprungs zu diesem Punkt.
@@ -5748,6 +5770,18 @@ func _target_info_at(point: Vector2, ult := false) -> Dictionary:
 			return {
 				"kind": "leap", "point": point, "pos": end, "valid": true,
 				"radius": ROCKET_IMPACT_RADIUS * ability_radius_mult,
+			}
+		FLOCKE_ID:
+			# Gletscherlanze: Strahl bis zum Zielpunkt oder zur ersten Wand,
+			# dort entsteht die Eisnova.
+			var from := _flocke_lance_origin()
+			var dir := point - from
+			if dir.length_squared() < 1.0:
+				dir = aim_direction
+			var end := flocke_lance_end(from, dir.normalized(), _flocke_lance_reach(from, point))
+			return {
+				"kind": "leap", "point": point, "pos": end, "valid": true,
+				"radius": FLOCKE_LANCE_NOVA_RADIUS * ability_radius_mult,
 			}
 	return {"kind": "", "point": point, "pos": point, "valid": true}
 

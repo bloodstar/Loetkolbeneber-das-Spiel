@@ -53,6 +53,8 @@ func _ready() -> void:
 	Global.set_player_hero(1, "flocke")
 	Global.set_player_hero(2, "volt")
 	Global.reset_match()
+	# Offene Karte, damit kein Gelände zwischen Flocke und Ziel liegt.
+	SideLevels.test_map_id = "weite"
 	var main = load("res://scenes/main.tscn").instantiate()
 	main.skip_menu = true
 	main.kill_cam_enabled = false
@@ -111,6 +113,41 @@ func _ready() -> void:
 	fl.use_ability()
 	await _wait(0.05)
 	_check(is_equal_approx(foe.current_health, hp), "Lanze trifft nur auf der Linie")
+
+	# Gezielte Lanze: die Eisnova landet am Zielpunkt, nicht an der Wand.
+	# Gezählt wird nur Schaden von Flocke (Kartengefahren stören sonst).
+	_check(fl.has_targeted_ability(), "Gletscherlanze ist zielbar")
+	var from_flocke := [0.0]
+	foe.damage_received.connect(func(amount, src, _r):
+		if src == fl:
+			from_flocke[0] += amount)
+	for z in get_tree().get_nodes_in_group("effect_zone"):
+		z.queue_free()
+	await _wait(0.05)
+	_reset(foe)
+	foe.global_position = fl.global_position + Vector2(300.0, 0.0)
+	fl.aim_direction = Vector2.LEFT
+	fl.ability_timer = 0.0
+	from_flocke[0] = 0.0
+	var aim_point := fl.global_position + Vector2(120.0, 0.0)
+	var info := fl.ability_target_info(aim_point)
+	fl.use_ability(aim_point)
+	var nova_dist := INF
+	for z in get_tree().get_nodes_in_group("effect_zone"):
+		if z.kind == EffectZone.Kind.ICE and not z.is_queued_for_deletion():
+			nova_dist = minf(nova_dist, (z.global_position as Vector2).distance_to(info["pos"]))
+	_check(nova_dist < 2.0, "Eisnova landet dort, wo die Vorschau sie zeigt")
+	_check((info["pos"] as Vector2).distance_to(aim_point) < 30.0, "Ohne Wand davor liegt sie am Zielpunkt")
+	await _wait(0.05)
+	_check(from_flocke[0] == 0.0, "Gegner hinter dem Zielpunkt bleibt unberührt")
+	# Zielpunkt hinter dem Gegner: der Strahl trifft ihn unterwegs.
+	_reset(foe)
+	foe.global_position = fl.global_position + Vector2(140.0, 0.0)
+	fl.ability_timer = 0.0
+	from_flocke[0] = 0.0
+	fl.use_ability(fl.global_position + Vector2(260.0, 0.0))
+	await _wait(0.05)
+	_check(from_flocke[0] > 0.0, "Gezielte Lanze trifft Gegner auf dem Weg")
 
 	# Schlitterschritt: Eisbahn hinter dem Dash.
 	for z in get_tree().get_nodes_in_group("effect_zone"):
