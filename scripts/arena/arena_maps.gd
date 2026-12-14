@@ -471,6 +471,123 @@ const MAPS: Dictionary = {
 			"........................c...................................",
 		],
 	},
+	"arena_lavaschleife": {
+		# Challenge "Wettrennen": Schleife im Uhrzeigersinn um einen Lavaschlund,
+		# offener Rand. Oben hinter dem Start-Tor zwei Lavaspalten zum
+		# Drüberspringen (eine mit schmaler Brücke), rechts eine schmale Brücke, unten teilt eine
+		# Lavainsel die Strecke in zwei Spuren, links eine Spalte quer.
+		"name": "Lavaschleife",
+		"description": "Challenge Wettrennen: 3 Runden um den Lavaschlund, Spalten zum Drüberspringen und eine schmale Brücke.",
+		"challenge_only": true,
+		"abyss": "lava",
+		"floor": Color(0.44, 0.38, 0.36),
+		"wall": Color(0.36, 0.31, 0.3),
+		"cliff": Color(0.32, 0.23, 0.2),
+		"top": Color(0.5, 0.42, 0.37),
+		"top_tex": "cobble",
+		"accent": Color(1.0, 0.45, 0.15, 0.95),
+		"floor_tex": "cobble",
+		"wall_tex": "rock",
+		"checkpoints": [[28, 2, 30, 10], [48, 14, 58, 16], [28, 24, 30, 32], [2, 18, 12, 20]],
+		"boosts": [[8, 3, 12, 7, "e"], [51, 6, 55, 10, "s"], [51, 23, 55, 27, "w"], [40, 24, 44, 26, "w"], [3, 23, 7, 27, "n"]],
+		"powerup_spots": [[31, 3], [31, 8], [52, 13], [53, 20], [22, 28], [40, 30], [7, 10], [9, 22]],
+		"rows": [
+			"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooo............................o......o............oooooo",
+			"ooooo.............S..S............o......o..x..........ooooo",
+			"oooo...........S..................o..c...o..............oooo",
+			"ooo...............S..S............o......................ooo",
+			"oo................................o.......................oo",
+			"oo................S..S............o..c...o................oo",
+			"oo.............S..................o......o..x.............oo",
+			"oo................................o......o................oo",
+			"oo..........oooooooooooooooooooooooooooooooooooo..........oo",
+			"oo..........oooooooooooooooooooooooooooooooooooo..........oo",
+			"oo......x...ooooooooooooooooooooooooooooooooooooooo....ooooo",
+			"oo..pp......ooooooooooooooooooooooooooooooooooooooo....ooooo",
+			"oo..........ooooooooooooooooooooooooooooooooooooooo....ooooo",
+			"oo..........ooooooooooooooooooooooooooooooooooooooo....ooooo",
+			"ooooooooooooooooooooooooooooooooooooooooooooooooooo....ooooo",
+			"oo..........ooooooooooooooooooooooooooooooooooooooo....ooooo",
+			"oo..........ooooooooooooooooooooooooooooooooooooooo....ooooo",
+			"oo.......c..ooooooooooooooooooooooooooooooooooooooo....ooooo",
+			"oo..........ooooooooooooooooooooooooooooooooooooooo....ooooo",
+			"oo...xx.....ooooooooooooooooooooooooooooooooooooooo....ooooo",
+			"oo..........oooooooooooooooooooooooooooooooooooo..........oo",
+			"oo..........oooooooooooooooooooooooooooooooooooo..........oo",
+			"oo........................................................oo",
+			"oo..................c.....................................oo",
+			"oo.........................oooooooo.......................oo",
+			"oo............x............oooooooo.......................oo",
+			"ooo........................oooooooo.........x............ooo",
+			"oooo.......................oooooooo.....................oooo",
+			"ooooo...............c..................................ooooo",
+			"oooooo................................................oooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+		],
+	},
+	"arena_wolkenacht": {
+		# Challenge "Wettrennen": Acht aus zwei Wolkenringen. Links im
+		# Uhrzeigersinn, rechts gegen den Uhrzeigersinn, beide Male geht es in
+		# der Mitte über den Platz nach Süden. Lücken zum Drüberspringen auf
+		# dem rechten Ring und links eine Reihe mit nur einer Kachel Brücke.
+		"name": "Wolkenacht",
+		"description": "Challenge Wettrennen: 3 Runden auf einer Acht über den Wolken, Lücken zum Drüberspringen, Kreuzung in der Mitte.",
+		"challenge_only": true,
+		"abyss": "clouds",
+		"floor": Color(0.46, 0.7, 0.38),
+		"wall": Color(0.86, 0.83, 0.76),
+		"cliff": Color(0.6, 0.5, 0.4),
+		"top": Color(0.52, 0.76, 0.42),
+		"top_tex": "grass",
+		"accent": Color(1.0, 0.95, 0.6, 0.95),
+		"floor_tex": "grass",
+		"wall_tex": "brick",
+		"race_dir": "E",
+		"checkpoints": [[17, 2, 19, 10], [43, 28, 45, 35], [52, 17, 59, 19], [42, 2, 44, 10], [16, 28, 18, 35], [1, 17, 9, 19]],
+		"boosts": [[20, 4, 23, 7, "e"], [44, 29, 47, 32, "e"], [51, 10, 54, 13, "n"], [4, 10, 7, 13, "n"], [19, 29, 22, 32, "w"]],
+		"powerup_spots": [[24, 5], [36, 5], [31, 22], [52, 25], [41, 30], [6, 20], [11, 29]],
+		"rows": [
+			"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+			"ooooooooooooo.........oooooooooooooooo.........ooooooooooooooo",
+			"ooooooooooo...S.S.......oooooooooooo...........o.ooooooooooooo",
+			"ooooooooo...S.............oooooooo.............o...ooooooooooo",
+			"oooooooo....x.S.S..........oooooo..............o....oooooooooo",
+			"ooooooo...S.S...............oooo...............o.....ooooooooo",
+			"oooooo........Sooooo.........oo.........ooooo..o......oooooooo",
+			"ooooo.......ooooooooooo..............ooooooooooo.......ooooooo",
+			"oooo.......ooooooooooooo............ooooooooooooo.......oooooo",
+			"oooo......ooooooooooooooo..........ooooooooooooooo......oooooo",
+			"ooo......ooooooooooooooooo........ooooooooooooooooo......ooooo",
+			"ooo......ooooooooooooooooo........ooooooooooooooooo......ooooo",
+			"ooo.....ooooooooooooooooooo......ooooooooooooooooooo.....ooooo",
+			"ooo.....ooooooooooooooooooo......ooooooooooooooooooo.....ooooo",
+			"oo......ooooooooooooooooooo......ooooooooooooooooooo......oooo",
+			"oo......ooooooooooooooooooo......ooooooooooooooooooo.....ooooo",
+			"oo......ooooooooooooooooooo......oooooooooooooooooooc.....oooo",
+			"oo......ooooooooooooooooooo......ooooooooooooooooooo...c..oooo",
+			"ooo.....ooooooooooooooooooo......ooooooooooooooooooo.....ooooo",
+			"ooo.....ooooooooooooooooooo......ooooooooooooooooooo.....ooooo",
+			"ooo......ooooooooooooooooo........ooooooooooooooooo......ooooo",
+			"oooooooo.ooooooooooooooooo........ooooooooooooooooo......ooooo",
+			"oooo......ooooooooooooooo..........ooooooooooooooo......oooooo",
+			"oooo.......ooooooooooooo............ooooooooooooo.......oooooo",
+			"ooooo.......ooooooooooo..............ooooooooooo.......ooooooo",
+			"oooooo.........ooooo.........oo.........ooooo.........oooooooo",
+			"ooooooo.....................oooo......o..............ooooooooo",
+			"oooooooo...................oooooo.....o.............oooooooooo",
+			"ooooooooo....c..........x.oooooooo....o............ooooooooooo",
+			"ooooooooooo.............oooooooooooo..o..........ooooooooooooo",
+			"ooooooooooooo.........ooooooooooooooooo........ooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+			"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+		],
+	},
 	"arena_baellebad": {
 		# Challenge "Bällebad": Sechs Ecken (pens, Kachel-Rechtecke x0, y0, x1,
 		# y1) mit niedrigen Mäuerchen. Spieler springen drüber, Bälle kommen
@@ -1216,6 +1333,8 @@ static func horde_map(map_id: String = HORDE_MAP_ID) -> Dictionary:
 
 const RACE_DIRS: Dictionary = {"E": Vector2.RIGHT, "W": Vector2.LEFT, "N": Vector2.UP, "S": Vector2.DOWN}
 const RACE_DEFAULT_MAP: String = "arena_rundkurs"
+## Eingebaute Rennstrecken (Jochen 2026-12-14: mehr Strecken, auch mit Löchern).
+const RACE_BUILTIN_MAPS: Array[String] = ["arena_rundkurs", "arena_lavaschleife", "arena_wolkenacht"]
 
 static func is_race_data(data: Dictionary) -> bool:
 	return (data.get("checkpoints", []) as Array).size() >= 2
@@ -1224,12 +1343,15 @@ static func is_race_map(map_id: String) -> bool:
 	return is_arena_map(map_id) and is_race_data(get_map(map_id))
 
 ## Karten für das Wettrennen: Editor-Test auf einer Rennstrecke spielt nur
-## diese, sonst eigene Karten mit "race": true, ohne solche der Rundkurs.
+## diese, sonst die eingebauten Strecken plus eigene Karten mit "race": true.
 static func race_map_ids() -> Array[String]:
 	var ids: Array[String] = []
 	if not test_map_id.is_empty() and is_race_map(test_map_id):
 		ids.append(test_map_id)
 		return ids
+	for id in RACE_BUILTIN_MAPS:
+		if is_race_map(id):
+			ids.append(id)
 	for id in custom_ids():
 		if id.begins_with("__"):
 			continue

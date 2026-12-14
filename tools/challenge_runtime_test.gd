@@ -2,6 +2,7 @@ extends Node
 
 ## Laufzeit-Test der Challenge-Runden mit Bots (ChallengeDirector).
 ## Aufruf: godot --headless res://tools/challenge_runtime_test.tscn [-- race hill ...]
+## Feste Karte: id@karte, z. B. race@arena_lavaschleife.
 ## Jede Challenge läuft mit 4 Bots im Zeitraffer, bis sie entschieden ist oder
 ## das Zeitlimit abläuft. Geprüft: Aufbau (Tore, Ecken, Zone, Flagge, Münzen),
 ## Wertung, Wiedereinstieg und dass am Ende ein Sieger feststeht.
@@ -66,10 +67,12 @@ func _check_respawn_limit(d: ChallengeDirector) -> void:
 	_check(gone == null or not is_instance_valid(gone) or gone.is_dead or gone.current_health <= 0.0, "Spieler 3 kommt nicht zurück")
 	_check(not d.finished, "Runde läuft für die anderen weiter")
 
-func _run(id: String, seed: int) -> void:
-	print("== %s ==" % id)
+func _run(arg: String, seed: int) -> void:
+	var id := arg.get_slice("@", 0)
+	var map_id := arg.get_slice("@", 1) if arg.contains("@") else ""
+	print("== %s ==" % arg)
 	Global.reset_match()
-	main._start_fresh_round(seed, "", id)
+	main._start_fresh_round(seed, map_id, id)
 	await get_tree().physics_frame
 	var d: ChallengeDirector = main.challenge_director
 	_check(d != null and d.kind == id, "Director läuft (Karte %s)" % main.match_map_id)
@@ -77,7 +80,8 @@ func _run(id: String, seed: int) -> void:
 		return
 	match id:
 		"race":
-			_check(d.checkpoints.size() == 4, "4 Tore")
+			var want := (ArenaBuilder.current_map.get("checkpoints", []) as Array).size()
+			_check(want >= 2 and d.checkpoints.size() == want, "%d Tore" % want)
 		"ballpit":
 			_check(d.pens.size() == 6 and d.pen_of.size() == 4, "6 Ecken, 4 vergeben")
 		"hill":
@@ -141,25 +145,42 @@ func _check_race_extras(d: ChallengeDirector) -> void:
 	for c in main.level_generator.get_children():
 		if c is ArenaBoostPads:
 			pads = c
-	_check(pads != null and pads.pads.size() == 5, "5 Booster-Felder")
+	var want_pads := (ArenaBuilder.current_map.get("boosts", []) as Array).size()
+	_check(pads != null and pads.pads.size() == want_pads, "%d Booster-Felder" % want_pads)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	var boxes := 0
 	for pu in d._race_powerups:
 		if pu != null and is_instance_valid(pu):
 			boxes += 1
-	_check(boxes == d.race_powerup_spots.size() and boxes == 8, "Powerup-Kisten liegen (%d)" % boxes)
+	var want_boxes := (ArenaBuilder.current_map.get("powerup_spots", []) as Array).size()
+	_check(boxes == d.race_powerup_spots.size() and boxes == want_boxes, "Powerup-Kisten liegen (%d)" % boxes)
 	# Spieler 1 auf ein Booster-Feld stellen: Schub in Pfeilrichtung.
 	var p: Player = main.get_player(1)
 	if pads != null and p != null:
 		var pad: Dictionary = pads.pads[1]
+		# Bot-Steuerung kurz anhalten, sonst lenkt der Bot gegen den Schub.
+		var ai := p.get_node_or_null("AIController")
+		if ai != null:
+			ai.process_mode = Node.PROCESS_MODE_DISABLED
+		# Nicht mitten im Sprung oder Abprall aus einem Loch testen.
+		var settle := 0.0
+		while settle < 3.0 and (not p.arena_grounded or float(p.get_meta("abyss_bounce", 0.0)) > 0.0):
+			await get_tree().physics_frame
+			settle += 1.0 / 60.0
 		var normal_speed := p._current_ground_speed()
+		p.boost_pad_timer = 0.0
+		# Laufende Fähigkeit (Ansturm, Dash) hält sonst ihr eigenes Tempo.
+		if p.has_method("interrupt_rush"):
+			p.interrupt_rush()
 		p.global_position = (pad["rect"] as Rect2).get_center()
 		p.velocity = Vector2.ZERO
 		await get_tree().physics_frame
 		await get_tree().physics_frame
 		_check(p.boost_pad_timer > 0.0, "Booster löst aus")
 		_check(p.velocity.dot(pad["dir"]) > normal_speed * 1.2, "Schub in Pfeilrichtung (%.0f, normal %.0f)" % [p.velocity.dot(pad["dir"]), normal_speed])
+		if ai != null:
+			ai.process_mode = Node.PROCESS_MODE_INHERIT
 	# Turbo einsammeln.
 	if p != null:
 		var before := p._current_ground_speed()

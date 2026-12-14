@@ -2910,7 +2910,7 @@ func roll_challenge(level_seed: int) -> String:
 		return ""
 	if not ArenaMaps.test_map_id.is_empty() or not SideLevels.test_map_id.is_empty():
 		return ""
-	if _rounds_since_challenge < 1:
+	if _rounds_since_challenge < ChallengeDefs.MIN_NORMAL_ROUNDS_BETWEEN:
 		return ""
 	# Am Matchpunkt keine Challenge (Jochen 2026-11-26): Das Match soll im
 	# normalen Kampf entschieden werden.

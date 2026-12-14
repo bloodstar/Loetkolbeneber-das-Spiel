@@ -648,8 +648,9 @@ func _refresh_load_list() -> void:
 		_load_opt.add_item(ArenaMaps.display_name(id))
 		_load_opt.set_item_metadata(_load_opt.item_count - 1, {"id": id, "copy": false})
 	# Rennstrecke zuerst: Kopie bearbeiten, Haken "Im Wettrennen verwenden".
-	_load_opt.add_item("Vorlage: %s (Wettrennen)" % ArenaMaps.display_name(ArenaMaps.RACE_DEFAULT_MAP))
-	_load_opt.set_item_metadata(_load_opt.item_count - 1, {"id": ArenaMaps.RACE_DEFAULT_MAP, "copy": true})
+	for race_id in ArenaMaps.RACE_BUILTIN_MAPS:
+		_load_opt.add_item("Vorlage: %s (Wettrennen)" % ArenaMaps.display_name(race_id))
+		_load_opt.set_item_metadata(_load_opt.item_count - 1, {"id": race_id, "copy": true})
 	for id in ArenaMaps.MAP_IDS:
 		_load_opt.add_item("Vorlage: %s" % ArenaMaps.display_name(id))
 		_load_opt.set_item_metadata(_load_opt.item_count - 1, {"id": id, "copy": true})

@@ -22,14 +22,18 @@ const ORDER: Array[String] = ["race", "hill", "ballpit", "coins", "lava", "wave"
 
 const FREQUENCY_NAMES: Array[String] = ["Aus", "Selten", "Oft"]
 ## Chance pro Runde (nach mindestens einer normalen Runde).
-const FREQUENCY_CHANCE: Array[float] = [0.0, 0.25, 0.45]
+## Jochen 2026-12-14: Challenges kamen zu oft (vorher 25 % / 45 % und schon
+## nach einer normalen Runde). Jetzt seltener und mindestens
+## MIN_NORMAL_ROUNDS_BETWEEN normale Runden dazwischen.
+const FREQUENCY_CHANCE: Array[float] = [0.0, 0.15, 0.3]
+const MIN_NORMAL_ROUNDS_BETWEEN: int = 2
 
 const DEFS: Dictionary = {
 	"race": {
 		"name": "Wettrennen",
 		"goal": "3 Runden! Fahrt durch alle Tore, wer zuerst im Ziel ist, gewinnt.",
-		"short": "3 Runden auf dem Rundkurs (Draufsicht). Tore der Reihe nach, wer stirbt, startet am letzten Tor neu. Booster-Felder schieben an, Powerup-Kisten (auch Turbo) wachsen nach. Eigene Strecken: Karteneditor, Tore setzen, Haken \"Im Wettrennen verwenden\".",
-		"maps": ["arena_rundkurs"],
+		"short": "3 Runden auf einer Rennstrecke (Draufsicht: Rundkurs, Lavaschleife oder Wolkenacht). Tore der Reihe nach, wer stirbt, startet am letzten Tor neu. Booster-Felder schieben an, Powerup-Kisten (auch Turbo) wachsen nach. Eigene Strecken: Karteneditor, Tore setzen, Haken \"Im Wettrennen verwenden\".",
+		"maps": ["arena_rundkurs", "arena_lavaschleife", "arena_wolkenacht"],
 		"time": 180.0,
 		"respawn": 2.0,
 		"laps": 3,
@@ -38,38 +42,40 @@ const DEFS: Dictionary = {
 	"hill": {
 		"name": "König des Hügels",
 		"goal": "Haltet die Zone! Nur wer allein drinsteht, füllt seine Leiste.",
-		"short": "Zone halten, bis die Leiste voll ist (20 s). Auf der normalen Karte der Runde.",
+		"short": "Zone halten, bis die Leiste voll ist (10 s). Auf der normalen Karte der Runde.",
 		"maps": [],
-		"time": 90.0,
+		"time": 45.0,
 		"respawn": 2.0,
-		"hold": 20.0,
+		"hold": 10.0,
 		"color": Color(1.0, 0.85, 0.3),
 	},
 	"ballpit": {
 		"name": "Bällebad",
-		"goal": "Schiebt und schießt die Bälle in eure Ecke! Nach 60 s zählen sie.",
-		"short": "Jeder startet in einer Ecke, die Karte wird mit Bällen geflutet. Nach 60 s gewinnt, wer die meisten Bälle in seiner Ecke hat.",
+		"goal": "Schiebt und schießt die Bälle in eure Ecke! Nach 30 s zählen sie.",
+		"short": "Jeder startet in einer Ecke, die Karte wird mit Bällen geflutet. Nach 30 s gewinnt, wer die meisten Bälle in seiner Ecke hat.",
 		"maps": ["arena_baellebad"],
-		"time": 60.0,
+		"time": 30.0,
 		"respawn": 2.0,
 		"color": Color(0.45, 0.85, 1.0),
 	},
 	"coins": {
 		"name": "Münzjagd",
 		"goal": "Sammelt Münzen! Wer stirbt, verliert die Hälfte.",
-		"short": "60 s Münzen sammeln, wer stirbt, lässt die Hälfte fallen. Auf der normalen Karte der Runde.",
+		"short": "30 s Münzen sammeln, wer stirbt, lässt die Hälfte fallen. Auf der normalen Karte der Runde.",
 		"maps": [],
-		"time": 60.0,
+		"time": 30.0,
 		"respawn": 2.0,
 		"coins_alive": 7,
 		"color": Color(1.0, 0.85, 0.2),
 	},
 	"lava": {
 		"name": "Lava-Aufstieg",
-		"goal": "Die Lava steigt ohne Pause! Wer zuerst die Flagge oben erreicht, gewinnt.",
-		"short": "Im Lavaturm zur Flagge auf dem Gipfel klettern. Die Lava hält nicht an, wer stirbt, ist raus.",
+		"goal": "Die Lava steigt ohne Pause! Wer zuerst die Flagge erreicht, gewinnt.",
+		"short": "Im Lavaturm zur Flagge auf halber Höhe klettern. Die Lava hält nicht an, wer stirbt, ist raus.",
 		"maps": ["lavaturm"],
-		"time": 150.0,
+		"time": 75.0,
+		# Flagge auf diesem Anteil der Kletterhöhe (1.0 = Gipfel).
+		"flag_height": 0.5,
 		"respawn": -1.0,
 		"lava_speed": 26.0,
 		"color": Color(1.0, 0.45, 0.2),
@@ -77,9 +83,9 @@ const DEFS: Dictionary = {
 	"wave": {
 		"name": "Hordenwelle",
 		"goal": "Die Horde greift an! Wer die meisten Gegner erlegt, gewinnt.",
-		"short": "45 s gegen die Horde (Draufsicht), wer die meisten Gegner erlegt, gewinnt. Jeder hat 3 Wiederbelebungen, danach ist er raus. Spieler-Kills bringen 25 % der Punkte.",
+		"short": "25 s gegen die Horde (Draufsicht), wer die meisten Gegner erlegt, gewinnt. Jeder hat 3 Wiederbelebungen, danach ist er raus. Spieler-Kills bringen 25 % der Punkte.",
 		"maps": ["arena_hof", "arena_ruinen", "arena_steppe", "arena_marktplatz"],
-		"time": 45.0,
+		"time": 25.0,
 		"respawn": 2.0,
 		"max_respawns": 3,
 		"color": Color(0.6, 1.0, 0.5),

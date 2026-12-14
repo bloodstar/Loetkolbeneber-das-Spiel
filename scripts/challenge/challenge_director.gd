@@ -526,7 +526,7 @@ func _update_hill(delta: float) -> void:
 				teams.append(p.team_id)
 	if teams.size() == 1:
 		zone_owner = teams[0]
-		var hold := float(def.get("hold", 20.0))
+		var hold := float(def.get("hold", 10.0))
 		# Wert pro Slot: die Zeit geht an alle Mitglieder in der Zone.
 		var inside: Array[int] = []
 		for p in _alive_players():
@@ -756,15 +756,34 @@ func _update_coins(delta: float) -> void:
 func _highest_spot() -> Vector2:
 	var t := LevelGenerator.TILE_SIZE
 	var mid_x := float(LevelGenerator.map_w) * t * 0.5
+	var tops: Array[Vector2] = []
 	var best := Vector2.INF
 	for raw in level._solid_cells.keys():
 		var cell: Vector2i = raw
 		if cell.y <= 1 or not level._is_open_platform_top(cell):
 			continue
 		var p := Vector2((float(cell.x) + 0.5) * t, float(cell.y) * t - 30.0)
+		tops.append(p)
 		if best == Vector2.INF or p.y < best.y - 1.0 or (absf(p.y - best.y) <= 1.0 and absf(p.x - mid_x) < absf(best.x - mid_x)):
 			best = p
-	return best
+	# Jochen 2026-12-14: Runde halb so lang -> Flagge auf halber Kletterhöhe
+	# (flag_height, gemessen vom tiefsten Spawn bis zum Gipfel).
+	var frac := clampf(float(def.get("flag_height", 1.0)), 0.1, 1.0)
+	if best == Vector2.INF or frac >= 0.999:
+		return best
+	var base_y := -INF
+	for sp in level.get_all_spawn_positions():
+		base_y = maxf(base_y, sp.y)
+	if base_y == -INF or base_y <= best.y:
+		return best
+	var target_y := base_y - (base_y - best.y) * frac
+	var flag := best
+	for p in tops:
+		if p.y < target_y - 1.0:
+			continue
+		if flag == best or p.y < flag.y - 1.0 or (absf(p.y - flag.y) <= 1.0 and absf(p.x - mid_x) < absf(flag.x - mid_x)):
+			flag = p
+	return flag
 
 func _update_lava() -> void:
 	if flag_pos == Vector2.INF:
@@ -999,7 +1018,7 @@ func value_text(team: int) -> String:
 				return "Start"
 			return "Runde %d/%d · Tor %d/%d" % [race_lap(best_slot), laps, ((passed - 1) % n) + 1, n]
 		"hill":
-			return "%d/%d s" % [int(v), int(def.get("hold", 20.0))]
+			return "%d/%d s" % [int(v), int(def.get("hold", 10.0))]
 		"ballpit":
 			return "%d Bälle" % int(v)
 		"coins":
