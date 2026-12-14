@@ -630,6 +630,9 @@ func _apply_damage(amount: float, source) -> void:
 		Global.add_match_stat(source.player_index, "damage_dealt", dealt)
 		if source.dealing_ability_damage:
 			Global.add_match_stat(source.player_index, "ability_damage", dealt)
+		if not is_replica:
+			var cause := "ability" if source.dealing_ability_damage else ("effect" if source.dealing_side_damage else "attack")
+			Global.record_damage_detail(source.player_index, 0, Player.specific_cause(source, cause), dealt)
 		if director != null:
 			director.note_damage(source.player_index, dealt, self)
 	if current_health <= 0.0:
@@ -656,13 +659,13 @@ func apply_freeze(duration: float, source = null) -> void:
 		return
 	freeze_timer = maxf(freeze_timer, duration * (0.3 if is_boss else 0.8))
 
-func apply_poison(stacks: int, damage_per_tick: float = 4.0, source = null) -> void:
+func apply_poison(stacks: int, damage_per_tick: float = 4.0, source = null, _credit = null) -> void:
 	if source != null and ElementReactions.on_element(self, ElementSystem.POISON, source):
 		return
 	poison_damage_per_tick = maxf(poison_damage_per_tick, damage_per_tick)
 	poison_ticks_left = ElementReactions.stacked_poison_ticks(poison_ticks_left, stacks, source)
 
-func apply_burn(stacks: int, damage_per_tick: float = 5.0, source = null) -> void:
+func apply_burn(stacks: int, damage_per_tick: float = 5.0, source = null, _credit = null) -> void:
 	if source != null and ElementReactions.on_element(self, ElementSystem.FIRE, source):
 		return
 	burn_ticks_left = ElementReactions.stacked_burn_ticks(burn_ticks_left, stacks, source)
