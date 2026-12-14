@@ -106,7 +106,7 @@ func _begin() -> void:
 		(hud as CanvasLayer).visible = false
 		_hidden.append(hud)
 	_modes.clear()
-	for key in ["camera", "arena_view"]:
+	for key in ["camera", "arena_view", "lava_anim"]:
 		var node = main.get(key) if main != null else null
 		if node is Node and is_instance_valid(node):
 			_modes.append([node, (node as Node).process_mode])
@@ -166,6 +166,8 @@ func _end(emit: bool) -> void:
 	var cam = main.get("camera") if main != null else null
 	if cam != null and is_instance_valid(cam):
 		cam.stop_replay_cam()
+	if main != null and main.has_method("_update_lava_overlay"):
+		main._update_lava_overlay()
 	if _paused_by_me:
 		get_tree().paused = false
 	_paused_by_me = false
@@ -242,11 +244,24 @@ func _apply_frame(frame: Dictionary) -> void:
 				SoundManager.play_sound("death", 0.08, -1.0)
 	if main == null:
 		return
+	_apply_lava(frame)
 	main._sync_bullets_into(frame.get("bullets", []), _reg["bullets"], _world)
 	main._sync_towers_into(frame.get("towers", []), _reg["towers"], _world)
 	main._sync_mines_into(frame.get("mines", []), _reg["mines"], _world)
 	main._sync_druid_walls_into(frame.get("dwalls", []), _reg["walls"], _world)
 	main._sync_entities_into(frame.get("ents", []), _reg["ents"], _world)
+
+## Lava (Sudden Death, Lavaturm, Lava-Flut) auf dem Stand des Snapshots.
+func _apply_lava(frame: Dictionary) -> void:
+	if not frame.has("lv"):
+		return
+	var lava = main.get("lava_anim")
+	if lava == null or not is_instance_valid(lava):
+		return
+	var y := float(frame["lv"])
+	lava.visible = y < INF
+	if lava.visible:
+		lava.set_surface_y(y)
 
 func _make_player(slot: int, d: Dictionary) -> Player:
 	var p: Player = main.player_scene.instantiate()
