@@ -310,7 +310,9 @@ Jeder Clip bekommt Punkte, wie krass die Aktion war:
 | Rundenentscheidend | +15 |
 | Ulti-Kill, Fernschuss (ab 600 px), beide in der Luft | je +10 |
 
-Ab **40 Punkten** läuft der beste Clip nach der Kill-Cam. Haben zwei Clips **80 Punkte** oder mehr, laufen beide. Die Kamera folgt dem Schützen und nimmt das Opfer mit ins Bild, solange beide hineinpassen. Kurz vor jedem Todestreffer wird es langsamer, zwischen den Kills eines Multikills etwas schneller. Online wählt der Host den Clip, jeder Rechner spielt ihn aus seiner eigenen Aufnahme ab. Abschaltbar unter Optionen → Grafik → **MVP-Clip am Rundenende**. Nicht im Horden-Modus, in Challenge-Runden und im Bot-Test.
+Ab **40 Punkten** läuft der beste Clip nach der Kill-Cam. Haben zwei Clips **80 Punkte** oder mehr, laufen beide. Die Kamera folgt dem Schützen und nimmt das Opfer mit ins Bild, solange beide hineinpassen. Kurz vor jedem Todestreffer wird es langsamer, zwischen den Kills eines Multikills etwas schneller. Online wählt der Host den Clip, jeder Rechner spielt ihn aus seiner eigenen Aufnahme ab. Abschaltbar unter Optionen → Grafik → **MVP-Clip am Rundenende**. Ein einzelner Kill, der die Runde entscheidet, wird nicht wiederholt (die Kill-Cam hat ihn gerade gezeigt).
+
+**Replays im Kill-Log**: Am Matchende hat jeder Kill mit Aufnahme ein ▶ in der Liste. In den Details startet **REPLAY ANSEHEN** (oder Enter) den Clip. Die Karte der Runde wird dafür neu aufgebaut, zerstörtes Gelände ist dabei wieder heil. Nicht im Horden-Modus, in Challenge-Runden und im Bot-Test.
 
 ### MVP-Ehrungen
 

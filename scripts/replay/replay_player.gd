@@ -380,6 +380,9 @@ func _update_banner() -> void:
 	var killer := int(_clip.get("killer", 0))
 	var killer_name := Global.get_player_name(killer) if killer > 0 else ""
 	var head := "MVP-CLIP" if _clips.size() == 1 else "MVP-CLIP %d/%d" % [_clip_i + 1, _clips.size()]
+	# Aus dem Kill-Log: kein MVP, sondern ein Replay dieser Runde.
+	if _clip.has("_arch"):
+		head = "REPLAY · RUNDE %d" % int(_clip.get("round", 0))
 	_title.text = "%s  ·  %s" % [head, killer_name]
 	var tags: Array = _clip.get("tags", [])
 	_tags.text = "  ·  ".join(PackedStringArray(tags)) if not tags.is_empty() else "Kill"

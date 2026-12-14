@@ -105,6 +105,11 @@ var kill_cam_token: int = 0
 # solange der Host das Replay abspielt und die Runde danach wertet.
 var replay_player: Node2D = null
 var _replay_pending: Array = []
+# Karte der laufenden Runde (seed, map, mods) fürs Kill-Log-Replay.
+var _round_info: Dictionary = {}
+# Kill-Log-Replay: Karte danach zurückbauen, dann on_done aufrufen.
+var _log_replay_restore: bool = false
+var _log_replay_done: Callable = Callable()
 
 # Stechen: kurze Pause mit Ansage, dann startet die Finalrunde.
 const TIEBREAK_DELAY: float = 2.5
@@ -146,6 +151,7 @@ func _ready() -> void:
 	Global.match_over.connect(_on_match_over)
 	Global.match_reset.connect(MatchHonors.reset)
 	Global.match_reset.connect(func(): KillLog.reset())
+	Global.match_reset.connect(func(): KillReplay.reset_match())
 	replay_player = ReplayPlayerScript.new()
 	replay_player.name = "KillReplayPlayer"
 	replay_player.main = self
@@ -345,6 +351,8 @@ func _on_lobby_cancelled() -> void:
 
 func _start_fresh_round(forced_seed: int = 0, forced_map_id: String = "", forced_challenge: String = "") -> void:
 	_cancel_kill_cam()
+	# Clips der vorigen Runde fürs Kill-Log aufheben, bevor die Aufnahme neu beginnt.
+	KillReplay.archive_round(KillLog.round_index, KillLog.entries, _round_info)
 	Global.current_state = Global.GameState.PLAYING
 	_apply_game_speed()
 	get_tree().paused = false
@@ -393,6 +401,7 @@ func _start_fresh_round(forced_seed: int = 0, forced_map_id: String = "", forced
 	#    Münzen, Meteore und Heilzonen die neue Karte als Grundlage nutzen.
 	level_generator.generate_level(level_seed, map_id, active_mods)
 	_update_arena_view()
+	_round_info = {"seed": level_seed, "map": map_id, "mods": active_mods.duplicate()}
 	# Hintergrundmusik passend zum Tileset; gleiches Thema läuft einfach weiter.
 	SoundManager.play_music(level_generator.current_theme_id)
 	if modifier_manager != null:
@@ -1127,6 +1136,8 @@ func _cancel_kill_cam() -> void:
 	if camera != null:
 		camera.stop_kill_cam()
 	_replay_pending = []
+	_log_replay_restore = false
+	_log_replay_done = Callable()
 	if replay_player != null and replay_player.is_playing():
 		replay_player.stop()
 
@@ -1169,6 +1180,9 @@ func _start_mvp_replay(winner: int, award_survival: bool) -> bool:
 	return true
 
 func _on_replay_finished() -> void:
+	if _log_replay_restore or _log_replay_done.is_valid():
+		_finish_log_replay()
+		return
 	if _replay_pending.is_empty():
 		return
 	var pending := _replay_pending
@@ -1176,6 +1190,52 @@ func _on_replay_finished() -> void:
 	if Global.current_state != Global.GameState.PLAYING:
 		return
 	_finish_round(int(pending[0]), bool(pending[1]))
+
+## Kill-Log (Endbildschirm): Replay eines Kills aus einer beliebigen Runde.
+## Die Karte jener Runde wird aus Seed und Name neu gebaut (Gelände wie zum
+## Rundenstart) und danach die aktuelle wiederhergestellt. Jeder Rechner
+## spielt seine eigene Aufnahme ab.
+func play_kill_log_replay(round_no: int, rt: float, on_done: Callable = Callable()) -> bool:
+	if replay_player == null or replay_player.is_playing() or Global.current_state == Global.GameState.PLAYING:
+		return false
+	var item := KillReplay.find_archived(round_no, rt)
+	if item.is_empty():
+		return false
+	var info: Dictionary = item.get("info", {})
+	var same_map := int(info.get("seed", -1)) == int(_round_info.get("seed", -2)) \
+		and str(info.get("map", "")) == str(_round_info.get("map", ""))
+	if not same_map and not info.is_empty():
+		_load_map_for_replay(info)
+	_log_replay_restore = not same_map and not _round_info.is_empty()
+	_log_replay_done = on_done
+	if not replay_player.play([item["clip"]]):
+		_finish_log_replay()
+		return false
+	return true
+
+func has_kill_log_replay(round_no: int, rt: float) -> bool:
+	return not KillReplay.find_archived(round_no, rt).is_empty()
+
+func _finish_log_replay() -> void:
+	if _log_replay_restore:
+		_load_map_for_replay(_round_info)
+		_configure_camera_world()
+	_log_replay_restore = false
+	var done := _log_replay_done
+	_log_replay_done = Callable()
+	if done.is_valid():
+		done.call()
+
+func _load_map_for_replay(info: Dictionary) -> void:
+	var mods: Array[String] = []
+	for m in info.get("mods", []):
+		mods.append(str(m))
+	level_generator.generate_level(int(info.get("seed", 1)), str(info.get("map", "")), mods)
+	_update_arena_view()
+	lava_anim.visible = false
+	var no_targets: Array[Node2D] = []
+	camera.configure_world(Rect2(Vector2.ZERO, level_generator.get_map_pixel_size()),
+		level_generator.is_scrolling_map() or ArenaMode.active, no_targets)
 
 ## Client: Der Host zeigt den MVP-Clip; abgespielt wird die eigene Aufnahme.
 ## Beendet wird er spätestens durch den Draft vom Host (_cancel_kill_cam).
@@ -1327,6 +1387,7 @@ func _on_round_ended(winner_index: int) -> void:
 
 func _on_match_over(winner_index: int) -> void:
 	_cancel_kill_cam()
+	KillReplay.archive_round(KillLog.round_index, KillLog.entries, _round_info)
 	last_match_winner = winner_index
 	_cancel_round_countdown()
 	sudden_death_timer.stop()
@@ -2377,6 +2438,7 @@ func _on_network_match_over(winner_index: int, scores: Array, stats: Array, reas
 	if not is_network_client:
 		return
 	_cancel_kill_cam()
+	KillReplay.archive_round(KillLog.round_index, KillLog.entries, _round_info)
 	card_draft_ui.close_draft()
 	Global.set_network_scores(scores)
 	MatchHonors.set_received(honors)
