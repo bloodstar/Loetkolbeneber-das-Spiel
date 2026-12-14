@@ -85,6 +85,23 @@ static func has_line_of_sight(p: Player, target: Node2D) -> bool:
 	var hit := p.get_world_2d().direct_space_state.intersect_ray(ray)
 	return hit.is_empty() or hit.get("collider") == target
 
+## Wie has_line_of_sight, aber Kisten, Felsen und andere zerstörbare
+## Hindernisse halten das Feuer nicht auf: die Kugel bricht sie weg.
+static func has_fire_line(p: Player, target: Node2D) -> bool:
+	var mask := ArenaMode.point_band_mask(ArenaMotion.muzzle_height(p))
+	var space := p.get_world_2d().direct_space_state
+	var exclude: Array[RID] = [p.get_rid()]
+	for i in range(10):
+		var ray := PhysicsRayQueryParameters2D.create(p.global_position, target.global_position, mask)
+		ray.exclude = exclude
+		var hit := space.intersect_ray(ray)
+		if hit.is_empty() or hit.get("collider") == target:
+			return true
+		if not AIController.is_breakable_obstacle(hit.get("collider"), p.global_position):
+			return false
+		exclude.append(hit["rid"])
+	return true
+
 static func _bullet_incoming(p: Player) -> bool:
 	for b in p.get_tree().get_nodes_in_group("bullet"):
 		if not is_instance_valid(b) or b.shooter == p:
