@@ -1014,7 +1014,7 @@ func _setup_heroes() -> void:
 		int(round(Player.FLOCKE_SHARD_DAMAGE_MULT * 100.0)),
 	]
 	flocke.ability_name = "Gletscherlanze"
-	flocke.ability_desc = "Ein Eisstrahl durchbohrt alle Gegner in Zielrichtung und endet in einer Eisnova!"
+	flocke.ability_desc = "Ein Eisstrahl durchbohrt alle Gegner bis zum Zielpunkt und endet dort in einer Eisnova!"
 	flocke.ability_cooldown = 7.0
 	flocke.dash_name = "Schlitterschritt"
 	flocke.dash_desc = "Schlittert los und hinterlässt eine Eisbahn, die Gegner verlangsamt."
@@ -1031,7 +1031,7 @@ func _setup_heroes() -> void:
 	flocke.color_tint = Color(0.55, 0.86, 1.0)
 	flocke.sprite_tile_name = "tile_0002.png"
 	flocke.version = 1
-	flocke.ability_version = 1
+	flocke.ability_version = 2
 	heroes["flocke"] = flocke
 
 func get_hero(id: String) -> HeroData:
