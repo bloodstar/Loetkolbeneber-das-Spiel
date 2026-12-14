@@ -241,6 +241,14 @@ func _devil_in_line_of_fire() -> bool:
 	var closest := Geometry2D.get_closest_point_to_segment(pos, player.global_position, target_pos())
 	return closest.distance_to(pos) < DEVIL_LINE_MARGIN
 
+## Dash, aber in der Arena nicht in ein Loch (Dash folgt der Laufrichtung).
+func _bot_dash() -> void:
+	if ArenaMode.active:
+		var dir := player.velocity if player.velocity.length() > 20.0 else player.aim_direction
+		if not ArenaBot.path_safe(player, dir, 200.0):
+			return
+	player.dash()
+
 func _handle_navigation(_delta: float) -> void:
 	# Während des kurzen Rückstoßfensters nicht sofort gegensteuern, damit
 	# Treffer auch bei Bots sichtbar und spürbar bleiben.
@@ -664,9 +672,9 @@ func _handle_combat(_delta: float) -> void:
 				player.dash()
 		elif player.is_melee:
 			if dist > player.get_melee_reach() * 1.2 and dist < 420.0 and randf() < 0.7:
-				player.dash()
+				_bot_dash()
 		elif dist < 150.0 or (player.current_health < player.max_health * 0.5 and randf() < 0.6):
-			player.dash()
+			_bot_dash()
 
 	# Standard-Block: bei Druck oder niedriger HP gelegentlich hochhalten.
 	if block_decision_timer <= 0.0:

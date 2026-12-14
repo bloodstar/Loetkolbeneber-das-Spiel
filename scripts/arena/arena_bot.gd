@@ -70,7 +70,9 @@ static func navigate(ai: AIController, delta: float) -> void:
 		var ahead := p.global_position + dir.normalized() * 30.0
 		var cell := ArenaMode.grid.cell_of(ahead) if ArenaMode.grid else Vector2i.ZERO
 		var top := ArenaMode.grid.top_at(cell) if ArenaMode.grid else 0.0
-		if (top > p.arena_z + 2.0 and top <= p.arena_z + JUMPABLE_TOP) or randf() < 0.01 or _bullet_incoming(p):
+		# Zufällige Ausweichsprünge nicht am Lochrand (man fliegt sonst hinein).
+		var free_jump := not near_hole(p)
+		if (top > p.arena_z + 2.0 and top <= p.arena_z + JUMPABLE_TOP) or (free_jump and (randf() < 0.01 or _bullet_incoming(p))):
 			p.jump()
 			ai.jump_cooldown = 0.5
 	ai.set_meta("arena_bot", st)
@@ -171,30 +173,92 @@ static func _bfs(start: Vector2i, end: Vector2i, z: float) -> Array:
 
 ## Löcher (Abgrund): Ist direkt voraus ein Loch und dahinter wieder Boden,
 ## springt der Bot hinüber. Sonst weicht er seitlich aus oder bleibt stehen.
+## In der Luft lenkt er zurück, wenn die Landestelle ein Loch wäre.
+const HOLE_PROBES: Array = [14.0, 26.0, 40.0]
+
+static func _has_holes(grid: ArenaGrid) -> bool:
+	return grid != null and (not grid.holes.is_empty() or grid.open_edge)
+
+static func _hole_along(grid: ArenaGrid, pos: Vector2, n: Vector2) -> bool:
+	for d in HOLE_PROBES:
+		if grid.hole_at(pos + n * float(d)):
+			return true
+	return false
+
+## Loch in der Nähe (für zufällige Sprünge/Ausweichen).
+static func near_hole(p: Player, radius: float = 50.0) -> bool:
+	var grid := ArenaMode.grid
+	if not _has_holes(grid):
+		return false
+	for i in 8:
+		if grid.hole_at(p.global_position + Vector2.RIGHT.rotated(TAU * i / 8.0) * radius):
+			return true
+	return false
+
+## Dash/Sprint in Richtung dir landet nicht im Loch (Strecke abtasten).
+static func path_safe(p: Player, dir: Vector2, dist: float) -> bool:
+	var grid := ArenaMode.grid
+	if not _has_holes(grid) or dir == Vector2.ZERO:
+		return true
+	var n := dir.normalized()
+	var d := 12.0
+	while d <= dist:
+		if grid.hole_at(p.global_position + n * d):
+			return false
+		d += 12.0
+	return true
+
 static func _avoid_holes(ai: AIController, p: Player, dir: Vector2) -> Vector2:
 	var grid := ArenaMode.grid
-	if grid == null or dir == Vector2.ZERO or (grid.holes.is_empty() and not grid.open_edge):
-		return dir
-	if not p.arena_grounded:
+	if not _has_holes(grid):
 		return dir
 	var pos := p.global_position
+	if not p.arena_grounded:
+		# Landestelle vorhersagen; liegt sie im Loch, zurück zum sicheren Boden.
+		var g := Player.GRAVITY * ArenaMode.Z_GRAVITY_MULT * p.gravity_mult
+		var vz := p.arena_vz
+		var t := (vz + sqrt(maxf(0.0, vz * vz + 2.0 * g * maxf(p.arena_z, 0.0)))) / maxf(g, 1.0)
+		var land := pos + p.velocity * t
+		var ahead := p.velocity.normalized() * 16.0 if p.velocity.length_squared() > 1.0 else Vector2.ZERO
+		if grid.hole_at(land) or grid.hole_at(land + ahead):
+			var safe: Vector2 = p.get_meta("arena_safe_pos", pos)
+			var back := safe - pos
+			return back.normalized() if back.length_squared() > 1.0 else -p.velocity.normalized()
+		return dir
+	# Schmale Lücke (eine Kachel) genau voraus, dahinter Boden: springen.
+	if dir != Vector2.ZERO:
+		var n0 := dir.normalized()
+		var edge := pos + n0 * 26.0
+		var beyond := edge + n0 * (grid.tile + 8.0)
+		if grid.hole_at(edge) and not grid.hole_at(beyond) and not grid.hole_at(pos + n0 * 8.0) \
+				and grid.hole_at(edge + n0 * grid.tile * 0.5):
+			if ai.jump_cooldown <= 0.0:
+				p.jump()
+				ai.jump_cooldown = 0.5
+			return dir
+	# Abstoßen von nahen Löchern, auch im Stehen: Wind, Rückstoß oder
+	# schiebende Objekte treiben sonst über die Kante.
+	var away := Vector2.ZERO
+	for i in 8:
+		var d8 := Vector2.RIGHT.rotated(TAU * i / 8.0)
+		if grid.hole_at(pos + d8 * 20.0):
+			away -= d8 * 2.0
+		elif grid.hole_at(pos + d8 * 34.0):
+			away -= d8
+	if away != Vector2.ZERO:
+		if dir == Vector2.ZERO:
+			return away.normalized()
+		dir = dir.normalized() + away.normalized() * 1.2
+	if dir == Vector2.ZERO:
+		return dir
 	var n := dir.normalized()
-	var probe := pos + n * 26.0
-	if not grid.hole_at(probe):
+	if not _hole_along(grid, pos, n):
 		return dir
-	# Schmale Lücke: Boden etwa eine Kachel weiter -> springen.
-	var beyond := probe + n * (grid.tile + 8.0)
-	if not grid.hole_at(beyond) and grid.hole_at(probe + n * grid.tile * 0.5) \
-			and not grid.hole_at(pos + n * 6.0):
-		if ai.jump_cooldown <= 0.0:
-			p.jump()
-			ai.jump_cooldown = 0.5
-		return dir
-	for ang in [0.7, -0.7, 1.4, -1.4, 2.2, -2.2]:
+	for ang in [0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5]:
 		var alt := n.rotated(ang)
-		if not grid.hole_at(pos + alt * 26.0):
+		if not _hole_along(grid, pos, alt):
 			return alt
-	return Vector2.ZERO
+	return away.normalized() if away != Vector2.ZERO else Vector2.ZERO
 
 ## Leichtes Abstoßen von hohen Wänden, damit Bots nicht an Ecken kleben.
 static func _avoid_walls(p: Player, dir: Vector2) -> Vector2:

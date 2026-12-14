@@ -11,9 +11,17 @@ const FOOT_SCALE: float = 0.7
 # Abgrund (Löcher, offener Kartenrand): Unter dieser Höhe steckt man im Loch,
 # kann nicht mehr laufen oder springen und landet nirgends mehr.
 const ABYSS_SLIP_Z: float = -4.0
-# So tief gefallen: tot (Host/offline). Ein Unverwundbarer wird stattdessen
-# an die letzte sichere Stelle zurückgesetzt.
-const ABYSS_KILL_Z: float = -150.0
+# Abgrund wie die Gummiwand der Seitenansicht: So tief gefallen, prallt man
+# ab, nimmt Schaden (über take_damage, also blockbar) und fliegt im Bogen
+# zurück auf den nächsten Boden. Tot ist man nur, wenn die Treffer reichen.
+const ABYSS_BOUNCE_Z: float = -40.0
+const ABYSS_BOUNCE_DAMAGE: float = 15.0
+# Scheitel des Rücksprungs über Bodenhöhe.
+const ABYSS_BOUNCE_APEX: float = 60.0
+const ABYSS_BOUNCE_MAX_SPEED: float = 900.0
+# Notbremse: so tief (z. B. Rücksprung ins Nichts) -> zurück an die letzte
+# sichere Stelle.
+const ABYSS_RESCUE_Z: float = -400.0
 
 static func foot_half(p: Player) -> Vector2:
 	var half := Vector2(9, 11)
@@ -60,10 +68,23 @@ static func vertical_step(p: Player, delta: float) -> void:
 			p.arena_vz = 0.0
 			p.arena_grounded = true
 			p.jumps_remaining = p.max_jumps
+	var bounce_t: float = p.get_meta("abyss_bounce", 0.0)
+	if bounce_t > 0.0:
+		p.set_meta("abyss_bounce", bounce_t - delta)
+		# Der Rücksprung hält seine Bahn: Treffer in der Luft machen Schaden,
+		# lenken aber nicht zurück ins Loch.
+		p.velocity = p.get_meta("abyss_bounce_v", p.velocity)
 	if p.arena_grounded:
 		p.set_meta("arena_safe_pos", pos)
-	elif p.arena_z < ABYSS_KILL_Z:
-		_fall_into_abyss(p)
+		# Nach dem Rücksprung aus dem Abgrund stehen bleiben, statt mit dem
+		# Flugtempo über schmale Stege gleich ins nächste Loch zu rutschen.
+		if bounce_t != 0.0:
+			p.velocity = Vector2.ZERO
+		p.set_meta("abyss_bounce", 0.0)
+	elif p.arena_z < ABYSS_RESCUE_Z:
+		_rescue_from_abyss(p)
+	elif p.arena_z < ABYSS_BOUNCE_Z and p.arena_vz < 0.0:
+		_bounce_from_abyss(p)
 	update_masks(p)
 
 ## Standfläche über einem Loch: keine (außer ein Block/Rampe ragt hinein).
@@ -77,16 +98,61 @@ static func _abyss_support(p: Player, grid: ArenaGrid, pos: Vector2, support: fl
 
 ## true, solange der Spieler im Loch steckt (unter Bodenhöhe).
 static func in_abyss(p: Player) -> bool:
-	return p.arena_z < ABYSS_SLIP_Z
+	return p.arena_z < ABYSS_SLIP_Z and float(p.get_meta("abyss_bounce", 0.0)) <= 0.0
 
-## Ganz in den Abgrund gefallen: Tod (Host/offline). Überlebt der Spieler
-## (unverwundbar, zweite Chance), kommt er an der letzten sicheren Stelle
-## wieder hoch.
-static func _fall_into_abyss(p: Player) -> void:
+## Im Loch unten angekommen: Abprallen wie an der Gummiwand (Host/offline).
+## Schaden geht über take_damage (Barriere/Schild blocken wie sonst), dann
+## ein Bogen zurück auf die nächste Bodenkachel.
+static func _bounce_from_abyss(p: Player) -> void:
 	if p.is_replica or p.is_dead:
 		return
-	Player.damage_with_cause(p, 99999.0, Vector2.ZERO, "abyss")
+	var grid := ArenaMode.grid
+	var target := _nearest_floor(grid, p.global_position, p.get_meta("arena_safe_pos", p.global_position))
+	var to := target - p.global_position
+	var dir := to.normalized() if to.length_squared() > 1.0 else Vector2.UP
+	if p.has_method("interrupt_rush"):
+		p.interrupt_rush()
+	NetFx.emit(p.get_parent(), "plasma", NetFx.with_sound({"p": p.global_position, "d": dir}, "bounce", 0.15, -2.0))
+	Player.damage_with_cause(p, ABYSS_BOUNCE_DAMAGE, Vector2.ZERO, "abyss")
 	if not is_instance_valid(p) or p.is_dead:
+		return
+	# Flugbahn: von der aktuellen Tiefe bis zum Scheitel und zurück auf 0.
+	var grav := Player.GRAVITY * ArenaMode.Z_GRAVITY_MULT * p.gravity_mult
+	var rise := ABYSS_BOUNCE_APEX - p.arena_z
+	var vz := sqrt(2.0 * grav * rise)
+	var t_flight := (vz + sqrt(2.0 * grav * ABYSS_BOUNCE_APEX)) / grav
+	p.arena_vz = vz
+	p.velocity = dir * minf(to.length() / maxf(t_flight, 0.05), ABYSS_BOUNCE_MAX_SPEED)
+	p.set_meta("abyss_bounce", t_flight + 0.1)
+	p.set_meta("abyss_bounce_v", p.velocity)
+
+## Nächste Bodenkachel (kein Loch, kein hoher Block) um pos, sonst fallback.
+static func _nearest_floor(grid: ArenaGrid, pos: Vector2, fallback: Vector2) -> Vector2:
+	if grid == null:
+		return fallback
+	var c0 := grid.cell_of(pos)
+	var best := fallback
+	var best_d := INF
+	for r in range(1, 9):
+		for dx in range(-r, r + 1):
+			for dy in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var c := c0 + Vector2i(dx, dy)
+				if not grid.in_bounds(c) or grid.is_hole(c) or grid.top_at(c) > 0.0 or grid.ramps.has(c):
+					continue
+				var center := (Vector2(c) + Vector2(0.5, 0.5)) * grid.tile
+				var d := center.distance_squared_to(pos)
+				if d < best_d:
+					best_d = d
+					best = center
+		if best_d < INF:
+			return best
+	return fallback
+
+## Notbremse: an die letzte sichere Stelle zurück.
+static func _rescue_from_abyss(p: Player) -> void:
+	if p.is_replica or p.is_dead:
 		return
 	var safe: Vector2 = p.get_meta("arena_safe_pos", p.global_position)
 	p.global_position = safe
@@ -127,6 +193,9 @@ static func apply_planar(p: Player, input: Vector2) -> void:
 	if not p.arena_grounded:
 		accel = 0.18
 		decel = 0.06
+	# Rücksprung aus dem Abgrund: ballistisch, keine Steuerung.
+	if float(p.get_meta("abyss_bounce", 0.0)) > 0.0:
+		return
 	# Im Loch: keine Steuerung mehr, nur Restschwung bremst aus.
 	if in_abyss(p):
 		p.velocity *= 0.8

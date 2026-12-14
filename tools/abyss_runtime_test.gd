@@ -74,23 +74,52 @@ func _ready() -> void:
 		if shots_dir != "":
 			await _shot(map_id, shots_dir)
 
-	# Absturz: Spieler läuft in ein Loch und stirbt.
-	print("== Absturz ==")
+	# Abprallen: Spieler läuft in den Lavaschlund, prallt ab und landet
+	# wieder auf dem Boden, mit Schaden. Mit wenig Leben stirbt er.
+	print("== Abprallen ==")
 	await _start("arena_lavainsel")
 	var grid2 := ArenaMode.grid
-	# Rand am Lavaschlund: Zelle (17, 13) ist Boden, (18, 13) Loch.
 	_check(not grid2.is_hole(Vector2i(16, 13)) and grid2.is_hole(Vector2i(19, 13)), "Testzellen")
+	for dirv in [Vector2(300, 0), Vector2(0, 300), Vector2(212, 212)]:
+		var startc := Vector2i(16, 13) if dirv.x > 0.0 else Vector2i(22, 9)
+		if dirv.y > 0.0 and dirv.x > 0.0:
+			startc = Vector2i(16, 9)
+		_park(p1, _cell_center(startc))
+		p1.current_health = 100.0
+		p1.current_shield = 0.0
+		var fell := false
+		var landed_ok := false
+		var bounces := 0
+		var was_in := false
+		for i in 240:
+			if not fell:
+				p1.velocity = dirv
+			await get_tree().physics_frame
+			var inside := p1.arena_z < -4.0
+			if inside and not was_in:
+				bounces += 1
+			was_in = inside
+			if inside:
+				fell = true
+			if fell and p1.arena_grounded and not grid2.hole_at(p1.global_position):
+				landed_ok = true
+				break
+		_check(fell and landed_ok and bounces == 1, "Richtung %s: abgeprallt, wieder auf Boden (Stürze %d, HP %.0f)" % [dirv, bounces, p1.current_health])
+		_check(p1.current_health < 100.0 and p1.current_health > 50.0, "Abprall-Schaden (HP %.0f)" % p1.current_health)
+	# Mit wenig Leben: tot, Ursache Abgrund.
 	_park(p1, _cell_center(Vector2i(16, 13)))
-	p1.current_health = 50.0
+	p1.current_health = 5.0
+	p1.current_shield = 0.0
 	var died := [false]
 	p1.died.connect(func(_i): died[0] = true)
-	for i in 90:
-		p1.velocity = Vector2(300, 0)
+	for i in 120:
+		if is_instance_valid(p1):
+			p1.velocity = Vector2(300, 0)
 		await get_tree().physics_frame
 		if died[0] or not is_instance_valid(p1):
 			break
-	_check(died[0], "Spieler stürzt in den Lavaschlund und stirbt")
-	_check(p1 == null or not is_instance_valid(p1) or p1.last_hit_cause == "abyss", "Todesursache Abgrund")
+	_check(died[0], "mit wenig Leben stirbt man beim Abprallen")
+	_check(not is_instance_valid(p1) or p1.last_hit_cause == "abyss", "Todesursache Abgrund")
 
 	# Sprung über eine Lücke (Wolkeninseln: (14, 11) ist Loch, 13 und 15 Boden).
 	print("== Sprung über Lücke ==")
@@ -113,20 +142,24 @@ func _ready() -> void:
 			break
 	_check(landed and is_instance_valid(p1) and p1.arena_z >= 0.0, "Sprung über die Lücke landet drüben")
 
-	# Unverwundbar: kommt an der letzten sicheren Stelle wieder hoch.
-	print("== Rettung ==")
+	# Unverwundbar: prallt ohne Schaden ab und steht wieder.
+	print("== Unverwundbar ==")
 	_park(p2, _cell_center(Vector2i(13, 12)))
 	await get_tree().physics_frame
+	p2.powerup_invuln_timer = 10.0
 	p2.is_invulnerable = true
+	var hp2 := p2.current_health
 	var fell := false
-	for i in 120:
-		p2.velocity = Vector2(300, 0)
+	for i in 150:
+		if not fell:
+			p2.velocity = Vector2(300, 0)
 		await get_tree().physics_frame
-		if p2.arena_z < -100.0:
+		if p2.arena_z < -20.0:
 			fell = true
 	_check(fell, "Unverwundbarer ist gefallen")
-	_check(is_instance_valid(p2) and not p2.is_dead, "Unverwundbarer lebt")
-	_check(is_instance_valid(p2) and p2.arena_z >= 0.0, "wieder auf dem Boden (z %.1f)" % p2.arena_z)
+	_check(is_instance_valid(p2) and not p2.is_dead and p2.current_health == hp2, "ohne Schaden zurück (HP %.0f)" % p2.current_health)
+	_check(is_instance_valid(p2) and p2.arena_grounded and not ArenaMode.grid.hole_at(p2.global_position), "wieder auf dem Boden")
+	p2.powerup_invuln_timer = 0.0
 	p2.is_invulnerable = false
 
 	# Bot-Wegsuche springt über die Lücke.
