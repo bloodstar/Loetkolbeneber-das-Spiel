@@ -125,6 +125,7 @@ var _zone_wander_target: Vector2 = Vector2.ZERO
 var _zone_tick_timer: float = ZONE_TICK
 var _zone_node: StormZoneClass = null
 var _replica_zone_shrinking: bool = false
+var _replica_zone_stage: int = 0
 
 # Heiße Kartoffel: Wer vom Ziel getroffen wird, gibt den Teufel weiter. Trifft
 # ihn jemand anderes, wird dieser das Ziel und der Teufel ist DEVIL_ANGRY_TIME
@@ -540,6 +541,7 @@ func _setup_zone() -> void:
 	_zone_node.is_replica = is_replica
 	_main_ref.add_child(_zone_node)
 	_replica_zone_shrinking = false
+	_replica_zone_stage = 0
 	if is_replica:
 		return
 	var rect := _zone_map_rect()
@@ -756,6 +758,52 @@ func get_devil_state() -> Dictionary:
 		"angry": current_devil.is_angry(),
 	}
 
+## Live-Zeilen für den HUD-Tooltip eines aktiven Modifiers (Host und Clients).
+func get_live_tooltip_lines(id: String) -> Array[String]:
+	var lines: Array[String] = []
+	if not has_modifier(id):
+		return lines
+	match id:
+		"pinata":
+			if is_instance_valid(current_pinata):
+				lines = _ranked_lines(current_pinata.damage_by_player, "Schaden", "Schaden", "Noch kein Schaden am Lama.")
+		"bounty":
+			lines = _ranked_lines(player_coins, "Münze", "Münzen", "Noch keine Münze eingesammelt.")
+		"zone":
+			var stage := _replica_zone_stage if is_replica else _zone_stage
+			var shrinking := _replica_zone_shrinking if is_replica else _zone_shrinking
+			if stage < ZONE_STAGES.size():
+				var dps := float(ZONE_STAGES[stage]["tick_damage"]) / ZONE_TICK
+				lines.append("Stufe %d von %d%s" % [stage + 1, ZONE_STAGES.size(), " (schrumpft)" if shrinking else ""])
+				lines.append("Außerhalb: %d Schaden pro Sekunde" % int(round(dps)))
+			else:
+				lines.append("Endkreis wandert")
+				lines.append("Außerhalb: %d Schaden pro Sekunde" % int(round(ZONE_WANDER_TICK_DAMAGE / ZONE_TICK)))
+		"hot_potato":
+			var state := get_devil_state()
+			var slot := int(state.get("target_slot", 0))
+			if slot > 0:
+				lines.append("Ziel: %s%s" % [Global.get_player_name(slot), " (wütend!)" if bool(state.get("angry", false)) else ""])
+			else:
+				lines.append("Der Teufel sucht noch ein Ziel.")
+	return lines
+
+# Sortiert slot -> Wert absteigend, Führender mit Krone.
+func _ranked_lines(values: Dictionary, unit_one: String, unit_many: String, empty_text: String) -> Array[String]:
+	var lines: Array[String] = []
+	var slots: Array = values.keys()
+	slots = slots.filter(func(s): return float(values[s]) > 0.0)
+	if slots.is_empty():
+		lines.append(empty_text)
+		return lines
+	slots.sort_custom(func(a, b): return float(values[a]) > float(values[b]))
+	var best := float(values[slots[0]])
+	for s in slots:
+		var v := float(values[s])
+		var n := int(round(v))
+		lines.append("%s: %d %s%s" % [Global.get_player_name(int(s)), n, unit_one if n == 1 else unit_many, "  👑" if is_equal_approx(v, best) else ""])
+	return lines
+
 ## Oberfläche der Flut-Lava in px (kleineres y = höher), INF ohne Flut.
 func get_lava_flood_y() -> float:
 	if not has_modifier("lava_flood") or _flood_y < 0.0:
@@ -794,7 +842,7 @@ func get_network_snapshot() -> Dictionary:
 	if has_modifier("lava_flood"):
 		data["flood"] = [_flood_y, _flood_warn_y]
 	if has_modifier("zone"):
-		data["zone"] = [_zone_center, _zone_radius, _zone_next_center, _zone_next_radius, _zone_shrinking]
+		data["zone"] = [_zone_center, _zone_radius, _zone_next_center, _zone_next_radius, _zone_shrinking, _zone_stage]
 	if has_modifier("hot_potato") and is_instance_valid(current_devil):
 		data["devil"] = current_devil.get_network_state()
 	return data
@@ -875,6 +923,8 @@ func apply_network_snapshot(data: Dictionary) -> void:
 			if shrinking and not _replica_zone_shrinking:
 				SoundManager.play_sound("warning", 0.05, 0.0)
 			_replica_zone_shrinking = shrinking
+			if zone.size() >= 6:
+				_replica_zone_stage = int(zone[5])
 
 	# Heiße Kartoffel: Position, Ziel und Wut übernehmen, Zielwechsel melden.
 	if has_modifier("hot_potato") and is_instance_valid(current_devil):

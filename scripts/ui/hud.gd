@@ -74,6 +74,7 @@ var _tab_player_tabs_key: String = ""
 
 # Level Modifier UI
 var _modifier_container: VBoxContainer = null
+var _modifier_tip_timer: float = 0.0
 var _event_label: Label = null
 var _event_timer: float = 0.0
 var _stamp_overlay: Control = null
@@ -196,6 +197,10 @@ func _process(delta: float) -> void:
 	_update_low_hp_vignette()
 	_update_kill_feed(delta)
 	_sync_score_box_layer()
+	_modifier_tip_timer -= delta
+	if _modifier_tip_timer <= 0.0:
+		_modifier_tip_timer = 0.25
+		_refresh_modifier_tooltips()
 	if _event_timer > 0.0:
 		_event_timer -= delta
 		if _event_timer <= 0.0 and _event_label != null:
@@ -1912,9 +1917,40 @@ func show_level_modifiers(mod_details: Array[Dictionary]) -> void:
 		icon_label.add_theme_font_size_override("font_size", UiTheme.FS_XL)
 		icon_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.8))
 		icon_label.add_theme_constant_override("outline_size", 3)
-		icon_label.tooltip_text = str(mod.get("description", ""))
-		icon_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# PASS statt IGNORE, damit der Tooltip beim Drüberfahren erscheint;
+		# Schießen liest Input direkt und wird davon nicht blockiert.
+		var mod_id := str(mod.get("id", ""))
+		icon_label.set_meta("modifier_id", mod_id)
+		icon_label.tooltip_text = _modifier_tooltip(mod_id, mod)
+		icon_label.mouse_filter = Control.MOUSE_FILTER_PASS
+		icon_label.mouse_default_cursor_shape = Control.CURSOR_HELP
 		_modifier_container.add_child(icon_label)
+
+func _modifier_manager() -> Node:
+	var main := get_parent()
+	if main == null:
+		return null
+	var mgr = main.get("modifier_manager")
+	return mgr if mgr is Node and is_instance_valid(mgr) else null
+
+func _modifier_tooltip(mod_id: String, mod: Dictionary = {}) -> String:
+	if not LevelModifierDefs.MODIFIERS.has(mod_id):
+		return str(mod.get("description", ""))
+	var live: Array = []
+	var mgr := _modifier_manager()
+	if mgr != null and mgr.has_method("get_live_tooltip_lines"):
+		live = mgr.call("get_live_tooltip_lines", mod_id)
+	return LevelModifierDefs.tooltip_text(mod_id, live)
+
+# Live-Werte (Lama-Schaden, Münzen, Zonenstufe, Teufelsziel) im Tooltip aktuell halten.
+func _refresh_modifier_tooltips() -> void:
+	if _modifier_container == null or not _modifier_container.visible:
+		return
+	for c in _modifier_container.get_children():
+		if c is Control and c.has_meta("modifier_id"):
+			var tip := _modifier_tooltip(str(c.get_meta("modifier_id")))
+			if (c as Control).tooltip_text != tip:
+				(c as Control).tooltip_text = tip
 
 # Einstiegspunkt: Wird von modifier_manager.modifiers_rolled verbunden.
 # Aktualisiert die Dauerleiste oben UND spielt die Stempel-Animation.
