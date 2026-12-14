@@ -46,6 +46,18 @@ var _reg := {"bullets": {}, "towers": {}, "mines": {}, "walls": {}, "ents": {}}
 var _hidden: Array = []
 var _modes: Array = []
 var _paused_by_me: bool = false
+## Match-Replay (ganze Runden): eigene Steuerung statt "jede Taste überspringt".
+var _full_mode: bool = false
+var _user_speed: float = 1.0
+var _user_paused: bool = false
+var _follow_slot: int = 0
+var _loaded_map_key: String = ""
+const SPEEDS := [0.25, 0.5, 1.0, 2.0, 4.0]
+const SEEK_STEP: float = 5.0
+const CARDS_SHOW_SECONDS: float = 8.0
+var _time_label: Label = null
+var _hint: Label = null
+var _markers: Control = null
 
 var _overlay: CanvasLayer = null
 var _title: Label = null
@@ -78,6 +90,28 @@ func play(clips: Array) -> bool:
 		return false
 	_clips = ok
 	_clip_i = -1
+	_full_mode = false
+	_begin()
+	_next_clip()
+	return _playing
+
+## Ganze Runden nacheinander (KillReplay.full_clip), mit Zeitleiste,
+## Pause, Tempo, Spulen, Rundenwechsel und Kamera pro Spieler.
+func play_full(clips: Array) -> bool:
+	stop()
+	var ok: Array = []
+	for c in clips:
+		if c is Dictionary and KillReplay.has_frames_for(c):
+			ok.append(c)
+	if ok.is_empty():
+		return false
+	_clips = ok
+	_clip_i = -1
+	_full_mode = true
+	_user_speed = 1.0
+	_user_paused = false
+	_follow_slot = 0
+	_loaded_map_key = ""
 	_begin()
 	_next_clip()
 	return _playing
@@ -131,6 +165,8 @@ func _next_clip() -> void:
 		_end(true)
 		return
 	_clip = _clips[_clip_i]
+	if _full_mode:
+		_load_round_map()
 	var data := KillReplay.extract(_clip)
 	_frames = data.get("frames", [])
 	_events = data.get("events", [])
@@ -151,11 +187,50 @@ func _next_clip() -> void:
 	var cam = main.get("camera")
 	if cam != null and is_instance_valid(cam):
 		cam.start_replay_cam(get_player(int(_clip.get("killer", 0))))
+		if _full_mode:
+			_apply_follow()
+			var focus_pos = _camera_group_center()
+			if focus_pos != null:
+				cam.global_position = focus_pos
 	_update_banner()
 	_update_cards_panel()
+	_build_markers()
+
+## Match-Replay: die Karte der Runde aufbauen, wenn sie noch nicht steht.
+func _load_round_map() -> void:
+	var info := KillReplay.clip_info(_clip)
+	if info.is_empty() or main == null:
+		return
+	var key := "%s|%s" % [str(info.get("seed", "")), str(info.get("map", ""))]
+	if key == _loaded_map_key:
+		return
+	_loaded_map_key = key
+	main._load_map_for_replay(info)
+
+func _camera_group_center():
+	var pts: Array = []
+	for p in _players.values():
+		if is_instance_valid(p) and p.visible:
+			pts.append(p.global_position)
+	if pts.is_empty():
+		return null
+	var c := Vector2.ZERO
+	for v in pts:
+		c += v
+	return c / float(pts.size())
+
+## Kamera: einem Spieler folgen (Taste 1-6) oder alle einrahmen (0).
+func _apply_follow() -> void:
+	var cam = main.get("camera") if main != null else null
+	if cam == null or not is_instance_valid(cam):
+		return
+	var target := get_player(_follow_slot) if _follow_slot > 0 else null
+	cam.set_replay_focus(target)
+	cam.set_replay_group(_players.values())
 
 func _end(emit: bool) -> void:
 	_playing = false
+	_full_mode = false
 	_clear_world()
 	for child in get_children():
 		if child != _overlay:
@@ -202,10 +277,16 @@ func _process(delta: float) -> void:
 		_ei += 1
 	_update_kills()
 	_update_overlay(delta)
-	if _t >= _t_end:
+	if _full_mode:
+		_apply_follow()
+		_cards_panel.visible = _cards_panel.get_meta("has_cards", false) and _t - _t_start < CARDS_SHOW_SECONDS
+	if _t >= _t_end and not (_full_mode and _user_paused):
 		_next_clip()
 
 func _input(event: InputEvent) -> void:
+	if _full_mode and _playing:
+		_full_input(event)
+		return
 	if not _playing or _elapsed_real < SKIP_DELAY:
 		return
 	var pressed := false
@@ -217,7 +298,95 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		_end(true)
 
+## Steuerung im Match-Replay. Mausklicks gehen an die Zeitleiste (GUI).
+func _full_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed:
+		return
+	var handled := true
+	match key.keycode:
+		KEY_ESCAPE:
+			_end(true)
+			get_viewport().set_input_as_handled()
+			return
+		KEY_SPACE, KEY_P:
+			if not key.echo:
+				_user_paused = not _user_paused
+		KEY_LEFT:
+			_seek(_t - SEEK_STEP)
+		KEY_RIGHT:
+			_seek(_t + SEEK_STEP)
+		KEY_UP:
+			if not key.echo:
+				_change_speed(1)
+		KEY_DOWN:
+			if not key.echo:
+				_change_speed(-1)
+		KEY_PAGEDOWN, KEY_N:
+			if not key.echo:
+				_jump_round(1)
+		KEY_PAGEUP, KEY_B:
+			if not key.echo:
+				_jump_round(-1)
+		KEY_0, KEY_KP_0:
+			_follow_slot = 0
+		_:
+			var n := -1
+			if key.keycode >= KEY_1 and key.keycode <= KEY_6:
+				n = int(key.keycode - KEY_1) + 1
+			elif key.keycode >= KEY_KP_1 and key.keycode <= KEY_KP_6:
+				n = int(key.keycode - KEY_KP_1) + 1
+			if n > 0 and get_player(n) != null:
+				_follow_slot = n
+			else:
+				handled = false
+	if handled:
+		get_viewport().set_input_as_handled()
+		if _playing:
+			_update_banner()
+
+func _change_speed(dir: int) -> void:
+	var i := SPEEDS.find(_user_speed)
+	if i < 0:
+		i = 2
+	_user_speed = SPEEDS[clampi(i + dir, 0, SPEEDS.size() - 1)]
+
+func _jump_round(dir: int) -> void:
+	var target := clampi(_clip_i + dir, 0, _clips.size() - 1)
+	if target == _clip_i:
+		if dir < 0:
+			_seek(_t_start)
+		return
+	_clip_i = target - 1
+	_next_clip()
+
+## Springen: Welt neu aus dem nächstgelegenen Snapshot aufbauen. Flächen, die
+## vor dem Ziel entstanden, fehlen dann (sie kommen nicht aus Snapshots).
+func _seek(t: float) -> void:
+	t = clampf(t, _t_start, _t_end)
+	var i := 0
+	while i + 1 < _frames.size() and float(_frames[i + 1]["rt"]) <= t:
+		i += 1
+	_clear_world()
+	_world = Node2D.new()
+	_world.name = "ReplayWorld"
+	add_child(_world)
+	_fi = i
+	_t = t
+	_apply_frame(_frames[i])
+	_ei = 0
+	while _ei < _events.size() and float(_events[_ei]["t"]) < t:
+		_ei += 1
+	_kills_seen = 0
+	var kills: Array = _clip.get("kills_rt", [])
+	while _kills_seen < kills.size() and float(kills[_kills_seen]) <= t:
+		_kills_seen += 1
+	_pop.visible = false
+	_apply_follow()
+
 func _speed_at(t: float) -> float:
+	if _full_mode:
+		return 0.0 if _user_paused else _user_speed
 	var kills: Array = _clip.get("kills_rt", [])
 	for kt in kills:
 		if t >= float(kt) - SLOWMO_BEFORE and t <= float(kt) + SLOWMO_AFTER:
@@ -278,7 +447,7 @@ func _make_player(slot: int, d: Dictionary) -> Player:
 	_world.add_child(p)
 	p.net_target_pos = p.position
 	_players[slot] = p
-	if slot == int(_clip.get("killer", 0)):
+	if not _full_mode and slot == int(_clip.get("killer", 0)):
 		var cam = main.get("camera")
 		if cam != null and is_instance_valid(cam):
 			cam.start_replay_cam(p)
@@ -365,6 +534,16 @@ func _play_event(e: Dictionary) -> void:
 func _update_kills() -> void:
 	var kills: Array = _clip.get("kills_rt", [])
 	var victims: Array = _clip.get("victims", [])
+	if _full_mode:
+		var list: Array = _clip.get("kills", [])
+		while _kills_seen < kills.size() and _t >= float(kills[_kills_seen]):
+			if _kills_seen < list.size():
+				var k: Dictionary = list[_kills_seen]
+				var killer_slot := int(k.get("killer", 0))
+				var who := Global.get_player_name(killer_slot) if killer_slot > 0 else "Umgebung"
+				_show_pop("%s  ✕  %s" % [who, Global.get_player_name(int(k.get("victim", 0)))])
+			_kills_seen += 1
+		return
 	while _kills_seen < kills.size() and _t >= float(kills[_kills_seen]):
 		_kills_seen += 1
 		if kills.size() > 1:
@@ -388,6 +567,16 @@ func _update_banner() -> void:
 	# Aus dem Kill-Log: kein MVP, sondern ein Replay dieser Runde.
 	if _clip.has("_arch"):
 		head = "REPLAY · RUNDE %d" % int(_clip.get("round", 0))
+	if _full_mode:
+		var info := KillReplay.clip_info(_clip)
+		_title.text = "MATCH-REPLAY  ·  RUNDE %d  (%d/%d)  ·  %s" % [int(_clip.get("round", 0)), _clip_i + 1,
+			_clips.size(), str(info.get("map_name", info.get("map", "")))]
+		var follow := "alle" if _follow_slot <= 0 else Global.get_player_name(_follow_slot)
+		_tags.text = "%s  ·  Tempo %sx  ·  Kamera: %s" % ["PAUSE" if _user_paused else "läuft",
+			str(_user_speed).trim_suffix(".0"), follow]
+		_hint.text = "Leertaste Pause · ←/→ 5 s · ↑/↓ Tempo · 1-6 Spieler folgen, 0 alle · Bild↑/↓ Runde · Klick auf Zeitleiste springt · ESC Ende"
+		return
+	_hint.text = "Beliebige Taste: überspringen"
 	_title.text = "%s  ·  %s" % [head, killer_name]
 	var tags: Array = _clip.get("tags", [])
 	_tags.text = "  ·  ".join(PackedStringArray(tags)) if not tags.is_empty() else "Kill"
@@ -399,9 +588,8 @@ func _update_cards_panel() -> void:
 	for child in _cards_box.get_children():
 		_cards_box.remove_child(child)
 		child.queue_free()
-	var item := KillReplay._archived_item(_clip)
-	var info: Dictionary = item.get("info", {}) if not item.is_empty() else {}
-	if item.is_empty() and main != null:
+	var info: Dictionary = KillReplay.clip_info(_clip)
+	if info.is_empty() and not _clip.has("_arch") and not _clip.has("_full") and main != null:
 		info = main.get("_round_info")
 	var picks: Dictionary = info.get("cards", {}) if info is Dictionary else {}
 	var slots: Array = []
@@ -423,6 +611,7 @@ func _update_cards_panel() -> void:
 			continue
 		_cards_box.add_child(_make_card_row(slot, fresh))
 		shown += 1
+	_cards_panel.set_meta("has_cards", shown > 0)
 	if shown == 0:
 		_cards_panel.visible = false
 		return
@@ -507,6 +696,9 @@ func _update_overlay(delta: float) -> void:
 	var span := maxf(0.001, _t_end - _t_start)
 	var frac := clampf((_t - _t_start) / span, 0.0, 1.0)
 	_bar.size.x = _bar_bg.size.x * frac
+	_time_label.visible = _full_mode
+	if _full_mode:
+		_time_label.text = "%s / %s" % [_fmt_time(_t - _t_start), _fmt_time(span)]
 	_dot.modulate.a = 0.55 + 0.45 * sin(_elapsed_real * 6.0)
 	if _pop.visible:
 		_pop_time -= delta
@@ -611,13 +803,83 @@ func _build_overlay() -> void:
 	_cards_box.custom_minimum_size = Vector2(300, 0)
 	_cards_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cards_panel.add_child(_cards_box)
-	var hint := Label.new()
-	hint.text = "Beliebige Taste: überspringen"
-	hint.add_theme_font_override("font", UiTheme.FONT_BODY)
-	hint.add_theme_font_size_override("font_size", UiTheme.FS_S)
-	hint.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	hint.offset_top = -32.0
-	hint.offset_bottom = -8.0
-	root.add_child(hint)
+	# Kill-Markierungen und Klickfläche (nur im Match-Replay) über der Leiste.
+	_markers = Control.new()
+	_markers.anchor_left = 0.2
+	_markers.anchor_right = 0.8
+	_markers.anchor_top = 1.0
+	_markers.anchor_bottom = 1.0
+	_markers.offset_top = -58.0
+	_markers.offset_bottom = -24.0
+	_markers.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_markers.visible = false
+	_markers.gui_input.connect(_on_timeline_input)
+	root.add_child(_markers)
+	_time_label = Label.new()
+	_time_label.add_theme_font_override("font", UiTheme.FONT_BOLD)
+	_time_label.add_theme_font_size_override("font_size", UiTheme.FS_S)
+	_time_label.add_theme_color_override("font_color", UiTheme.TEXT)
+	_time_label.anchor_left = 0.8
+	_time_label.anchor_right = 0.8
+	_time_label.anchor_top = 1.0
+	_time_label.anchor_bottom = 1.0
+	_time_label.offset_left = 12.0
+	_time_label.offset_top = -54.0
+	_time_label.offset_right = 160.0
+	_time_label.offset_bottom = -28.0
+	_time_label.visible = false
+	root.add_child(_time_label)
+	_hint = Label.new()
+	_hint.text = "Beliebige Taste: überspringen"
+	_hint.add_theme_font_override("font", UiTheme.FONT_BODY)
+	_hint.add_theme_font_size_override("font_size", UiTheme.FS_S)
+	_hint.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_hint.offset_top = -32.0
+	_hint.offset_bottom = -8.0
+	root.add_child(_hint)
+
+func _fmt_time(sec: float) -> String:
+	var s := maxi(0, int(sec))
+	return "%d:%02d" % [s / 60, s % 60]
+
+## Kill-Markierungen auf der Zeitleiste (Farbe des Schützen).
+func _build_markers() -> void:
+	for child in _markers.get_children():
+		_markers.remove_child(child)
+		child.queue_free()
+	_markers.visible = _full_mode
+	_markers.mouse_filter = Control.MOUSE_FILTER_STOP if _full_mode else Control.MOUSE_FILTER_IGNORE
+	if not _full_mode:
+		return
+	var span := maxf(0.001, _t_end - _t_start)
+	for k in _clip.get("kills", []):
+		var frac := clampf((float(k.get("rt", 0.0)) - _t_start) / span, 0.0, 1.0)
+		var m := ColorRect.new()
+		m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var killer := int(k.get("killer", 0))
+		m.color = HUD.player_color(killer) if killer > 0 else Color(0.8, 0.8, 0.8)
+		m.anchor_left = frac
+		m.anchor_right = frac
+		m.offset_left = -3.0
+		m.offset_right = 3.0
+		m.offset_top = 4.0
+		m.offset_bottom = 20.0
+		_markers.add_child(m)
+
+func _on_timeline_input(event: InputEvent) -> void:
+	if not _full_mode:
+		return
+	var mb := event as InputEventMouseButton
+	var motion := event as InputEventMouseMotion
+	var x := -1.0
+	if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+		x = mb.position.x
+	elif motion != null and (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		x = motion.position.x
+	if x < 0.0:
+		return
+	var frac := clampf(x / maxf(_markers.size.x, 1.0), 0.0, 1.0)
+	_seek(_t_start + frac * (_t_end - _t_start))
+	_markers.accept_event()

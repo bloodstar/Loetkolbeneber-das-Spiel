@@ -172,6 +172,8 @@ func start_kill_cam(point: Vector2, killer: Node2D = null) -> void:
 var _replay_active: bool = false
 var _replay_focus: Node2D = null
 var _replay_secondary: Node2D = null
+## Match-Replay: ohne Fokus alle diese Figuren ins Bild nehmen.
+var _replay_group: Array = []
 
 func start_replay_cam(focus: Node2D) -> void:
 	cancel_round_intro()
@@ -186,13 +188,23 @@ func start_replay_cam(focus: Node2D) -> void:
 func set_replay_secondary(node: Node2D) -> void:
 	_replay_secondary = node
 
+## Match-Replay: Fokus wechseln (null = alle aus set_replay_group).
+func set_replay_focus(focus: Node2D) -> void:
+	_replay_focus = focus
+	_replay_secondary = null
+
+func set_replay_group(nodes: Array) -> void:
+	_replay_group = nodes
+
 func stop_replay_cam() -> void:
 	_replay_active = false
 	_replay_focus = null
 	_replay_secondary = null
+	_replay_group = []
 
 func _process_replay_cam(real_delta: float) -> void:
 	if not is_instance_valid(_replay_focus):
+		_process_replay_group(real_delta)
 		return
 	var center := _replay_focus.global_position
 	var target_zoom := replay_zoom
@@ -207,6 +219,30 @@ func _process_replay_cam(real_delta: float) -> void:
 	if ArenaMode.active:
 		center = _arena_clamp_center(center, target_zoom)
 	var weight := minf(1.0, 5.0 * real_delta)
+	global_position = global_position.lerp(center, weight)
+	zoom = zoom.lerp(Vector2(target_zoom, target_zoom), weight)
+
+## Alle sichtbaren Figuren einrahmen (Match-Replay ohne Fokus).
+func _process_replay_group(real_delta: float) -> void:
+	var box := Rect2()
+	var any := false
+	for n in _replay_group:
+		if n is Node2D and is_instance_valid(n) and (n as Node2D).visible:
+			var pos := (n as Node2D).global_position
+			if not any:
+				box = Rect2(pos, Vector2.ZERO)
+				any = true
+			else:
+				box = box.expand(pos)
+	if not any:
+		return
+	var screen_size := get_viewport_rect().size
+	var fit := minf(screen_size.x / maxf(box.size.x + 420.0, 1.0), screen_size.y / maxf(box.size.y + 340.0, 1.0))
+	var target_zoom := clampf(fit, 0.45, replay_zoom * 0.9)
+	var center := box.get_center()
+	if ArenaMode.active:
+		center = _arena_clamp_center(center, target_zoom)
+	var weight := minf(1.0, 4.0 * real_delta)
 	global_position = global_position.lerp(center, weight)
 	zoom = zoom.lerp(Vector2(target_zoom, target_zoom), weight)
 

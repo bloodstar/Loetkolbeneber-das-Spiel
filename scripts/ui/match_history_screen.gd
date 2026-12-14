@@ -224,6 +224,14 @@ func _build_detail() -> void:
 		SoundManager.play_sound("click")
 		_kill_log.open(0))
 	actions.add_child(log_btn)
+	var full_btn := Button.new()
+	full_btn.text = "▶  GANZES MATCH"
+	full_btn.custom_minimum_size = Vector2(240, 42)
+	full_btn.disabled = (_record.get("full_rounds", []) as Array).is_empty()
+	full_btn.tooltip_text = "Alle Runden komplett abspielen, mit Zeitleiste." if not full_btn.disabled \
+		else "Für dieses Match ist kein ganzes Replay gespeichert (nur die neuesten %d Matches)." % MatchHistory.MAX_FULL_MATCHES
+	full_btn.pressed.connect(_play_full.bind(0))
+	actions.add_child(full_btn)
 	var del_btn := Button.new()
 	del_btn.text = "LÖSCHEN"
 	del_btn.custom_minimum_size = Vector2(160, 42)
@@ -313,7 +321,20 @@ func _build_round(info: Dictionary) -> Control:
 	box.add_theme_constant_override("separation", 6)
 	panel.add_child(box)
 	var map_name := str(info.get("map_name", info.get("map", "")))
-	box.add_child(_label("RUNDE %d · %s" % [round_no, map_name], UiTheme.FS_M, WorkshopStyle.CYAN_LIGHT))
+	var head_row := HBoxContainer.new()
+	head_row.add_theme_constant_override("separation", 14)
+	box.add_child(head_row)
+	head_row.add_child(_label("RUNDE %d · %s" % [round_no, map_name], UiTheme.FS_M, WorkshopStyle.CYAN_LIGHT))
+	var has_full := false
+	for fr in _record.get("full_rounds", []):
+		if int(fr.get("round", 0)) == round_no:
+			has_full = true
+	if has_full:
+		var round_btn := Button.new()
+		round_btn.text = "▶ RUNDE KOMPLETT"
+		round_btn.add_theme_font_size_override("font_size", UiTheme.FS_S)
+		round_btn.pressed.connect(_play_full.bind(round_no))
+		head_row.add_child(round_btn)
 
 	var picks: Dictionary = info.get("cards", {})
 	var any_pick := false
@@ -387,6 +408,13 @@ func _play_clip(c: Dictionary) -> void:
 	SoundManager.play_sound("click")
 	# Hauptmenü und diese Ansicht blendet main während des Replays aus.
 	main.play_kill_log_replay(int(c.get("round", 0)), float(kills[0]))
+
+func _play_full(start_round: int) -> void:
+	var main = _main_game()
+	if main == null:
+		return
+	SoundManager.play_sound("click")
+	main.play_full_match_replay(start_round)
 
 # --- Hilfen ---
 

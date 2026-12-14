@@ -65,6 +65,7 @@ var _overview_content: VBoxContainer = null
 var _overview_tabs: HBoxContainer = null
 var _overview_button: Button = null
 var _kill_log_button: Button = null
+var _match_replay_button: Button = null
 var _kill_log_view: Control = null
 var _tab_content: VBoxContainer = null
 var _tab_refresh_timer: float = 0.0
@@ -2410,6 +2411,26 @@ func _ensure_overview_button() -> void:
 		game_over_vbox.add_child(_kill_log_button)
 	game_over_vbox.move_child(_kill_log_button, continue_btn.get_index())
 	_kill_log_button.disabled = KillLogData.entries.is_empty()
+	if _match_replay_button == null:
+		_match_replay_button = Button.new()
+		_match_replay_button.text = "▶ GANZES MATCH ALS REPLAY"
+		_match_replay_button.custom_minimum_size = Vector2(320, 44)
+		_match_replay_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_match_replay_button.add_theme_font_size_override("font_size", UiTheme.FS_L)
+		_match_replay_button.pressed.connect(func():
+			SoundManager.play_sound("click")
+			var main = get_tree().get_first_node_in_group("main_game")
+			if main != null:
+				main.play_full_match_replay(0)
+		)
+		game_over_vbox.add_child(_match_replay_button)
+	game_over_vbox.move_child(_match_replay_button, continue_btn.get_index())
+	# main archiviert die letzte Runde erst nach diesem Signal: verzögert prüfen.
+	_match_replay_button.visible = false
+	(func():
+		var main_node = get_tree().get_first_node_in_group("main_game")
+		_match_replay_button.visible = main_node != null and main_node.has_full_match_replay()
+	).call_deferred()
 
 ## Kill-Log-Zeitleiste öffnen (zuerst ungefiltert, alle Kills).
 func show_kill_log(slot: int = 0) -> void:

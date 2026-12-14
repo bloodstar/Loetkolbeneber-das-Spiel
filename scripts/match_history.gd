@@ -10,6 +10,9 @@ extends RefCounted
 
 const DIR: String = "user://match_history"
 const MAX_MATCHES: int = 30
+## Ganze Runden (Match-Replay) brauchen ~1 MB pro Minute: nur in den
+## neuesten Matches behalten, ältere behalten Statistik und Kill-Clips.
+const MAX_FULL_MATCHES: int = 10
 const VERSION: int = 1
 
 ## ID des laufenden Matches; neu bei Global.match_reset.
@@ -40,7 +43,7 @@ static func make_meta(record: Dictionary) -> Dictionary:
 	return {"id": record.get("id", ""), "v": record.get("v", VERSION), "time": record.get("time", ""),
 		"mode": record.get("mode_name", ""), "winner_text": record.get("winner_text", ""),
 		"rounds": (record.get("rounds", []) as Array).size(), "clips": (record.get("clips", []) as Array).size(),
-		"players": players, "full": record.has("full_rounds")}
+		"players": players, "full": not (record.get("full_rounds", []) as Array).is_empty()}
 
 static func _write(path: String, data: Dictionary) -> bool:
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -88,3 +91,13 @@ static func _prune() -> void:
 	var all := list()
 	for i in range(MAX_MATCHES, all.size()):
 		delete(str(all[i].get("id", "")))
+	for i in range(MAX_FULL_MATCHES, mini(all.size(), MAX_MATCHES)):
+		if not bool(all[i].get("full", false)):
+			continue
+		var id := str(all[i].get("id", ""))
+		var rec := load_match(id)
+		if rec.is_empty():
+			continue
+		rec.erase("full_rounds")
+		_write(DIR + "/" + id + ".match", rec)
+		_write(DIR + "/" + id + ".meta", make_meta(rec))
