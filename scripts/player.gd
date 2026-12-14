@@ -1016,6 +1016,10 @@ var last_damage_timer: float = 0.0
 # damage_with_cause gesetzt) und des letzten Treffers, der Schaden machte.
 var pending_damage_cause: String = ""
 var last_hit_cause: String = ""
+# Wer Gift bzw. Brand zuletzt verursacht hat (Slot, 0 = unbekannt). Nur für die
+# Schadens-Statistik, Kill-Credit und Reaktionen bleiben unberührt.
+var _poison_credit_slot: int = 0
+var _burn_credit_slot: int = 0
 # Trefferverlauf für Killfeed-Tooltip und Kill-Log (nur Host/offline):
 # {ms, src, cause, dmg, raw, hp, sh}. Hält HIT_LOG_WINDOW_MS / HIT_LOG_MAX.
 var hit_log: Array = []
@@ -3681,7 +3685,7 @@ func _spawn_spore_cloud(pos: Vector2, radius: float, duration: float, dps: float
 		for p in me._opponents_within(cloud.global_position, radius):
 			me._ability_hit(p, dps * dt, Vector2.ZERO)
 			if poison_now:
-				p.apply_poison(SPORE_CORROSIVE_STACKS, me.poison_damage_per_tick * me.ability_damage_mult)
+				p.apply_poison(SPORE_CORROSIVE_STACKS, me.poison_damage_per_tick * me.ability_damage_mult, null, me)
 		# Evolution "Symbiose": Spore heilt sich in der eigenen Wolke.
 		if symbiosis and me.current_health > 0.0 and me.global_position.distance_to(cloud.global_position) <= radius:
 			me.heal(SPORE_SYMBIOSIS_HPS * dt)
@@ -4460,7 +4464,7 @@ func _start_plague() -> void:
 func plague_tick(pos: Vector2, radius: float, tick: float) -> void:
 	var decay := _has_ability_evolution("spore_decay")
 	for p in _opponents_within(pos, radius):
-		p.apply_poison(SPORE_FOG_POISON_STACKS, poison_damage_per_tick * _ult_power())
+		p.apply_poison(SPORE_FOG_POISON_STACKS, poison_damage_per_tick * _ult_power(), null, self)
 		p.apply_freeze(SPORE_FOG_SLOW)
 		# Evolution "Verwesung": keine Heilung und kein Schildaufbau.
 		if decay:
@@ -4475,7 +4479,7 @@ func plague_tick(pos: Vector2, radius: float, tick: float) -> void:
 			for q in _opponents_within(carrier.global_position, SPOREEVO_PANDEMIC_RADIUS):
 				if q == carrier or q.is_poisoned():
 					continue
-				q.apply_poison(SPORE_FOG_POISON_STACKS, poison_damage_per_tick * _ult_power())
+				q.apply_poison(SPORE_FOG_POISON_STACKS, poison_damage_per_tick * _ult_power(), null, self)
 				_fx("zap", NetFx.zap_args(carrier.global_position, q.global_position, Color(0.5, 1.0, 0.3, 0.8), 2.0, 0.3, 4, 6.0))
 	if current_health > 0.0:
 		heal(SPORE_FOG_HEAL * tick)
@@ -4567,7 +4571,7 @@ func boomerang_hit(p, damage: float, dir: Vector2) -> void:
 	_spawn_blade_hit_spark(p.global_position + lift_of(p))
 	# Evolution "Blutung": Treffer bluten und markieren den Gegner.
 	if _has_ability_evolution("klinge_bleed"):
-		p.apply_burn(KLINGEEVO_BLEED_STACKS, KLINGEEVO_BLEED_DAMAGE * ability_damage_mult)
+		p.apply_burn(KLINGEEVO_BLEED_STACKS, KLINGEEVO_BLEED_DAMAGE * ability_damage_mult, null, self)
 		p.mark_timer = KLINGEEVO_MARK_TIME
 		p.mark_source = self
 
@@ -5986,7 +5990,7 @@ func apply_druid_wall_elements(target: Player, wall_pos: Vector2) -> void:
 		_spawn_lightning_arc(wall_pos, target.global_position)
 		any = true
 	if not any:
-		target.apply_poison(DRUID_ELEMENT_POISON_STACKS, poison_damage_per_tick * strength)
+		target.apply_poison(DRUID_ELEMENT_POISON_STACKS, poison_damage_per_tick * strength, null, self)
 
 func _druid_element_color() -> Color:
 	if fire_shot or fire_impact_zone or fire_trail:
@@ -6201,6 +6205,7 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 	if effective_damage > 0.0:
 		last_hit_cause = _resolve_damage_cause(cause, source, is_reflected)
 		_log_hit(damage_source_index, last_hit_cause, effective_damage, raw_damage, hp_before, shield_before)
+		_record_damage_detail(source, last_hit_cause, effective_damage)
 		damage_received.emit(effective_damage, source, "hit")
 		if Global.get_player_hero_id(player_index) == "zeitschlaeger":
 			_zeit_damage_log.append([_zeit_clock, effective_damage])
@@ -6281,6 +6286,42 @@ static func deal_side_damage_with_cause(target, amount: float, knockback: Vector
 	deal_side_damage(target, amount, knockback, src)
 	if has_field and is_instance_valid(target):
 		target.pending_damage_cause = ""
+
+# Schadens-Statistik (Kuchen "Schaden nach Quelle", Liste "Schaden erhalten von").
+# Gift-/Brandticks kommen ohne Quelle an und gehen an den, der sie gesetzt hat.
+func _record_damage_detail(source, resolved_cause: String, amount: float) -> void:
+	if is_replica:
+		return
+	var dealer: Player = source if is_instance_valid(source) and source is Player else null
+	var dealer_slot := dealer.player_index if dealer != null else 0
+	var cause := resolved_cause
+	if dealer == null and _in_dot_tick:
+		dealer_slot = _poison_credit_slot if resolved_cause == "poison" else (_burn_credit_slot if resolved_cause == "burn" else 0)
+	elif dealer != null and dealer != self:
+		cause = Player.specific_cause(dealer, resolved_cause)
+	Global.record_damage_detail(dealer_slot, player_index, cause, amount)
+
+## Allgemeine Ursachen genauer benennen: Fähigkeit/Ulti als "hero:<id>:ability|ult"
+## (was zuletzt gezündet wurde), Dash als "hero:<id>:dash", Angriff als Schuss
+## oder Nahkampf. Genutzt von Killfeed und Schadens-Statistik.
+static func specific_cause(dealer: Player, cause: String) -> String:
+	if not is_instance_valid(dealer):
+		return cause
+	match cause:
+		"ability":
+			# Fähigkeit und Ulti melden beide "ability". Was zuletzt gezündet
+			# wurde, hat den Schaden sehr wahrscheinlich gemacht.
+			var since_ability := dealer.ability_max_cooldown - dealer.ability_timer if dealer.ability_timer > 0.0 else INF
+			var since_ult := dealer.ult_max_cooldown - dealer.ult_timer if dealer.has_ult() and dealer.ult_timer > 0.0 else INF
+			var hero_id := Global.get_player_hero_id(dealer.player_index)
+			if since_ult < since_ability:
+				return "hero:%s:ult" % hero_id
+			return "hero:%s:ability" % hero_id
+		"dash":
+			return "hero:%s:dash" % Global.get_player_hero_id(dealer.player_index)
+		"attack", "":
+			return "melee" if dealer.is_melee else "shot"
+	return cause
 
 # Ursache eines Treffers. Ausdrücklich gesetzte Ursachen gewinnen, sonst wird
 # sie aus der Quelle abgeleitet. Die Texte dazu stehen in HUD.KILL_CAUSES.
@@ -6595,7 +6636,11 @@ func _flash_powerup(flash_color: Color) -> void:
 
 # `source` = der Spieler, dessen Element-Treffer das ist. Nur dann prüft
 # ElementReactions die Synergie-Matrix (Reaktionen am Ziel).
-func apply_poison(stacks: int, damage_per_tick: float = 4.0, source = null) -> void:
+## credit: Verursacher nur für die Statistik, ohne Element-Reaktion auszulösen.
+func apply_poison(stacks: int, damage_per_tick: float = 4.0, source = null, credit = null) -> void:
+	var credit_player = source if is_instance_valid(source) and source is Player else credit
+	if is_instance_valid(credit_player) and credit_player is Player:
+		_poison_credit_slot = credit_player.player_index
 	if source != null and ElementReactions.on_element(self, ElementSystem.POISON, source):
 		return
 	# Stärkeres Gift überschreibt schwächeres, schwächeres Gift verlängert nur.
@@ -6728,7 +6773,11 @@ func _update_stun_sparks(delta: float) -> void:
 	var t := 0.0 if is_dead or current_health <= 0.0 else stun_visual_time()
 	_stun_sparks.call("set_stun", t)
 
-func apply_burn(stacks: int, damage_per_tick: float = 5.0, source = null) -> void:
+## credit: Verursacher nur für die Statistik, ohne Element-Reaktion auszulösen.
+func apply_burn(stacks: int, damage_per_tick: float = 5.0, source = null, credit = null) -> void:
+	var credit_player = source if is_instance_valid(source) and source is Player else credit
+	if is_instance_valid(credit_player) and credit_player is Player:
+		_burn_credit_slot = credit_player.player_index
 	if source != null and ElementReactions.on_element(self, ElementSystem.FIRE, source):
 		return
 	# Erlittener Brand hat einen eigenen Wert. burn_damage_per_tick ist der
@@ -7083,9 +7132,9 @@ func trigger_chain_lightning(primary: Node2D, from_position: Vector2) -> void:
 		chain_target.apply_stun(0.1, self)
 		# Element-Kombinationen im eigenen Build: Plasma entzündet, Neurotoxin vergiftet.
 		if element_combos.has("plasma"):
-			chain_target.apply_burn(2, burn_damage_per_tick)
+			chain_target.apply_burn(2, burn_damage_per_tick, null, self)
 		if element_combos.has("neurotoxin"):
-			chain_target.apply_poison(maxi(1, poison_ticks_from_chain()), poison_damage_per_tick)
+			chain_target.apply_poison(maxi(1, poison_ticks_from_chain()), poison_damage_per_tick, null, self)
 		_spawn_lightning_arc(from_pos, target_pos)
 		hit.append(chain_target)
 		from_pos = target_pos
