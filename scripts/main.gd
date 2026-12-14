@@ -107,6 +107,8 @@ var replay_player: Node2D = null
 var _replay_pending: Array = []
 # Karte der laufenden Runde (seed, map, mods) fürs Kill-Log-Replay.
 var _round_info: Dictionary = {}
+# Karten-IDs je Slot beim letzten Rundenstart: daraus die neu gewählten Karten.
+var _prev_round_cards: Dictionary = {}
 # Kill-Log-Replay: Karte danach zurückbauen, dann on_done aufrufen.
 var _log_replay_restore: bool = false
 var _log_replay_done: Callable = Callable()
@@ -152,6 +154,7 @@ func _ready() -> void:
 	Global.match_reset.connect(MatchHonors.reset)
 	Global.match_reset.connect(func(): KillLog.reset())
 	Global.match_reset.connect(func(): KillReplay.reset_match())
+	Global.match_reset.connect(func(): _prev_round_cards.clear())
 	replay_player = ReplayPlayerScript.new()
 	replay_player.name = "KillReplayPlayer"
 	replay_player.main = self
@@ -401,7 +404,8 @@ func _start_fresh_round(forced_seed: int = 0, forced_map_id: String = "", forced
 	#    Münzen, Meteore und Heilzonen die neue Karte als Grundlage nutzen.
 	level_generator.generate_level(level_seed, map_id, active_mods)
 	_update_arena_view()
-	_round_info = {"seed": level_seed, "map": map_id, "mods": active_mods.duplicate()}
+	_round_info = {"seed": level_seed, "map": map_id, "mods": active_mods.duplicate(),
+		"cards": _round_card_picks()}
 	# Hintergrundmusik passend zum Tileset; gleiches Thema läuft einfach weiter.
 	SoundManager.play_music(level_generator.current_theme_id)
 	if modifier_manager != null:
@@ -1212,6 +1216,28 @@ func play_kill_log_replay(round_no: int, rt: float, on_done: Callable = Callable
 		_finish_log_replay()
 		return false
 	return true
+
+## Fürs Replay: je Slot die seit dem letzten Rundenstart gewählten Karten
+## ({"<slot>": {"new": [ids], "n": Gesamtzahl}}). Doppelte Karten zählen einzeln.
+func _round_card_picks() -> Dictionary:
+	var out := {}
+	for slot in Global.get_active_player_indices():
+		var ids: Array = []
+		for value in Global.get_player_cards(slot):
+			var card := value as CardData
+			if card != null:
+				ids.append(card.id)
+		var before: Array = (_prev_round_cards.get(slot, []) as Array).duplicate()
+		var fresh: Array = []
+		for id in ids:
+			var i := before.find(id)
+			if i >= 0:
+				before.remove_at(i)
+			else:
+				fresh.append(id)
+		_prev_round_cards[slot] = ids
+		out[str(slot)] = {"new": fresh, "n": ids.size()}
+	return out
 
 func has_kill_log_replay(round_no: int, rt: float) -> bool:
 	return not KillReplay.find_archived(round_no, rt).is_empty()
