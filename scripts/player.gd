@@ -6842,6 +6842,17 @@ func spawn_effect_zone(kind: int, pos: Vector2, radius: float, duration: float, 
 		elif not ArenaMode.active:
 			return
 	var visual_only := bool(params.get("visual_only", false))
+	# Gleiche Fläche an fast gleicher Stelle: die alte auffrischen statt stapeln.
+	# Nicht auf beweglichem Untergrund (dort fährt das Feuer mit).
+	if EffectZone.is_merge_kind(kind) and not bool(params.get("no_react", false)) \
+			and (fire_hit.is_empty() or EffectZone._moving_object_of(fire_hit.get("collider") as Node) == null):
+		var old_zone := EffectZone.find_merge_target(get_tree(), kind, pos, radius, self,
+				visual_only, bool(params.get("from_ability", false)))
+		if old_zone != null:
+			old_zone.refresh_host(radius, duration, params)
+			if not visual_only:
+				ElementReactions.on_zone_spawned(old_zone)
+			return
 	var zone := EffectZone.new()
 	zone.kind = kind
 	zone.visual_only = visual_only

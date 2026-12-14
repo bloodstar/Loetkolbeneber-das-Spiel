@@ -42,6 +42,7 @@ signal rock_carve_received(center: Vector2, radius: float)
 signal tile_regrown_received(tile_id: int)
 signal zone_spawn_received(data: Dictionary)
 signal zone_end_received(kind: int, pos: Vector2)
+signal zone_refresh_received(data: Dictionary)
 signal fx_received(fx: String, args: Dictionary)
 
 const DEFAULT_PORT: int = 7777
@@ -1068,6 +1069,18 @@ func send_zone_end(kind: int, pos: Vector2) -> void:
 @rpc("authority", "call_remote", "reliable")
 func receive_zone_end(kind: int, pos: Vector2) -> void:
 	zone_end_received.emit(kind, pos)
+
+# Eine Fläche wurde von einer neuen an gleicher Stelle aufgefrischt
+# (EffectZone.refresh_host): Größe, Restdauer, ggf. Bodenspalten.
+func send_zone_refresh(data: Dictionary) -> void:
+	if not is_host:
+		return
+	for peer_id in _broadcast_targets():
+		receive_zone_refresh.rpc_id(int(peer_id), data)
+
+@rpc("authority", "call_remote", "reliable")
+func receive_zone_refresh(data: Dictionary) -> void:
+	zone_refresh_received.emit(data)
 
 # --- Kurze Effekte: Optik und Ton von Fähigkeiten und Explosionen (NetFx) ---
 
