@@ -12,8 +12,8 @@ const KillReplay := preload("res://scripts/replay/kill_replay.gd")
 signal finished
 
 ## Zeitlupe rund um jeden Todestreffer, schneller zwischen den Kills eines Multikills.
-const SLOWMO_SPEED: float = 0.35
-const SLOWMO_BEFORE: float = 0.6
+const SLOWMO_SPEED: float = 0.5
+const SLOWMO_BEFORE: float = 0.5
 const SLOWMO_AFTER: float = 0.15
 const GAP_SPEED: float = 1.5
 ## Erst nach dieser Zeit (Echtzeit) lässt sich überspringen, damit ein noch
@@ -307,6 +307,26 @@ func _interpolate() -> void:
 		p.net_target_pos = pos
 		if da.has("az") and db.has("az"):
 			p.arena_z = lerpf(float(da["az"]), float(db["az"]), w)
+	_interpolate_bullets(a, b, w)
+
+## Kugeln ebenfalls zwischen zwei Snapshots gleiten lassen; sonst springen
+## sie in der Zeitlupe von Snapshot zu Snapshot.
+func _interpolate_bullets(a: Dictionary, b: Dictionary, w: float) -> void:
+	var reg: Dictionary = _reg["bullets"]
+	if reg.is_empty():
+		return
+	var next := {}
+	for entry in b.get("bullets", []):
+		next[int(entry.get("id", 0))] = entry
+	for entry in a.get("bullets", []):
+		var id := int(entry.get("id", 0))
+		var bullet = reg.get(id, null)
+		var to = next.get(id, null)
+		if bullet == null or not is_instance_valid(bullet) or to == null:
+			continue
+		var pos: Vector2 = (entry.get("pos", Vector2.ZERO) as Vector2).lerp(to.get("pos", Vector2.ZERO), w)
+		bullet.net_target_pos = pos
+		bullet.global_position = pos
 
 func _play_event(e: Dictionary) -> void:
 	var a: Dictionary = e.get("a", {})
