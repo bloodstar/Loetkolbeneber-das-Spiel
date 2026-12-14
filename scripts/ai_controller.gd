@@ -56,6 +56,25 @@ var _bat_aim: Vector2 = Vector2.INF
 var _plate_goal: Vector2 = Vector2.INF
 var _switch_scan_timer: float = 0.0
 
+# Durchbrechen: Liegen nur Felsen, Kisten, Kettenglieder oder zerstörbare
+# Kacheln zwischen Bot und Gegner, schießt (bzw. schlägt) der Bot sich den Weg
+# frei, statt davor stehen zu bleiben oder das Feuer einzustellen.
+const FIRE_RANGE: float = 650.0
+const FIRE_RANGE_BREAKABLE: float = 900.0
+const LINE_SCAN_TIME: float = 0.2
+const BREACH_PROBE: float = 40.0
+const BREACH_STUCK_TIME: float = 0.45
+const BREACH_HOLD: float = 0.6
+const BREACH_BARREL_MIN_DIST: float = 150.0
+enum ShotLine { CLEAR, BREAKABLE, SOLID }
+var _target_line: int = ShotLine.CLEAR
+var _line_scan_timer: float = 0.0
+var _breach_aim: Vector2 = Vector2.INF
+var _breach_timer: float = 0.0
+var _breach_stuck: float = 0.0
+var _breach_last_x: float = INF
+var _breach_frame: int = -10
+
 func _ready() -> void:
 	if not player:
 		player = get_parent() as Player
@@ -94,6 +113,7 @@ func _physics_process(delta: float) -> void:
 	_update_devil_aim()
 	_update_bat_aim()
 	_update_switch_goal(delta)
+	_update_target_line(delta)
 	_handle_aim(delta)
 	_handle_navigation(delta)
 	_handle_combat(delta)
@@ -149,6 +169,12 @@ func _handle_aim(delta: float) -> void:
 		goal = _switch_aim
 		if player.muzzle != null:
 			goal += player.global_position - player.muzzle.get_parent().global_position
+	elif _breach_point() != Vector2.INF:
+		# Hindernis direkt vor dem Bot: gerade hineinschießen (kurze Strecke,
+		# kein Vorhalt für den Fall nötig).
+		var dir := _breach_point() - player.global_position
+		player.aim_direction = player.aim_direction.lerp(dir.normalized(), minf(1.0, reaction_speed * 2.0 * delta)).normalized()
+		return
 	var to_target = (_drop_compensated_aim_point(goal) - player.global_position).normalized()
 	# Add slight noisy deviation
 	var noise = Vector2(randf_range(-aim_spread, aim_spread), randf_range(-aim_spread, aim_spread))
@@ -301,9 +327,12 @@ func _handle_navigation(_delta: float) -> void:
 	# Stacheln früh erkennen und überspringen bzw. rechtzeitig abdrehen.
 	move_input = _avoid_ground_hazards(move_input)
 	player.velocity.x = move_toward(player.velocity.x, move_input * current_spd, current_spd * 0.2)
-	
+
+	# Fels/Kiste/Kette im Weg und Springen hilft nicht: hindurchschießen.
+	var breaching := _update_breach(_delta, move_input)
+
 	# Jumping logic
-	if jump_cooldown <= 0.0:
+	if jump_cooldown <= 0.0 and not breaching:
 		# Jump over walls
 		if player.is_on_wall():
 			player.jump()
@@ -319,6 +348,172 @@ func _handle_navigation(_delta: float) -> void:
 		elif randf() < 0.015:
 			player.jump()
 			jump_cooldown = 0.6
+
+# --- Durchbrechen ---------------------------------------------------------------
+
+## Hindernisse, die Schüsse und Schläge zerstören: Felsen (RockGrid-Chunks),
+## Kisten, Kettenglieder, zerstörbare Kacheln, Druidenwände. Fässer nur mit
+## Abstand (TNT).
+func _is_breakable(collider: Object) -> bool:
+	return is_breakable_obstacle(collider, player.global_position)
+
+static func is_breakable_obstacle(collider: Object, from: Vector2) -> bool:
+	if collider == null or not is_instance_valid(collider) or not (collider is Node):
+		return false
+	var node := collider as Node
+	if node.has_method("hit_rock") or node.has_method("hit_crate") or node.has_method("hit_tile_at"):
+		return true
+	if node is SpecialTile:
+		return not (node as SpecialTile).is_broken
+	if node is ChainLink:
+		return true
+	if node is Barrel:
+		return from.distance_to((node as Node2D).global_position) > BREACH_BARREL_MIN_DIST
+	return false
+
+## Was zwischen zwei Punkten liegt: frei, nur Zerstörbares oder feste Wand.
+## Einweg-Stege zählen nicht (Kugeln fliegen von unten hindurch).
+func _shot_line(from: Vector2, to: Vector2) -> int:
+	var space := player.get_world_2d().direct_space_state
+	var exclude: Array[RID] = [player.get_rid()]
+	var result: int = ShotLine.CLEAR
+	for i in range(10):
+		var ray := PhysicsRayQueryParameters2D.create(from, to, 1)
+		ray.exclude = exclude
+		var hit := space.intersect_ray(ray)
+		if hit.is_empty():
+			return result
+		var collider = hit.get("collider")
+		if collider is Node and (collider as Node).is_in_group("one_way_platform"):
+			exclude.append(hit["rid"])
+			continue
+		if _is_breakable(collider):
+			result = ShotLine.BREAKABLE
+			exclude.append(hit["rid"])
+			continue
+		return ShotLine.SOLID
+	return result
+
+func _update_target_line(delta: float) -> void:
+	_line_scan_timer -= delta
+	if _line_scan_timer > 0.0:
+		return
+	_line_scan_timer = LINE_SCAN_TIME * randf_range(0.8, 1.25)
+	if ArenaMode.active or not is_instance_valid(target):
+		_target_line = ShotLine.CLEAR
+		return
+	_target_line = _shot_line(player.global_position, target_pos())
+
+## Erstes Hindernis in Laufrichtung (Brust- und Kniehöhe). Leer, wenn frei.
+func _obstacle_ahead(dir: float) -> Dictionary:
+	var space := player.get_world_2d().direct_space_state
+	var half_w := 9.0 * player.scale.x
+	for dy in [0.0, 7.0 * player.scale.y, -7.0 * player.scale.y, 10.5 * player.scale.y]:
+		var from := player.global_position + Vector2(0.0, dy)
+		var ray := PhysicsRayQueryParameters2D.create(from, from + Vector2(dir * (half_w + BREACH_PROBE), 0.0), 1)
+		ray.exclude = [player.get_rid()]
+		var hit := space.intersect_ray(ray)
+		if hit.is_empty():
+			continue
+		var collider = hit.get("collider")
+		if collider is Node and (collider as Node).is_in_group("one_way_platform"):
+			continue
+		return hit
+	return {}
+
+## Berührung des Körpers mit Zerstörbarem vorn oder über dem Kopf (aus der
+## letzten Bewegung), z. B. eine zu niedrige Tunneldecke. Leer, wenn keine.
+func _blocking_contact(dir: float) -> Dictionary:
+	var best := {}
+	var best_score := -INF
+	for i in range(player.get_slide_collision_count()):
+		var c := player.get_slide_collision(i)
+		var collider := c.get_collider()
+		if not _is_breakable(collider):
+			continue
+		var n := c.get_normal()
+		if n.y < -0.7:
+			continue # Boden, auf dem er steht
+		var pos := c.get_position()
+		var ahead := (pos.x - player.global_position.x) * dir
+		if ahead < -4.0:
+			continue
+		var score := ahead - absf(pos.y - player.global_position.y) * 0.2
+		if score > best_score:
+			best_score = score
+			best = {"position": pos, "collider": collider}
+	return best
+
+## Steht der Bot vor einem zerstörbaren Hindernis und kommt trotz Laufen und
+## Springen nicht weiter, zielt er hinein und feuert (siehe _handle_combat).
+## Liefert true, solange er durchbricht (dann nicht gegen die Wand springen).
+func _update_breach(delta: float, move_input: float) -> bool:
+	_breach_timer -= delta
+	var dir := signf(move_input)
+	# Nur wenn der Weg zum Gegner wirklich zu ist: Sieht der Bot ihn frei,
+	# kämpft er normal weiter.
+	if dir == 0.0 or _target_line == ShotLine.CLEAR or _devil_aim != Vector2.INF \
+			or _bat_aim != Vector2.INF or _switch_aim != Vector2.INF:
+		_end_breach()
+		return false
+	var x := player.global_position.x
+	if _breach_last_x == INF or absf(x - _breach_last_x) > 10.0:
+		_breach_last_x = x
+		_breach_stuck = 0.0
+	else:
+		_breach_stuck += delta
+	var hit := _obstacle_ahead(dir)
+	if hit.is_empty() or not _is_breakable(hit.get("collider")):
+		hit = _blocking_contact(dir)
+	if hit.is_empty() or not _is_breakable(hit.get("collider")):
+		_breach_aim = Vector2.INF
+		_breach_timer = 0.0
+		# Hängt in einer selbst geschossenen Mulde (Kante unter Fußhöhe):
+		# hinüberhüpfen.
+		if _breach_stuck >= BREACH_STUCK_TIME and player.is_on_floor() and jump_cooldown <= 0.0:
+			player.jump()
+			jump_cooldown = 0.4
+			_breach_stuck = 0.0
+		return false
+	if _breach_stuck >= BREACH_STUCK_TIME:
+		_breach_timer = BREACH_HOLD
+	if _breach_timer <= 0.0:
+		_breach_aim = Vector2.INF
+		return false
+	# Etwas hinter die Trefferstelle und knapp unter Körpermitte zielen: so
+	# wird der Tunnel so hoch wie der Eber und der Boden bleibt eben.
+	# Zielhöhe wechselt zwischen Kopf, Mitte und Füßen, damit der Tunnel so
+	# hoch wird wie der Eber (ein Krater allein ist zu niedrig).
+	var hit_pos: Vector2 = hit["position"]
+	var heights := [-12.0, 0.0, 9.0, INF]
+	var phase := int(Time.get_ticks_msec() / 300 + player.player_index) % heights.size()
+	_breach_aim = Vector2(hit_pos.x + dir * 8.0, player.global_position.y + float(heights[phase % 3]) * player.scale.y)
+	if float(heights[phase]) == INF:
+		# Jeder vierte Schuss auf die Stelle, an der der Körper wirklich hängt
+		# (Decke über dem Kopf, Kante an den Füßen).
+		var contact := _blocking_contact(dir)
+		if not contact.is_empty():
+			_breach_aim = (contact["position"] as Vector2) + Vector2(dir * 6.0, 0.0)
+	# Kommt er lange nicht vom Fleck: zwischendurch hüpfen (Stufe im Tunnel).
+	if _breach_stuck >= BREACH_STUCK_TIME * 4.0 and player.is_on_floor() and jump_cooldown <= 0.0:
+		player.jump()
+		jump_cooldown = 0.6
+		_breach_stuck = BREACH_STUCK_TIME
+	_breach_frame = Engine.get_physics_frames()
+	return true
+
+## Durchbruchziel nur, solange die Navigation es diesen oder letzten Frame
+## bestätigt hat (Lava-Flucht, Klettern usw. übernehmen sonst).
+func _breach_point() -> Vector2:
+	if _breach_aim == Vector2.INF or Engine.get_physics_frames() - _breach_frame > 1:
+		return Vector2.INF
+	return _breach_aim
+
+func _end_breach() -> void:
+	_breach_aim = Vector2.INF
+	_breach_timer = 0.0
+	_breach_stuck = 0.0
+	_breach_last_x = INF
 
 func _lava_y() -> float:
 	var main := player.get_parent()
@@ -639,10 +834,13 @@ func _handle_combat(_delta: float) -> void:
 	var hero_id: String = Global.get_player_hero_id(player.player_index)
 	
 	# Hauptangriff: Fernkämpfer schießen, Nahkämpfer schlagen in Reichweite.
+	var breach := _breach_point()
 	if player.is_melee:
 		var swing_dist: float = dist
 		if _bat_aim != Vector2.INF:
 			swing_dist = player.global_position.distance_to(_bat_aim)
+		elif breach != Vector2.INF:
+			swing_dist = player.global_position.distance_to(breach)
 		if player.melee_cooldown_timer <= 0.0 and swing_dist < player.get_melee_reach() and randf() < 0.5:
 			player.attack()
 	elif shoot_decision_timer <= 0.0:
@@ -655,12 +853,21 @@ func _handle_combat(_delta: float) -> void:
 			shot_dist = player.global_position.distance_to(_bat_aim)
 		elif _switch_aim != Vector2.INF:
 			shot_dist = player.global_position.distance_to(_switch_aim)
+		elif breach != Vector2.INF:
+			shot_dist = player.global_position.distance_to(breach)
+		# Arena: Kisten und Felsen in der Schusslinie halten das Feuer nicht
+		# auf, die Kugel räumt sie weg.
 		var line_clear := not ArenaMode.active or _devil_aim != Vector2.INF or _bat_aim != Vector2.INF \
-			or ArenaBot.has_line_of_sight(player, target)
+			or ArenaBot.has_fire_line(player, target)
 		# Gegner im Gebüsch: erst schießen, wenn der Bot nah genug ist.
 		var bush_blind := _in_bush(target) and _devil_aim == Vector2.INF and _switch_aim == Vector2.INF \
-			and _bat_aim == Vector2.INF
-		if shot_dist < 650.0 and line_clear and not bush_blind and not _devil_in_line_of_fire():
+			and _bat_aim == Vector2.INF and breach == Vector2.INF
+		# Nur Zerstörbares zwischen Bot und Gegner: auch auf größere Distanz
+		# draufhalten, die Kugeln brechen den Weg frei.
+		var fire_range := FIRE_RANGE
+		if breach != Vector2.INF or _target_line == ShotLine.BREAKABLE:
+			fire_range = FIRE_RANGE_BREAKABLE
+		if shot_dist < fire_range and line_clear and not bush_blind and not _devil_in_line_of_fire():
 			player.attack()
 	
 	# Dash: Fernkämpfer weichen aus, Nahkämpfer schließen damit die Lücke.

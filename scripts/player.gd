@@ -2667,7 +2667,7 @@ func shoot() -> void:
 
 func _spawn_bullet(dir: Vector2) -> Bullet:
 	var b: Bullet = bullet_scene.instantiate()
-	b.global_position = muzzle.global_position
+	b.global_position = _muzzle_spawn_point(dir)
 	b.velocity = dir * bullet_speed
 	b.shooter = self
 	b.target_enemy = _homing_target()
@@ -2714,6 +2714,23 @@ func _spawn_bullet(dir: Vector2) -> Bullet:
 	
 	get_parent().add_child(b)
 	return b
+
+# Steht der Eber direkt an einer Wand (Fels, Kiste, Kachel), läge die Mündung
+# schon im Hindernis und die Kugel flöge durch es hindurch, ohne es zu treffen.
+# Dann startet sie kurz vor der Wandfläche und schlägt dort ein.
+func _muzzle_spawn_point(dir: Vector2) -> Vector2:
+	var tip := muzzle.global_position
+	if ArenaMode.active or not is_inside_tree():
+		return tip
+	var ray := PhysicsRayQueryParameters2D.create(global_position, tip, 1)
+	ray.exclude = [get_rid()]
+	var hit := get_world_2d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty():
+		return tip
+	var collider = hit.get("collider")
+	if collider is Node and (collider as Node).is_in_group("one_way_platform"):
+		return tip
+	return (hit["position"] as Vector2) - dir * 3.0
 
 # Nur der Spieler, der an diesem Rechner spielt, hört seine eigenen Nachlade-Klicks.
 func _is_local_human() -> bool:
