@@ -61,6 +61,7 @@ func _ready() -> void:
 	_build_profile_ui()
 	_build_hero_stats_ui()
 	_build_achievements_button()
+	_build_match_history_button()
 	_build_test_room_button()
 	_build_wiki_button()
 	_build_options_button()
@@ -105,6 +106,29 @@ func _build_achievements_button() -> void:
 	achievements_btn.pressed.connect(_on_achievements_pressed)
 	main_box.add_child(achievements_btn)
 	main_box.move_child(achievements_btn, quit_btn.get_index())
+
+const MatchHistoryScreenScript = preload("res://scripts/ui/match_history_screen.gd")
+var match_history_btn: Button = null
+var _match_history_screen: CanvasLayer = null
+
+func _build_match_history_button() -> void:
+	match_history_btn = Button.new()
+	match_history_btn.name = "MatchHistoryBtn"
+	match_history_btn.text = "MATCHVERLAUF"
+	match_history_btn.tooltip_text = "Vergangene Matches: Ergebnis, Statistik, Ehrungen, Karten pro Runde, Kill-Log und Replays."
+	match_history_btn.custom_minimum_size = Vector2(360, 56)
+	match_history_btn.pressed.connect(_on_match_history_pressed)
+	main_box.add_child(match_history_btn)
+	main_box.move_child(match_history_btn, achievements_btn.get_index())
+
+func _on_match_history_pressed() -> void:
+	SoundManager.play_sound("click")
+	if _match_history_screen == null:
+		_match_history_screen = MatchHistoryScreenScript.new()
+		_match_history_screen.name = "MatchHistoryScreen"
+		add_child(_match_history_screen)
+		_match_history_screen.closed.connect(func(): match_history_btn.grab_focus())
+	_match_history_screen.open_screen()
 
 func _on_achievements_pressed() -> void:
 	SoundManager.play_sound("click")

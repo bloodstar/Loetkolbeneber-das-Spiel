@@ -314,6 +314,12 @@ Ab **40 Punkten** läuft der beste Clip nach der Kill-Cam. Haben zwei Clips **80
 
 **Replays im Kill-Log**: Am Matchende hat jeder Kill mit Aufnahme ein ▶ in der Liste. In den Details startet **REPLAY ANSEHEN** (oder Enter) den Clip. Die Karte der Runde wird dafür neu aufgebaut, zerstörtes Gelände ist dabei wieder heil. Nicht im Horden-Modus, in Challenge-Runden und im Bot-Test.
 
+Links im Replay steht, welche Karten jeder Spieler **vor dieser Runde gewählt** hat (der Schütze zuerst).
+
+### Matchverlauf
+
+Hauptmenü → **MATCHVERLAUF** zeigt die letzten 30 Matches. Für jedes Match gibt es das Ergebnis, die Match-Statistik und die Ehrungen wie auf dem Win-Screen. Dazu kommen pro Runde die Karte, die vor der Runde gewählten Karten und die Kill-Clips zum Abspielen (▶), außerdem das ganze Kill-Log. Gespeichert wird nach jedem Match unter `user://match_history`, auch online auf jedem Rechner. Nicht im Horden-Modus, im Bot-Test und im Testraum. LÖSCHEN (zweimal klicken) entfernt ein Match.
+
 ### MVP-Ehrungen
 
 Am Matchende zeigt der Win-Screen unter der Match-Statistik bis zu **8 Ehrungen**. Pro Spieler gibt es höchstens 2 (bei 2 bis 3 Spielern etwas mehr), der MVP-Titel zählt nicht mit. Spaß-Ehrungen erscheinen höchstens zwei.
