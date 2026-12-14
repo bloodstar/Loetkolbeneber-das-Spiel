@@ -1101,21 +1101,7 @@ func _on_network_kill_feed(entry: Dictionary) -> void:
 # Angriff/Fähigkeit des Schützen genauer benennen: Name der zuletzt
 # gezündeten Fähigkeit bzw. Ulti; "attack" je nach Held Schuss oder Nahkampf.
 func _killer_specific_cause(killer: Player, cause: String) -> String:
-	match cause:
-		"ability":
-			# Fähigkeit und Ulti melden beide "ability". Was zuletzt gezündet
-			# wurde, hat den Schaden sehr wahrscheinlich gemacht.
-			var since_ability := killer.ability_max_cooldown - killer.ability_timer if killer.ability_timer > 0.0 else INF
-			var since_ult := killer.ult_max_cooldown - killer.ult_timer if killer.has_ult() and killer.ult_timer > 0.0 else INF
-			var hero_id := Global.get_player_hero_id(killer.player_index)
-			if since_ult < since_ability:
-				return "hero:%s:ult" % hero_id
-			return "hero:%s:ability" % hero_id
-		"dash":
-			return "hero:%s:dash" % Global.get_player_hero_id(killer.player_index)
-		"attack":
-			return "melee" if killer.is_melee else "shot"
-	return cause
+	return Player.specific_cause(killer, cause)
 
 func _start_kill_cam(winner: int, award_survival: bool, point: Vector2, killer: Player) -> void:
 	kill_cam_active = true
@@ -1533,7 +1519,7 @@ func _on_match_over(winner_index: int) -> void:
 	sudden_death_timer.stop()
 	if is_network_host and NetworkManager.has_clients():
 		_send_snapshot()
-		NetworkManager.send_match_over(winner_index, Global.get_scores(), Global.get_match_stats(), Global.match_end_reason, MatchHonors.get_honors())
+		NetworkManager.send_match_over(winner_index, Global.get_scores(), Global.get_match_stats(), Global.match_end_reason, MatchHonors.get_honors(), Global.get_all_damage_detail())
 	call_deferred("_save_match_history", winner_index)
 	# Abgebrochene Matches verfälschen die Karten-Siegquoten nicht.
 	if Global.match_end_reason != "early":
@@ -2575,7 +2561,7 @@ func _on_network_draft_pick_requested(slot: int, card_id: String) -> void:
 		return
 	card_draft_ui.apply_network_pick(card_id)
 
-func _on_network_match_over(winner_index: int, scores: Array, stats: Array, reason: String = "", honors: Array = []) -> void:
+func _on_network_match_over(winner_index: int, scores: Array, stats: Array, reason: String = "", honors: Array = [], damage_detail: Array = []) -> void:
 	if not is_network_client:
 		return
 	_cancel_kill_cam()
@@ -2583,7 +2569,7 @@ func _on_network_match_over(winner_index: int, scores: Array, stats: Array, reas
 	card_draft_ui.close_draft()
 	Global.set_network_scores(scores)
 	MatchHonors.set_received(honors)
-	Global.set_network_match_over(winner_index, stats, reason)
+	Global.set_network_match_over(winner_index, stats, reason, damage_detail)
 	call_deferred("_save_match_history", winner_index)
 
 func _clear_players() -> void:

@@ -528,6 +528,11 @@ const MATCH_STAT_KEYS: Array[String] = [
 	"melee_damage", "melee_hits", "ability_damage",
 ]
 var match_stats: Array = []
+# Schadens-Aufschlüsselung pro Slot für die Statistik im Charakterbogen:
+# {"dealt": {Ursache: Schaden}, "taken": {Quelle: Schaden}}. Ursache wie
+# Player.last_hit_cause, Fähigkeit/Ulti als "hero:<id>:ability|ult". Quelle ist
+# "p<Slot>" (auch der eigene Slot = Selbstschaden), "env" oder "horde".
+var match_damage_detail: Array = []
 # Pro Slot eine Liste der gedrafteten Karten.
 var player_cards: Array = [[], [], [], [], [], []]
 
@@ -2004,6 +2009,58 @@ func reset_match_stats() -> void:
 	match_stats.clear()
 	for _i in range(MAX_PLAYERS):
 		match_stats.append(_empty_match_stats())
+	reset_damage_detail()
+
+func reset_damage_detail() -> void:
+	match_damage_detail.clear()
+	for _i in range(MAX_PLAYERS):
+		match_damage_detail.append({"dealt": {}, "taken": {}})
+
+func _ensure_damage_detail() -> void:
+	while match_damage_detail.size() < MAX_PLAYERS:
+		match_damage_detail.append({"dealt": {}, "taken": {}})
+
+## Ein Treffer für die Aufschlüsselung. dealer_slot 0 = kein Spieler (Umgebung,
+## Horden-Gegner), victim_slot 0 = kein Spieler (Horden-Gegner, Dummy).
+## Selbstschaden zählt nur beim Opfer unter "erhalten von", nicht im Kuchen.
+func record_damage_detail(dealer_slot: int, victim_slot: int, cause: String, amount: float) -> void:
+	if amount <= 0.0:
+		return
+	_ensure_damage_detail()
+	if dealer_slot >= 1 and dealer_slot <= MAX_PLAYERS and dealer_slot != victim_slot:
+		var dealt: Dictionary = match_damage_detail[dealer_slot - 1]["dealt"]
+		var key := cause if cause != "" else "attack"
+		dealt[key] = float(dealt.get(key, 0.0)) + amount
+	if victim_slot >= 1 and victim_slot <= MAX_PLAYERS:
+		var taken: Dictionary = match_damage_detail[victim_slot - 1]["taken"]
+		var src := "env"
+		if dealer_slot >= 1 and dealer_slot <= MAX_PLAYERS:
+			src = "p%d" % dealer_slot
+		elif cause.begins_with("horde:"):
+			src = "horde"
+		taken[src] = float(taken.get(src, 0.0)) + amount
+
+func get_damage_detail(player_index: int) -> Dictionary:
+	_ensure_damage_detail()
+	if player_index < 1 or player_index > MAX_PLAYERS:
+		return {"dealt": {}, "taken": {}}
+	return match_damage_detail[player_index - 1]
+
+func get_all_damage_detail() -> Array:
+	_ensure_damage_detail()
+	return match_damage_detail.duplicate(true)
+
+func set_all_damage_detail(detail: Array) -> void:
+	reset_damage_detail()
+	for i in range(mini(detail.size(), MAX_PLAYERS)):
+		var entry = detail[i]
+		if entry is Dictionary:
+			var dealt = entry.get("dealt", {})
+			var taken = entry.get("taken", {})
+			match_damage_detail[i] = {
+				"dealt": (dealt as Dictionary).duplicate() if dealt is Dictionary else {},
+				"taken": (taken as Dictionary).duplicate() if taken is Dictionary else {},
+			}
 
 func _ensure_match_stats() -> void:
 	while match_stats.size() < MAX_PLAYERS:
@@ -3571,11 +3628,13 @@ func set_network_scores(scores: Array) -> void:
 		player_scores[i] = int(scores[i])
 	scores_changed.emit(get_scores())
 
-func set_network_match_over(winner_index: int, stats: Array = [], reason: String = "") -> void:
+func set_network_match_over(winner_index: int, stats: Array = [], reason: String = "", damage_detail: Array = []) -> void:
 	if stats.is_empty():
 		reset_match_stats()
 	else:
 		set_match_stats(stats)
+	if not damage_detail.is_empty():
+		set_all_damage_detail(damage_detail)
 	_finish_match(winner_index, reason)
 
 func set_network_info(text: String) -> void:

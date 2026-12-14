@@ -8,6 +8,7 @@ signal restart_requested
 signal continue_requested
 
 const RadarChartScript = preload("res://scripts/ui/radar_chart.gd")
+const DamageBreakdownScript = preload("res://scripts/ui/damage_breakdown.gd")
 const KillFeedAbilityMedia = preload("res://scripts/ui/ability_media.gd")
 const KillLogData = preload("res://scripts/kill_log.gd")
 const KillLogViewScript = preload("res://scripts/ui/kill_log_view.gd")
@@ -1638,12 +1639,20 @@ func _fill_tab_overlay(p: Player, is_preview: bool, for_overview: bool = false) 
 	_tab_content.add_child(subtitle)
 
 	_add_tab_heading("ATTRIBUTE", Color(0.45, 0.90, 1.0))
+	# Links die Attribute, rechts daneben die Schadens-Statistik (Kuchen nach
+	# Quelle, Liste "erhalten von").
+	var attr_row := HBoxContainer.new()
+	attr_row.add_theme_constant_override("separation", 28)
+	attr_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tab_content.add_child(attr_row)
 	var stats_grid := GridContainer.new()
 	stats_grid.columns = 4
 	stats_grid.add_theme_constant_override("h_separation", 14)
 	stats_grid.add_theme_constant_override("v_separation", 4)
+	stats_grid.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	stats_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tab_content.add_child(stats_grid)
+	attr_row.add_child(stats_grid)
+	attr_row.add_child(DamageBreakdownScript.build_panel(p.player_index, _player_display_name, HUD.player_color))
 
 	_add_stat_cell(stats_grid, "LEBEN", "%d / %d" % [int(round(p.current_health)), int(round(p.max_health))], Color(0.45, 0.95, 0.50))
 	_add_stat_cell(stats_grid, "SCHILD", "%d / %d" % [int(round(p.current_shield)), int(round(p.max_shield))], Color(0.35, 0.70, 1.0))

@@ -225,7 +225,7 @@ static func _spark_burst(target, src) -> void:
 	for e in near:
 		if n >= SPARK_COUNT:
 			break
-		e.apply_burn(SPARK_BURN, burn_dmg)
+		e.apply_burn(SPARK_BURN, burn_dmg, null, src)
 		_zap(target, pos, e.global_position, Color(1.0, 0.55, 0.2, 0.95))
 		n += 1
 	if n == 0:
@@ -418,7 +418,7 @@ static func react_zone(element: String, zone: EffectZone, src, _at: Vector2) -> 
 			var push: Vector2 = (e.global_position - pos).normalized() * GAS_EXPLOSION_KNOCKBACK
 			_hit(e, GAS_EXPLOSION_DAMAGE, owner, push)
 			if _alive(e):
-				e.apply_burn(GAS_EXPLOSION_BURN, owner.burn_damage_per_tick)
+				e.apply_burn(GAS_EXPLOSION_BURN, owner.burn_damage_per_tick, null, owner)
 		Seesaw.blast_all(zone.get_tree(), pos, zone.radius * 1.2, 1.0)
 		zone.end_zone()
 		owner.spawn_fire_zone(pos)

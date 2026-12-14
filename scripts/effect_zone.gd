@@ -157,7 +157,7 @@ func _apply_effect_to(target) -> void:
 		Kind.POISON:
 			target.apply_poison(poison_stacks, poison_damage, src)
 			if also_burn and is_instance_valid(owner_player):
-				target.apply_burn(1, owner_player.burn_damage_per_tick)
+				target.apply_burn(1, owner_player.burn_damage_per_tick, null, owner_player)
 		Kind.FIRE:
 			target.apply_burn(burn_stacks, burn_damage, src)
 		Kind.ICE:
