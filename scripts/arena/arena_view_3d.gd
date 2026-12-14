@@ -49,7 +49,9 @@ func setup(map_data: Dictionary, grid: ArenaGrid, cam2d: Camera2D) -> void:
 		_build_floor_doodads(map_data, grid)
 	if _voxel:
 		_build_voxel_caps(map_data, grid)
-	_build_border(map_data, grid)
+	_build_abyss(map_data, grid)
+	if not grid.open_edge:
+		_build_border(map_data, grid)
 	_fire_voxels = preload("res://scripts/arena/arena_fire_voxels.gd").new()
 	add_child(_fire_voxels)
 	cam = Camera3D.new()
@@ -141,10 +143,13 @@ func _build_floor(map_data: Dictionary, grid: ArenaGrid) -> void:
 	var t := grid.tile
 	var floor_col: Color = map_data.get("floor", Color(0.4, 0.6, 0.3))
 	var mat := ArenaTextures.make_floor_material(_tex_kind(map_data, "floor_tex", "grass"), floor_col, t)
-	var mmi := _voxel_multimesh(grid.width * grid.height, Vector3(t, 10.0, t), mat)
+	var mmi := _voxel_multimesh(grid.width * grid.height - grid.holes.size(), Vector3(t, 10.0, t), mat)
 	var i := 0
 	for y in range(grid.height):
 		for x in range(grid.width):
+			# Löcher: kein Boden, darunter sieht man den Abgrund-Hintergrund.
+			if grid.holes.has(Vector2i(x, y)):
+				continue
 			var xf := Transform3D(Basis(), Vector3((x + 0.5) * t, -5.0, (y + 0.5) * t))
 			mmi.multimesh.set_instance_transform(i, xf)
 			# Die Farbvariation macht das Bodenmaterial (weich, ohne Raster).
@@ -294,7 +299,7 @@ func _build_voxel_caps(map_data: Dictionary, grid: ArenaGrid) -> void:
 	add_child(mmi)
 
 func _cell_occupied(grid: ArenaGrid, cell: Vector2i) -> bool:
-	return grid.blocks.has(cell) or grid.terrain.has(cell) or grid.ramps.has(cell) or grid.stege.has(cell) or grid.destructible.has(cell) or grid.segment_cells.has(cell)
+	return grid.holes.has(cell) or grid.blocks.has(cell) or grid.terrain.has(cell) or grid.ramps.has(cell) or grid.stege.has(cell) or grid.destructible.has(cell) or grid.segment_cells.has(cell)
 
 ## Quader mit Fußpunkt base, gedreht um rot, Größe size. Im Voxel-Stil
 ## ohne Drehung und auf ein Würfelraster gerastet (alles achsenparallel).
@@ -620,6 +625,113 @@ func _build_segments(grid: ArenaGrid, wall_mat: Material) -> void:
 			mi.rotation.y = -angle
 			add_child(mi)
 
+## Löcher und offener Rand: Felskante unter jeder Randkachel (die Insel
+## hat sichtbar Tiefe), eine schmale Steinkante oben als Lochkachel und der
+## Parallax-Hintergrund (Lava, Wolken, Weltraum) hinter dem 3D-Bild.
+# Felskante unter Randkacheln: am Inselrand und an großen Löchern tiefer,
+# an kleinen Löchern flach, damit man den Abgrund darunter noch sieht.
+const ABYSS_CLIFF_DEEP: Array = [30.0, 30.0, 30.0]
+const ABYSS_CLIFF_SHALLOW: Array = [18.0, 18.0]
+const ABYSS_SMALL_HOLE: int = 40
+func _build_abyss(map_data: Dictionary, grid: ArenaGrid) -> void:
+	var kind := ArenaMaps.abyss_kind(map_data)
+	if kind.is_empty():
+		return
+	var t := grid.tile
+	# Unterseite: von oben hell nach unten dunkel, über Lava glühend warm.
+	var deep := Color(1.0, 0.42, 0.12) if kind == "lava" else (Color(0.8, 0.86, 1.0) if kind == "clouds" else Color(0.12, 0.12, 0.22))
+	var cliffs: Array = []
+	var lips: Array = []
+	var dirs := [Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0)]
+	var big := _big_holes(grid)
+	for y in range(grid.height):
+		for x in range(grid.width):
+			var cell := Vector2i(x, y)
+			if grid.holes.has(cell):
+				continue
+			var rim := false
+			var deep_rim := false
+			for d in dirs:
+				if not grid.is_hole(cell + d):
+					continue
+				rim = true
+				if not grid.in_bounds(cell + d) or big.has(cell + d):
+					deep_rim = true
+				# Steinkante oben an der Lochseite (die "Lochkachel").
+				var dv := Vector2(d)
+				var c := (Vector2(cell) + Vector2(0.5, 0.5) + dv * 0.42) * t
+				var size := Vector3(t, 3.0, 5.0) if d.y != 0 else Vector3(5.0, 3.0, t)
+				lips.append([Vector3(c.x, 1.5, c.y), size])
+			if not rim:
+				continue
+			var layers: Array = ABYSS_CLIFF_DEEP if deep_rim else ABYSS_CLIFF_SHALLOW
+			var y0 := -10.0
+			for k in range(layers.size()):
+				var lh: float = layers[k]
+				var f := float(k + 1) / float(layers.size())
+				var col := Color(0.88, 0.88, 0.88).lerp(deep, f * 0.6)
+				if kind != "lava":
+					col = col.darkened(f * 0.4)
+				cliffs.append([Vector3((x + 0.5) * t, y0 - lh * 0.5, (y + 0.5) * t), Vector3(t, lh, t), col])
+				y0 -= lh
+	var cliff_mat := _cliff_material(map_data, grid)
+	if not cliffs.is_empty():
+		var mmi := _voxel_multimesh(cliffs.size(), Vector3.ONE, cliff_mat)
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for i in range(cliffs.size()):
+			var c: Color = cliffs[i][2]
+			mmi_set_box(mmi, i, cliffs[i][0], cliffs[i][1], c * _tint(1.0, 0.05))
+		add_child(mmi)
+	if not lips.is_empty():
+		var lip_mmi := _voxel_multimesh(lips.size(), Vector3.ONE, cliff_mat)
+		for i in range(lips.size()):
+			mmi_set_box(lip_mmi, i, lips[i][0], lips[i][1], Color(1.15, 1.12, 1.08))
+		add_child(lip_mmi)
+	var bg: CanvasLayer = preload("res://scripts/arena/arena_abyss_bg.gd").new()
+	bg.name = "AbyssBackground"
+	add_child(bg)
+	bg.setup(kind, camera_2d)
+	if _env != null:
+		_env.background_mode = Environment.BG_CANVAS
+		_env.background_canvas_max_layer = bg.layer
+		if kind == "lava":
+			_env.ambient_light_color = Color(0.95, 0.72, 0.62)
+		elif kind == "clouds":
+			_env.ambient_light_color = Color(0.78, 0.84, 1.0)
+			_env.ambient_light_energy = 0.8
+
+## Lochzellen, die zu einem großen Loch gehören (am Kartenrand oder mehr als
+## ABYSS_SMALL_HOLE Zellen). Kleine Löcher bekommen nur eine flache Kante.
+func _big_holes(grid: ArenaGrid) -> Dictionary:
+	var big := {}
+	var seen := {}
+	for start in grid.holes.keys():
+		if seen.has(start):
+			continue
+		var comp: Array[Vector2i] = [start]
+		seen[start] = true
+		var edge := false
+		var head := 0
+		while head < comp.size():
+			var c: Vector2i = comp[head]
+			head += 1
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var n: Vector2i = c + d
+				if not grid.in_bounds(n):
+					edge = true
+					continue
+				if grid.holes.has(n) and not seen.has(n):
+					seen[n] = true
+					comp.append(n)
+		if (edge and grid.open_edge) or comp.size() > ABYSS_SMALL_HOLE:
+			for c in comp:
+				big[c] = true
+	return big
+
+func mmi_set_box(mmi: MultiMeshInstance3D, i: int, pos: Vector3, size: Vector3, col: Color) -> void:
+	mmi.multimesh.set_instance_transform(i, Transform3D(Basis().scaled(size), pos))
+	mmi.multimesh.set_instance_color(i, col)
+
 func _build_border(map_data: Dictionary, grid: ArenaGrid) -> void:
 	# Randmauer als Rahmen. Im Süden (zur Kamera hin) flach, damit sie
 	# niemanden verdeckt.
@@ -873,7 +985,8 @@ func _sync_players(delta: float) -> void:
 		pig.animate(delta, p.velocity.length() > 30.0, not p.arena_grounded, p.modulate.a, p.velocity, pig.rotation.y, p.arena_vz)
 		var shadow_node := pig.get_meta("shadow") as MeshInstance3D
 		if shadow_node:
-			shadow_node.visible = pig.visible
+			shadow_node.visible = pig.visible and not (ArenaMode.grid != null and ArenaMode.grid.hole_at(pos) \
+					and ArenaMode.grid.support_height(pos, maxf(z, 0.0), Vector2(8, 8), 0.5) <= 0.0)
 			var ground := 0.0
 			if ArenaMode.grid:
 				ground = ArenaMode.grid.support_height(pos, z, Vector2(8, 8), 0.5)

@@ -39,7 +39,10 @@ const PALETTE := [
 	["T", "Erhöhung 3", Color(0.76, 0.84, 0.48), "Gelände 3 Schichten (Rampe nötig)"],
 	["=", "Steg", Color(0.62, 0.42, 0.22), "Holzsteg auf Höhe 3, darunter frei"],
 	["R", "Rampe", Color(0.70, 0.66, 0.50), "Reihe in Steigrichtung, von Boden/Stufe zur Erhöhung"],
+	["o", "Loch", Color(0.06, 0.05, 0.10), "Abgrund: wer hineinfällt oder gestoßen wird, stürzt ab. Über 1 Kachel kann man springen"],
 ]
+# Kartenrand: Mauer oder offener Rand mit Abgrund-Hintergrund (ArenaMaps "abyss").
+const EDGE_ITEMS := [["", "Mauer"], ["lava", "Offen: Lava"], ["clouds", "Offen: Wolken"], ["space", "Offen: Weltraum"]]
 const WALL_HEIGHTS := [["#", "hoch"], ["H", "halb"], ["c", "niedrig"]]
 const THEMES := [
 	["Wiese", "arena_steppe"], ["Pflaster", "arena_marktplatz"], ["Canyon", "arena_canyon"],
@@ -98,6 +101,7 @@ var _w_spin: SpinBox
 var _h_spin: SpinBox
 var _pool_check: CheckBox
 var _floor_tex_opt: OptionButton
+var _edge_opt: OptionButton
 var _wall_tex_opt: OptionButton
 var _floor_col: ColorPickerButton
 var _wall_col: ColorPickerButton
@@ -589,6 +593,11 @@ func _reachable(grid: ArenaGrid, start: Vector2i) -> Dictionary:
 		head += 1
 		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			var n: Vector2i = c + d
+			# Loch von einer Kachel: drüberspringen.
+			if grid.is_hole(n):
+				n += d
+				if grid.is_hole(n):
+					continue
 			if height.has(n):
 				continue
 			var nz := grid.reach_height(n, float(height[c]), ArenaBot.JUMPABLE_TOP)
@@ -770,6 +779,22 @@ func _build_ui() -> void:
 	tex_row.add_child(_floor_tex_opt)
 	tex_row.add_child(_small_label("Mauer"))
 	tex_row.add_child(_wall_tex_opt)
+	var edge_row := HBoxContainer.new()
+	side.add_child(edge_row)
+	var edge_names: Array = []
+	for e in EDGE_ITEMS:
+		edge_names.append(e[1])
+	_edge_opt = _option(edge_names, func(i):
+		if str(EDGE_ITEMS[i][0]).is_empty():
+			meta.erase("abyss")
+		else:
+			meta["abyss"] = EDGE_ITEMS[i][0]
+		_dirty = true
+		_canvas.queue_redraw()
+	)
+	_edge_opt.tooltip_text = "Offener Rand: keine Randmauer, außerhalb der Karte ist Abgrund. Der Hintergrund ist auch unter Löchern zu sehen."
+	edge_row.add_child(_small_label("Rand"))
+	edge_row.add_child(_edge_opt)
 	var col_row := HBoxContainer.new()
 	side.add_child(col_row)
 	_floor_col = ColorPickerButton.new()
@@ -991,6 +1016,11 @@ func _sync_controls() -> void:
 	_pool_check.set_pressed_no_signal(bool(meta.get("in_pool", false)))
 	_floor_tex_opt.select(maxi(0, FLOOR_TEXES.find(str(meta.get("floor_tex", "grass")))))
 	_wall_tex_opt.select(maxi(0, WALL_TEXES.find(str(meta.get("wall_tex", "brick")))))
+	var edge_i := 0
+	for i in range(EDGE_ITEMS.size()):
+		if EDGE_ITEMS[i][0] == str(meta.get("abyss", "")):
+			edge_i = i
+	_edge_opt.select(edge_i)
 	_floor_col.color = meta.get("floor", Color(0.4, 0.6, 0.3))
 	_wall_col.color = meta.get("wall", Color(0.6, 0.6, 0.6))
 	_race_check.set_pressed_no_signal(bool(meta.get("race", false)))

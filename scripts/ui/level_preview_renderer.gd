@@ -148,6 +148,12 @@ func _render_map(map_id: String) -> Texture2D:
 const ARENA_CRATE: Color = Color(0.85, 0.55, 0.22)
 const ARENA_BRIDGE: Color = Color(0.62, 0.42, 0.22)
 const ARENA_SPAWN: Color = Color(0.25, 0.85, 0.95)
+# Löcher/offener Rand: Farbe des Abgrunds (ArenaMaps.abyss_kind).
+const ABYSS_COLORS: Dictionary = {
+	"lava": Color(0.85, 0.28, 0.06),
+	"clouds": Color(0.62, 0.78, 0.95),
+	"space": Color(0.05, 0.04, 0.12),
+}
 
 static func _map_color(data: Dictionary, key: String, fallback: Color) -> Color:
 	var v: Variant = data.get(key, null)
@@ -179,6 +185,9 @@ static func render_arena_map(map_id: String) -> Texture2D:
 	var image := Image.create(RENDER_SIZE.x, RENDER_SIZE.y, false, Image.FORMAT_RGBA8)
 	image.fill(BACKGROUND_COLOR)
 	var border := cell >= 4
+	var abyss_c := ABYSS_COLORS.get(ArenaMaps.abyss_kind(data), BACKGROUND_COLOR) as Color
+	if ArenaMaps.has_open_edge(data):
+		image.fill(abyss_c)
 	for y in range(h):
 		var row := str(rows[y])
 		for x in range(w):
@@ -204,7 +213,9 @@ static func render_arena_map(map_id: String) -> Texture2D:
 					col = ARENA_BRIDGE
 				">", "<", "^", "v":
 					col = cliff_c.lightened(0.2)
-				_:
+				"o":
+					raised = false
+					col = abyss_c
 					raised = false
 					if (x + y) % 2 == 0:
 						col = floor_c.darkened(0.06)
