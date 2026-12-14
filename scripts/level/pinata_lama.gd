@@ -27,6 +27,123 @@ var _net_target: Vector2 = Vector2.INF
 var _net_age: float = 0.0
 const NET_EXTRAPOLATE_MAX: float = 0.25
 
+# --- Flächen-Treffer ---
+# Player._opponents_within liefert das Lama mit (wie Horden-Gegner), damit
+# Explosionen, Fähigkeiten, Ultis und Element-Reaktionen es treffen. Dafür
+# braucht es dieselben Felder und Methoden wie HordeEnemy. Das Lama stirbt
+# nie, Statuseffekte außer Brand/Gift wirken nicht.
+const HIT_RADIUS: float = 16.0
+var radius: float = HIT_RADIUS
+var team_id: int = 99
+var player_index: int = 0
+var is_bot: bool = true
+var is_dead: bool = false
+var is_boss: bool = false
+var is_blocking: bool = false
+var is_invulnerable: bool = false
+var max_health: float = 100.0
+var current_health: float = 100.0
+var current_shield: float = 0.0
+var aim_direction: Vector2 = Vector2.RIGHT
+var arena_z: float = 0.0
+var knockback_timer: float = 0.0
+var wall_slam_damage: float = 0.0
+var wall_slam_shield: float = 0.0
+var wall_slam_source = null
+var melee_wall_stun_timer: float = 0.0
+var melee_wall_stun_duration: float = 0.0
+var heal_block_timer: float = 0.0
+var mark_timer: float = 0.0
+var mark_source = null
+var last_damage_source = null
+var stun_timer: float = 0.0
+var freeze_timer: float = 0.0
+var poison_ticks_left: int = 0
+var poison_damage_per_tick: float = 0.0
+var burn_ticks_left: int = 0
+var burn_damage_per_tick: float = 0.0
+var _poison_t: float = 0.0
+var _burn_t: float = 0.0
+var _poison_credit = null
+var _burn_credit = null
+
+func is_alive() -> bool:
+	return visible and not is_replica and is_inside_tree()
+
+func apply_stun(_duration: float, _source = null) -> void:
+	pass
+
+func apply_freeze(_duration: float, _source = null) -> void:
+	pass
+
+func apply_slow(_mult: float, _duration: float) -> void:
+	pass
+
+func apply_time_slow(_mult: float, _duration: float) -> void:
+	pass
+
+func apply_knockback(force: Vector2) -> void:
+	velocity += force * 0.4
+
+func apply_poison(stacks: int, damage_per_tick: float = 4.0, source = null, credit = null) -> void:
+	var who = source if is_instance_valid(source) and source is Player else credit
+	if is_instance_valid(who) and who is Player:
+		_poison_credit = who
+	poison_damage_per_tick = maxf(poison_damage_per_tick, damage_per_tick)
+	poison_ticks_left = maxi(poison_ticks_left, stacks)
+
+func apply_burn(stacks: int, damage_per_tick: float = 5.0, source = null, credit = null) -> void:
+	var who = source if is_instance_valid(source) and source is Player else credit
+	if is_instance_valid(who) and who is Player:
+		_burn_credit = who
+	burn_damage_per_tick = maxf(burn_damage_per_tick, damage_per_tick)
+	burn_ticks_left = maxi(burn_ticks_left, stacks)
+
+func is_poisoned() -> bool:
+	return poison_ticks_left > 0
+
+func is_time_frozen() -> bool:
+	return false
+
+func is_invisible() -> bool:
+	return false
+
+func is_reviving() -> bool:
+	return false
+
+func get_lure_target() -> Node2D:
+	return self
+
+func heal(_amount: float) -> void:
+	pass
+
+func haste(_duration: float) -> void:
+	pass
+
+# Brand/Gift ticken wie bei Ebern und zählen für den, der sie gesetzt hat.
+func _tick_dots(delta: float) -> void:
+	if poison_ticks_left > 0:
+		_poison_t += delta
+		if _poison_t >= Player.POISON_TICK_INTERVAL:
+			_poison_t = 0.0
+			poison_ticks_left -= 1
+			_dot_hit(poison_damage_per_tick, _poison_credit)
+			if poison_ticks_left <= 0:
+				poison_damage_per_tick = 0.0
+	if burn_ticks_left > 0:
+		_burn_t += delta
+		if _burn_t >= Player.BURN_TICK_INTERVAL:
+			_burn_t = 0.0
+			burn_ticks_left -= 1
+			_dot_hit(burn_damage_per_tick, _burn_credit)
+			if burn_ticks_left <= 0:
+				burn_damage_per_tick = 0.0
+
+func _dot_hit(amount: float, credit) -> void:
+	if amount <= 0.0:
+		return
+	take_damage(amount, Vector2.ZERO, credit if is_instance_valid(credit) else null)
+
 func get_network_state() -> Dictionary:
 	return {
 		"pos": global_position,
@@ -89,6 +206,7 @@ func _physics_process(delta: float) -> void:
 			global_position = global_position.lerp(_net_target, minf(1.0, delta * 15.0))
 		queue_redraw()
 		return
+	_tick_dots(delta)
 	_hop_timer -= delta
 	_flee_lock_timer = maxf(0.0, _flee_lock_timer - delta)
 	_update_flee_direction()

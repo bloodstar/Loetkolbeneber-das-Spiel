@@ -91,7 +91,7 @@ func _pick_target() -> Node2D:
 	var best: Node2D = null
 	var best_score := INF
 	var aim := owner_player.aim_direction.normalized()
-	for node in owner_player._opponents_within(global_position, TARGET_RANGE):
+	for node in owner_player._opponents_within(global_position, TARGET_RANGE, false):
 		if node is Player and (node as Player).is_stealthed():
 			continue
 		var to: Vector2 = node.global_position - global_position

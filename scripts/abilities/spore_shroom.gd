@@ -55,7 +55,7 @@ func _physics_process(delta: float) -> void:
 			owner_player.spore_shroom_bounce()
 	if not _armed:
 		return
-	if not owner_player._opponents_within(global_position, trigger_radius).is_empty():
+	if not owner_player._opponents_within(global_position, trigger_radius, false).is_empty():
 		pop()
 		return
 	for b in get_tree().get_nodes_in_group("bullet"):

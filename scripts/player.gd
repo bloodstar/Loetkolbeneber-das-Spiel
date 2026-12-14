@@ -3711,7 +3711,7 @@ func _spawn_spore_cloud(pos: Vector2, radius: float, duration: float, dps: float
 
 # Liefert alle lebenden Gegner im Umkreis. Wichtig fÃƒÂ¼r FFA-Runden mit bis zu 6
 # Spielern, damit FlÃƒÂ¤chenfÃƒÂ¤higkeiten nicht nur den ersten Gegner treffen.
-func _opponents_within(pos: Vector2, radius: float) -> Array:
+func _opponents_within(pos: Vector2, radius: float, include_pinata: bool = true) -> Array:
 	var result: Array = []
 	for p in get_tree().get_nodes_in_group("player"):
 		if p == self or not is_instance_valid(p) or p.current_health <= 0.0:
@@ -3725,6 +3725,14 @@ func _opponents_within(pos: Vector2, radius: float) -> Array:
 			var e := node as HordeEnemy
 			if e != null and e.is_alive() and not e.is_replica and pos.distance_to(e.global_position) <= radius + e.radius:
 				result.append(e)
+	# Piñata-Lama (Modifier): Flächenschaden trifft es wie einen Gegner und
+	# zählt für die Extrakarte. Zielsuchen (Fledermaus, Blutgeschoss) übergeben
+	# include_pinata = false, damit sie nicht dem Lama hinterherfliegen.
+	if include_pinata:
+		for lama in get_tree().get_nodes_in_group("pinata"):
+			if lama is PinataLama and lama.is_alive() \
+					and pos.distance_to(lama.get_hit_center()) <= radius + lama.radius:
+				result.append(lama)
 	return result
 
 # --- Nova: SingularitÃƒÂ¤t ---
@@ -7302,25 +7310,6 @@ func _trigger_kamikaze() -> void:
 		var zone := mini(int(k * 3.0), 2)
 		Player.deal_side_damage_with_cause(p, max_health * MARTYR_ZONE_DAMAGE[zone],
 				dir * MARTYR_KNOCKBACK * lerpf(1.0, 0.6, k), self, "card:kamikaze")
-	_martyr_hit_pinatas(pos)
-
-# Piñata-Lama (Modifier): Die Schockwelle trifft es wie einen Gegner, gleiche
-# Zonen, Schaden zählt für die Extrakarte des Zünders.
-func _martyr_hit_pinatas(pos: Vector2) -> void:
-	for lama in get_tree().get_nodes_in_group("pinata"):
-		if not is_instance_valid(lama) or not lama.visible or not lama.has_method("take_damage"):
-			continue
-		var center: Vector2 = lama.get_hit_center() if lama.has_method("get_hit_center") else lama.global_position
-		var dist := pos.distance_to(center)
-		if dist > MARTYR_RADIUS + PINATA_HIT_RADIUS:
-			continue
-		var k := clampf(dist / MARTYR_RADIUS, 0.0, 1.0)
-		var dir: Vector2 = (center - pos).normalized()
-		if dir == Vector2.ZERO:
-			dir = Vector2.UP
-		var zone := mini(int(k * 3.0), 2)
-		lama.take_damage(max_health * MARTYR_ZONE_DAMAGE[zone],
-				dir * MARTYR_KNOCKBACK * lerpf(1.0, 0.6, k), self)
 
 # Gummiwand: Dash und Raketensprung enden bei Kontakt, sonst überschreiben sie
 # jeden Frame den Rückstoß und man rutscht durch. Der Sprung zündet seinen
