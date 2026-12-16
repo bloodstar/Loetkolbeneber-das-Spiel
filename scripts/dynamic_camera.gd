@@ -367,8 +367,10 @@ func _process(delta: float) -> void:
 			target_center = Vector2(scroll.center_x, scroll.map_px.y * 0.5 - 18.0)
 			target_zoom = scroll.camera_zoom(screen_size)
 	if ArenaMode.active:
-		target_center = _arena_clamp_center(target_center, target_zoom)
-		target_center = _arena_clamp_center(target_center + _look, target_zoom)
+		# Vorausblick nach der Klemmung: wirkt so auch auf Karten, die ganz ins
+		# Bild passen, und am Kartenrand. Die Verschiebung der 3D-Kamera gibt
+		# Säulen und Wänden Parallaxe und damit mehr Tiefengefühl.
+		target_center = _arena_clamp_center(target_center, target_zoom) + _look
 
 	var intro_running := _intro_active and is_instance_valid(_intro_focus)
 	if _intro_active and not intro_running:
