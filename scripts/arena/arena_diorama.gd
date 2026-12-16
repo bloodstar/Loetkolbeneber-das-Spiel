@@ -28,6 +28,11 @@ var _lights: Array[OmniLight3D] = []
 var _time: float = 0.0
 var _order: Array[Vector2i] = []
 var _idx: int = 0
+var _grid: ArenaGrid = null
+# Einschläge zur Laufzeit (älteste werden entfernt).
+const MAX_SCARS: int = 70
+var _scars: Array[Node3D] = []
+var _scar_mat: StandardMaterial3D = null
 
 static func enabled() -> bool:
 	return ArenaTextures.voxel_mode()
@@ -47,6 +52,8 @@ func build(map_data: Dictionary, grid: ArenaGrid, floor_mat: Material, env: Envi
 	_build_battle_marks(grid, kind, floor_col)
 	_flush_parts()
 	_build_fires()
+	_grid = grid
+	add_to_group("battle_scars")
 
 # ------------------------------------------------------------------ Insel
 
@@ -478,3 +485,73 @@ func _process(delta: float) -> void:
 	for i in range(_lights.size()):
 		var f := 0.85 + 0.1 * sin(_time * 11.0 + i * 1.7) + 0.08 * sin(_time * 23.0 + i * 3.1)
 		_lights[i].light_energy = 2.2 * f
+
+# ------------------------------------------------------------------ Einschläge
+
+func _floor_free(x: float, z: float) -> bool:
+	if _grid == null:
+		return false
+	var c := Vector2i(floori(x / _t), floori(z / _t))
+	if not _grid.in_bounds(c):
+		return false
+	return not (_grid.blocks.has(c) or _grid.terrain.has(c) or _grid.holes.has(c) or _grid.destructible.has(c) \
+			or _grid.stege.has(c) or _grid.segment_cells.has(c) or _grid.ramps.has(c))
+
+## Krater und Ruß an einer Explosion (aus NetFx, Gruppe "battle_scars").
+## Nur auf freiem Boden; nichts davon hat Kollision.
+func add_scar(pos: Vector2, radius: float) -> void:
+	if _grid == null:
+		return
+	var r := clampf(radius * 0.75, 12.0, 70.0)
+	var g := _g
+	var cells := int(ceil(r / g))
+	var list: Array = []
+	var cx := snappedf(pos.x, g)
+	var cz := snappedf(pos.y, g)
+	for iz in range(-cells, cells + 1):
+		for ix in range(-cells, cells + 1):
+			var q := Vector2(ix * g, iz * g)
+			var d := q.length() / r
+			if d > 1.0:
+				continue
+			var x := cx + q.x
+			var z := cz + q.y
+			if not _floor_free(x, z):
+				continue
+			if d > 0.55 and _rng.randf() < (d - 0.55) * 1.6:
+				continue
+			var inner := d < 0.4 and r > 20.0
+			var col := Color(0.14, 0.13, 0.12) if inner else Color(0.2, 0.18, 0.16).lerp(Color(0.36, 0.32, 0.27), d)
+			var h := 1.0 + _rng.randf() * 0.4
+			if not inner and d > 0.6 and _rng.randf() < 0.25:
+				h = _rng.randf_range(2.0, 3.5)
+				col = Color("6b5440")
+			list.append([Vector3(x, h * 0.5 + 0.3, z), Vector3(g, h, g), col])
+	if list.is_empty():
+		return
+	if _scar_mat == null:
+		_scar_mat = StandardMaterial3D.new()
+		_scar_mat.vertex_color_use_as_albedo = true
+		_scar_mat.vertex_color_is_srgb = true
+		_scar_mat.roughness = 1.0
+		_scar_mat.albedo_texture = ArenaTextures.voxel_face()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	mm.mesh = box
+	mm.instance_count = list.size()
+	for i in range(list.size()):
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(list[i][1]), list[i][0]))
+		mm.set_instance_color(i, list[i][2])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = _scar_mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+	_scars.append(mmi)
+	while _scars.size() > MAX_SCARS:
+		var old: Node3D = _scars.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
