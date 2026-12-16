@@ -46,6 +46,12 @@ static func play(parent: Node, fx: String, args: Dictionary) -> void:
 	var snd = args.get("snd", null)
 	if snd is Array and snd.size() >= 3:
 		SoundManager.play_sound(str(snd[0]), float(snd[1]), float(snd[2]))
+	# Explosionen hinterlassen Krater und Ruß (Schlachtfeld-Optik im
+	# Voxel-Stil, Arena und Seitenansicht). Läuft auf Host und Clients.
+	if fx == "ring" and snd is Array and snd.size() >= 1 and str(snd[0]).begins_with("explosion"):
+		var scar_r := float(args.get("s1", 4.0)) * FX_BURST.BASE_RADIUS
+		for n in parent.get_tree().get_nodes_in_group("battle_scars"):
+			n.add_scar(args.get("p", Vector2.ZERO), scar_r)
 	var shake := float(args.get("shake", 0.0))
 	if shake > 0.0:
 		# "ss": Wackeln nur für diesen Slot (Treffer am eigenen Charakter).

@@ -56,6 +56,15 @@ var _kill_cam_from_pos: Vector2 = Vector2.ZERO
 var _kill_cam_from_zoom: float = 1.0
 
 # Screen Shake
+# Vorausblick: Die Kamera schiebt sich ein Stück in Richtung Mauszeiger
+# (Fadenkreuz), weich nachgezogen. Nur wenn genau ein Mensch an diesem
+# Bildschirm spielt; bei geteiltem Bildschirm würde sie hin und her ziehen.
+@export var look_ahead_strength: float = 0.28
+# Höchstens dieser Anteil der sichtbaren Bildbreite bzw. -höhe.
+@export var look_ahead_max: float = 0.16
+@export var look_ahead_speed: float = 4.0
+var _look: Vector2 = Vector2.ZERO
+
 var trauma: float = 0.0
 var trauma_decay: float = 2.5
 var max_offset: Vector2 = Vector2(16.0, 16.0)
@@ -307,6 +316,7 @@ func _process(delta: float) -> void:
 	if targets.is_empty():
 		return
 	var active := _active_targets()
+	_update_look_ahead(real_delta)
 	
 	# Midpoint calculation
 	var bounds = Rect2(active[0].global_position, Vector2.ZERO)
@@ -338,7 +348,9 @@ func _process(delta: float) -> void:
 					own = own.expand(t.global_position)
 			if own_found:
 				target_center = own.get_center()
-		target_center = _big_map_clamp_center(target_center, target_zoom, screen_size)
+		target_center = _big_map_clamp_center(target_center + _look, target_zoom, screen_size)
+	elif not ArenaMode.active:
+		target_center += _look
 	# Autoscroll: Die Kamera fährt mit dem Streckenfenster, nicht mit den Spielern.
 	var scroll := AutoScroll.current
 	if scroll != null and is_instance_valid(scroll):
@@ -348,7 +360,7 @@ func _process(delta: float) -> void:
 			target_center = Vector2(scroll.center_x, scroll.map_px.y * 0.5 - 18.0)
 			target_zoom = scroll.camera_zoom(screen_size)
 	if ArenaMode.active:
-		target_center = _arena_clamp_center(target_center, target_zoom)
+		target_center = _arena_clamp_center(target_center + _look, target_zoom)
 
 	var intro_running := _intro_active and is_instance_valid(_intro_focus)
 	if _intro_active and not intro_running:
@@ -369,6 +381,26 @@ func _process(delta: float) -> void:
 	
 	_apply_shake(real_delta)
 	_apply_arena_squash()
+
+## Vorausblick Richtung Mauszeiger (siehe look_ahead_strength). Gerechnet aus
+## dem Abstand des Zeigers zur Bildmitte in Bildschirm-Pixeln, damit die
+## Kamerabewegung nicht auf sich selbst zurückwirkt.
+func _update_look_ahead(real_delta: float) -> void:
+	var want := Vector2.ZERO
+	if look_ahead_strength > 0.0 and focus_targets.size() == 1 and not Global.is_spectator \
+			and AutoScroll.current == null and not _intro_active:
+		var p := focus_targets[0]
+		if is_instance_valid(p) and p.visible and targets.has(p) and not bool(p.get("is_dead")) \
+				and DisplayServer.window_is_focused():
+			var vp := get_viewport()
+			var screen := vp.get_visible_rect().size
+			var rel := vp.get_mouse_position() - screen * 0.5
+			var z := maxf(zoom.x, 0.01)
+			var world := Vector2(rel.x / z, rel.y / maxf(zoom.y, 0.01))
+			var lim := Vector2(screen.x / z, screen.y / maxf(zoom.y, 0.01)) * look_ahead_max
+			want = Vector2(clampf(world.x * look_ahead_strength, -lim.x, lim.x),
+				clampf(world.y * look_ahead_strength, -lim.y, lim.y))
+	_look = _look.lerp(want, minf(1.0, look_ahead_speed * real_delta))
 
 ## Untergrenze des Zooms. Große Karten ohne Scrollen (z. B. die doppelt
 ## großen Sonnentempel/Serverhaus, 88 x 50) passen bei min_zoom nicht ganz ins

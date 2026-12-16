@@ -64,7 +64,45 @@ const DOODADS: Dictionary = {
 	],
 }
 
+# Schlachtfeld-Deko im Voxel-Stil (statt eines Teils der Natur-Doodads).
+# t/T Rinde, a/A Sandsack, x/X Stahl, n Rost, e/E Fass, q Messing.
+const WAR_DOODADS: Array = [
+	["t.....t.", ".t...t..", "..t.tt.t", "t..tt.t.", ".t.tt...", "..ttt...", "...tt...", "...tt..t", "...ttTt.", "...tT...", "...TT...", "...TT...", "...TT...", "..TTTt..", ".TTtTTt."],
+	["..t..", "t.t.t", ".ttt.", "..tt.", "..TT.", "..TT.", ".TTTt"],
+	["...aAa....", "..aAaAaA..", ".aAaAaAaA.", "aAaAaAaAaA", "AaAaAaAaAa"],
+	["X.....X", ".x...x.", "..X.X..", "...X...", "..n.x..", ".x...X.", "X.....n"],
+	[".eeee.", "EeeeeE", ".eeee.", ".kkkk.", "EeeeeE", ".eeee.", "EeeeeE"],
+	["q..q.q", "dqdqdd"],
+]
+const WAR_BARREL: int = 4
+# Anteil der Doodads, der im Voxel-Stil zu Schlachtfeld-Deko wird.
+const WAR_SHARE: float = 0.55
+
 var _rects: Array = [] # [Rect2, Color]
+var _fires: Array = [] # Vector2 (Oberkante brennender Fässer)
+var _solid: Dictionary = {}
+var _tile: float = 36.0
+var _map_w: int = 0
+var _map_h: int = 0
+var _scars: _ScarLayer = null
+
+## Ruß und Krater (Einschläge, Schlachtfeld-Spuren) über den Kacheln.
+class _ScarLayer extends Node2D:
+	var cells: Dictionary = {} # Vector2i (Zelle à size px) -> Color
+	var order: Array[Vector2i] = []
+	var size: float = 6.0
+	const MAX_CELLS: int = 9000
+	func put(k: Vector2i, c: Color) -> void:
+		if not cells.has(k):
+			order.append(k)
+		cells[k] = c
+	func trim() -> void:
+		while order.size() > MAX_CELLS:
+			cells.erase(order.pop_front())
+	func _draw() -> void:
+		for k in order:
+			if cells.has(k):
+				draw_rect(Rect2(Vector2(k) * size, Vector2(size, size)), cells[k])
 var _shadow: Node2D = null
 
 class _ShadowLayer extends Node2D:
@@ -98,6 +136,10 @@ func _colors(biome: String, rng: RandomNumberGenerator) -> Dictionary:
 		"B": [Color("ffd84a"), Color("7fd6ff"), Color("ff7fa8"), Color("b6f08a")][rng.randi() % 4],
 		"m": Color("4b5670"), "M": Color("6a7894"), "o": Color("c25a1c"), "O": Color("ffb03a"),
 		"L": [Color("4de8ff"), Color("ff5cc4"), Color("b6ff5a")][rng.randi() % 3],
+		"t": Color("3e2e22"), "T": Color("57412f"), "a": Color("a08a5e"), "A": Color("bba371"),
+		"x": Color("55585c"), "X": Color("6c7075"), "n": Color("7a4a2e"),
+		"e": [Color("4f5a3a"), Color("6a3a2a"), Color("4a4e55")][rng.randi() % 3], "E": Color("2e2a27"),
+		"q": Color("d9a63c"),
 	}
 
 ## `solid`: feste Zellen, `blocked`: Zellen mit Objekten/Spezialblöcken (keine
@@ -144,10 +186,16 @@ func setup(biome: String, solid: Dictionary, blocked: Dictionary, map_w: int, ma
 					n += 1
 				for i in range(n):
 					var spr: Array = sprites[rng.randi() % sprites.size()]
+					var war_idx := -1
+					if voxel and rng.randf() < WAR_SHARE:
+						war_idx = rng.randi() % WAR_DOODADS.size()
+						spr = WAR_DOODADS[war_idx]
 					var cols := _colors(biome, rng)
 					var w := (spr[0] as String).length()
 					var tx := rng.randi_range(0, maxi(0, _n - w))
 					_stamp(spr, x0 + float(tx) * T, y0 + T, cols)
+					if war_idx == WAR_BARREL and rng.randf() < 0.4:
+						_fires.append(Vector2(x0 + (float(tx) + 2.5) * T, y0 + T - float(spr.size()) * T))
 		if bottom_free and cell.y < map_h - 1:
 			shadow_strips.append(Rect2(x0 + (6.0 if left_free else 0.0), y0 + tile, tile - (6.0 if left_free else 0.0) - (6.0 if right_free else 0.0), tile * 0.55))
 			if not solid_at.call(cell.x, cell.y + 2) and rng.randf() < 0.6:
@@ -158,6 +206,25 @@ func setup(biome: String, solid: Dictionary, blocked: Dictionary, map_w: int, ma
 	_shadow.z_as_relative = false
 	_shadow.strips = shadow_strips
 	add_child(_shadow)
+	_solid = solid
+	_tile = tile
+	_map_w = map_w
+	_map_h = map_h
+	if voxel:
+		_scars = _ScarLayer.new()
+		_scars.size = T * 2.0
+		_scars.z_as_relative = false
+		_scars.z_index = 0
+		add_child(_scars)
+		add_to_group("battle_scars")
+		# Schon vorhandene Spuren früherer Gefechte.
+		var keys := solid.keys()
+		for i in range(clampi(keys.size() / 25, 2, 14)):
+			var cell: Vector2i = keys[rng.randi() % keys.size()]
+			if solid_at.call(cell.x, cell.y - 1):
+				continue
+			add_scar(Vector2((cell.x + rng.randf()) * tile, cell.y * tile), tile * rng.randf_range(0.5, 1.0), rng)
+		_build_war_fx(rng, solid_at)
 	queue_redraw()
 
 func _px(x: float, y: float, c: Color, w: float = 1.0, h: float = 1.0) -> void:
@@ -363,3 +430,127 @@ func _draw() -> void:
 			draw_rect(Rect2(pos + Vector2(0.0, T - line), Vector2(T, line)), c.darkened(0.3))
 		if not cells.has(k + Vector2i(1, 0)):
 			draw_rect(Rect2(pos + Vector2(T - line, 0.0), Vector2(line, T)), c.darkened(0.18))
+
+# ------------------------------------------------------------ Schlachtfeld
+
+## Ruß/Krater an einer Explosion (aus NetFx, Gruppe "battle_scars"): dunkle
+## Würfel auf allen festen Kacheln im Radius, zum Rand hin lückig.
+func add_scar(pos: Vector2, radius: float, rng: RandomNumberGenerator = null) -> void:
+	if _scars == null:
+		return
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.seed = hash(Vector2i(pos))
+	var s := _scars.size
+	var r := clampf(radius * 0.8, 10.0, 80.0)
+	var n := int(ceil(r / s))
+	var base := Vector2i(floori(pos.x / s), floori(pos.y / s))
+	for j in range(-n, n + 1):
+		for i in range(-n, n + 1):
+			var k := base + Vector2i(i, j)
+			var center := (Vector2(k) + Vector2(0.5, 0.5)) * s
+			var d := center.distance_to(pos) / r
+			if d > 1.0:
+				continue
+			var cell := Vector2i(floori(center.x / _tile), floori(center.y / _tile))
+			var spr = _solid.get(cell, null)
+			if spr == null or not is_instance_valid(spr) or not (spr as CanvasItem).visible:
+				continue
+			if d > 0.45 and rng.randf() < (d - 0.45) * 1.7:
+				continue
+			var a := lerpf(0.78, 0.35, d)
+			_scars.put(k, Color(0.1, 0.08, 0.07, a) if d < 0.5 else Color(0.18, 0.15, 0.12, a))
+	_scars.trim()
+	_scars.queue_redraw()
+
+func _build_war_fx(rng: RandomNumberGenerator, solid_at: Callable) -> void:
+	var level := int(GameSettings.get_graphics_value("effects"))
+	for p in _fires:
+		_fire_at(p, level, false)
+	# Ferne Rauchsäulen hinter dem Level (über Bodenstellen am Rand verteilt).
+	var keys := _solid.keys()
+	var columns := 0
+	for tries in range(40):
+		if columns >= (3 if level >= 1 else 1) or keys.is_empty():
+			break
+		var cell: Vector2i = keys[rng.randi() % keys.size()]
+		if solid_at.call(cell.x, cell.y - 1):
+			continue
+		_fire_at(Vector2((cell.x + 0.5) * _tile, cell.y * _tile), level, true)
+		columns += 1
+	if level >= 1:
+		var em := CPUParticles2D.new()
+		em.amount = 50 if level >= 2 else 25
+		em.lifetime = 7.0
+		em.preprocess = 7.0
+		em.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+		em.emission_rect_extents = Vector2(_map_w * _tile * 0.5, _map_h * _tile * 0.5)
+		em.position = Vector2(_map_w * _tile * 0.5, _map_h * _tile * 0.5)
+		em.direction = Vector2(0.3, -1)
+		em.spread = 30.0
+		em.gravity = Vector2(6, -4)
+		em.initial_velocity_min = 8.0
+		em.initial_velocity_max = 22.0
+		em.scale_amount_min = 2.0
+		em.scale_amount_max = 3.0
+		var ec := Gradient.new()
+		ec.set_color(0, Color(1.0, 0.75, 0.3, 0.0))
+		ec.set_color(1, Color(1.0, 0.35, 0.1, 0.0))
+		ec.add_point(0.15, Color(1.0, 0.7, 0.25, 0.9))
+		ec.add_point(0.8, Color(1.0, 0.4, 0.12, 0.7))
+		em.color_ramp = ec
+		em.z_as_relative = false
+		em.z_index = 3
+		add_child(em)
+
+## Feuer + Rauch. far = große, langsame Säule hinter dem Level.
+func _fire_at(p: Vector2, level: int, far: bool) -> void:
+	if not far:
+		var fire := CPUParticles2D.new()
+		fire.amount = 14
+		fire.lifetime = 0.6
+		fire.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+		fire.emission_rect_extents = Vector2(4, 1)
+		fire.direction = Vector2(0, -1)
+		fire.spread = 12.0
+		fire.gravity = Vector2(0, -30)
+		fire.initial_velocity_min = 16.0
+		fire.initial_velocity_max = 30.0
+		fire.scale_amount_min = 3.0
+		fire.scale_amount_max = 5.0
+		var fc := Gradient.new()
+		fc.set_color(0, Color(1.0, 0.92, 0.5, 1.0))
+		fc.set_color(1, Color(0.9, 0.25, 0.05, 0.0))
+		fc.add_point(0.45, Color(1.0, 0.55, 0.12, 1.0))
+		fire.color_ramp = fc
+		fire.position = p
+		fire.z_as_relative = false
+		fire.z_index = 1
+		add_child(fire)
+	var smoke := CPUParticles2D.new()
+	smoke.amount = (40 if far else 22) if level >= 1 else (16 if far else 10)
+	smoke.lifetime = 9.0 if far else 4.5
+	smoke.preprocess = smoke.lifetime
+	smoke.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	smoke.emission_rect_extents = Vector2(10 if far else 3, 2)
+	smoke.direction = Vector2(0.2, -1)
+	smoke.spread = 10.0
+	smoke.gravity = Vector2(10, -4) if far else Vector2(8, -3)
+	smoke.initial_velocity_min = 24.0 if far else 20.0
+	smoke.initial_velocity_max = 36.0 if far else 30.0
+	smoke.angular_velocity_min = -30.0
+	smoke.angular_velocity_max = 30.0
+	var sc := Curve.new()
+	sc.max_value = 60.0
+	sc.add_point(Vector2(0.0, 12.0 if far else 5.0))
+	sc.add_point(Vector2(1.0, 60.0 if far else 22.0))
+	smoke.scale_amount_curve = sc
+	var gc := Gradient.new()
+	gc.set_color(0, Color(0.16, 0.15, 0.15, 0.75 if far else 0.85))
+	gc.set_color(1, Color(0.42, 0.38, 0.36, 0.0))
+	gc.add_point(0.5, Color(0.3, 0.28, 0.27, 0.45 if far else 0.55))
+	smoke.color_ramp = gc
+	smoke.position = p
+	smoke.z_as_relative = false
+	smoke.z_index = -58 if far else -2
+	add_child(smoke)
