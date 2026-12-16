@@ -130,6 +130,29 @@ void fragment() {
 }
 """
 
+const DUSK: String = """
+void fragment() {
+	vec2 p = UV * screen_size;
+	// Rauchiger Abendhimmel unter der Schlachtfeld-Insel: oben graublau,
+	// unten Abendrot, dazwischen treibende Rauchbänke und etwas Glut.
+	vec3 col = mix(vec3(0.27, 0.3, 0.38), vec3(0.86, 0.55, 0.36), smoothstep(0.0, 1.0, UV.y));
+	for (int i = 0; i < 3; i++) {
+		float fi = float(i);
+		float f = 0.1 + 0.18 * fi;
+		vec2 q = layer(p, f) + vec2(TIME * (5.0 + 5.0 * fi), -TIME * 2.0);
+		float sc = 0.004 - 0.0008 * fi;
+		float c = fbm(q * sc + vec2(fi * 11.3, fi * 5.7));
+		float a = smoothstep(0.5, 0.72, c);
+		float lit = fbm((q + vec2(0.0, 22.0)) * sc + vec2(fi * 11.3, fi * 5.7));
+		vec3 cc = mix(vec3(0.16, 0.15, 0.17), vec3(0.55, 0.38, 0.3), smoothstep(0.45, 0.72, lit));
+		col = mix(col, cc, a * (0.55 + 0.12 * fi));
+	}
+	vec2 q3 = layer(p, 0.5) + vec2(sin(TIME * 0.6) * 10.0, TIME * 30.0);
+	col += vec3(1.0, 0.55, 0.2) * specks(q3, 46.0, 0.08, 1.6) * 0.8;
+	COLOR = vec4(col, 1.0);
+}
+"""
+
 var camera_2d: Camera2D = null
 var _rect: ColorRect = null
 var _mat: ShaderMaterial = null
@@ -145,6 +168,8 @@ func setup(kind: String, cam: Camera2D) -> void:
 			body = LAVA
 		"clouds":
 			body = CLOUDS
+		"dusk":
+			body = DUSK
 	var sh := Shader.new()
 	sh.code = COMMON + body
 	_mat = ShaderMaterial.new()

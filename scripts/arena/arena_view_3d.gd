@@ -11,7 +11,7 @@ extends Node3D
 
 const CAMERA_DISTANCE: float = 3000.0
 # Voxel-Schwein etwas größer als die Kollisionsbox, damit es gut lesbar ist.
-const PIG_SCALE: float = 1.2
+const PIG_SCALE: float = 1.35
 # Sichtbare Dicke der Stege.
 const STEG_VIS: float = 14.0
 
@@ -52,6 +52,13 @@ func setup(map_data: Dictionary, grid: ArenaGrid, cam2d: Camera2D) -> void:
 	_build_abyss(map_data, grid)
 	if not grid.open_edge:
 		_build_border(map_data, grid)
+	# Level-Grafik "voxel": Schlachtfeld-Diorama (Insel, Deko-Ring, Spuren, Feuer).
+	if _voxel:
+		var dio: Node3D = preload("res://scripts/arena/arena_diorama.gd").new()
+		dio.name = "Diorama"
+		add_child(dio)
+		var fk := _tex_kind(map_data, "floor_tex", "grass")
+		dio.build(map_data, grid, ArenaTextures.make_floor_material(fk, _floor_color(map_data), grid.tile), _env, cam2d)
 	_fire_voxels = preload("res://scripts/arena/arena_fire_voxels.gd").new()
 	add_child(_fire_voxels)
 	cam = Camera3D.new()
@@ -115,6 +122,15 @@ func _build_environment(_map_data: Dictionary) -> void:
 	sun.directional_shadow_max_distance = CAMERA_DISTANCE * 2.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.rotation_degrees = Vector3(-52.0, -38.0, 0.0)
+	if ArenaTextures.voxel_mode():
+		# Schlachtfeld-Diorama: tiefe, warme Abendsonne, kühler Rauchhimmel.
+		sun.light_color = Color(1.0, 0.8, 0.62)
+		sun.light_energy = 1.45
+		sun.rotation_degrees = Vector3(-40.0, -48.0, 0.0)
+		env.ambient_light_color = Color(0.6, 0.64, 0.78)
+		env.ambient_light_energy = 0.62
+		env.adjustment_saturation = 1.02
+		env.adjustment_contrast = 1.12
 	add_child(sun)
 	_sun = sun
 
@@ -139,9 +155,17 @@ func _tint(f: float, amount: float) -> Color:
 func _tex_kind(map_data: Dictionary, key: String, fallback: String) -> String:
 	return str(map_data.get(key, fallback))
 
+## Bodenfarbe der Karte; im Schlachtfeld-Diorama (voxel) etwas trockener,
+## damit Gras nicht nach Sommerwiese aussieht.
+func _floor_color(map_data: Dictionary) -> Color:
+	var c: Color = map_data.get("floor", Color(0.4, 0.6, 0.3))
+	if _voxel and _tex_kind(map_data, "floor_tex", "grass") == "grass":
+		c = c.lerp(Color(0.5, 0.47, 0.3), 0.32)
+	return c
+
 func _build_floor(map_data: Dictionary, grid: ArenaGrid) -> void:
 	var t := grid.tile
-	var floor_col: Color = map_data.get("floor", Color(0.4, 0.6, 0.3))
+	var floor_col := _floor_color(map_data)
 	var mat := ArenaTextures.make_floor_material(_tex_kind(map_data, "floor_tex", "grass"), floor_col, t)
 	var mmi := _voxel_multimesh(grid.width * grid.height - grid.holes.size(), Vector3(t, 10.0, t), mat)
 	var i := 0
@@ -173,6 +197,9 @@ func _build_floor_doodads(map_data: Dictionary, grid: ArenaGrid) -> void:
 	var parts: Array = [] # [Transform3D, Color]
 	var u := t / 9.0
 	var density := 1.0 if kind == "grass" else (0.55 if kind == "sand" else 0.3)
+	if _voxel:
+		density *= 0.45
+		floor_col = _floor_color(map_data)
 	for y in range(grid.height):
 		if parts.size() > 14000:
 			break
@@ -274,6 +301,9 @@ func _build_voxel_caps(map_data: Dictionary, grid: ArenaGrid) -> void:
 			var col := moss.lerp(floor_col.lightened(0.15), rng.randf() * 0.5)
 			if not green or (not grid.terrain.has(cell) and rng.randf() < 0.35):
 				col = wall_col.lightened(rng.randf_range(0.0, 0.1))
+			# Schlachtfeld: auf Mauern Ruß und Schutt statt Moos.
+			if not grid.terrain.has(cell) and rng.randf() < 0.7:
+				col = Color(0.2, 0.19, 0.18).lerp(wall_col.darkened(0.2), rng.randf() * 0.6)
 			var pos := Vector3(cell.x * t + (vx + 0.5) * g, top + h * 0.5, cell.y * t + (vz + 0.5) * g)
 			parts.append([Transform3D(Basis().scaled(Vector3(g, h, g)), pos), col])
 	if parts.is_empty():

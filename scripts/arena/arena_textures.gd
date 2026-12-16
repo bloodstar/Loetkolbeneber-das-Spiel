@@ -43,7 +43,7 @@ static func get_texture(kind: String, base: Color, variant: int = 0) -> Texture2
 	if voxel_mode():
 		var vtex := VoxelBake.to_texture(VoxelBake.bake(_voxel_grid(kind, base, variant), VOXEL_TEX_PX, {
 			"open_top": false, "open_bottom": false, "open_left": false, "open_right": false,
-			"jitter": 0.05, "inner": 1.0, "seed": variant * 31 + 3,
+			"jitter": 0.04, "inner": 0.5, "seed": variant * 31 + 3,
 		}))
 		_cache[key] = vtex
 		return vtex
@@ -185,8 +185,8 @@ void fragment() {
 	vec3 b = texture(tex2, (uv + vox * vec2(5.0, 11.0)) * tex_scale * 1.0).rgb;
 	vec3 col = mix(a, b, pick);
 	float h = h21(cell);
-	col *= 0.93 + 0.14 * h;
-	col *= 1.0 + step(0.985, h21(cell + 31.0)) * 0.18 - step(0.985, h21(cell + 57.0)) * 0.16;
+	col *= 0.96 + 0.08 * h;
+	col *= 1.0 + step(0.985, h21(cell + 31.0)) * 0.1 - step(0.985, h21(cell + 57.0)) * 0.1;
 	vec2 q = vec2(wpos.x * 0.83 - wpos.z * 0.56, wpos.x * 0.56 + wpos.z * 0.83) * vary_scale;
 	float v = texture(vary, q).r * 0.65 + texture(vary, q * 2.7 + vec2(0.37, 0.11)).r * 0.35;
 	vec3 tint = mix(vec3(0.84, 0.89, 0.94), vec3(1.08, 1.05, 0.98), smoothstep(0.25, 0.75, v));
@@ -252,9 +252,9 @@ static func _voxel_grid(kind: String, base: Color, variant: int) -> Image:
 			var c := base
 			match kind:
 				"grass":
-					c = _tone(base, 0.84 if v < 0.38 else (1.1 if v > 0.66 else 0.97))
+					c = _tone(base, 0.92 if v < 0.38 else (1.04 if v > 0.66 else 0.98))
 					if r < 0.04:
-						c = _tone(base, 1.14)
+						c = _tone(base, 1.08)
 				"sand":
 					c = _tone(base, 0.9 if v < 0.4 else (1.06 if v > 0.65 else 0.98))
 					if r < 0.04:

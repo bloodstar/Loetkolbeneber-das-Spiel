@@ -105,7 +105,7 @@ var low_hp_warning: bool = true
 # nur auf diesem Rechner und greift ab der nächsten Runde.
 const LEVEL_STYLES: Array[String] = ["voxel", "pixel", "classic"]
 const LEVEL_STYLE_LABELS: Dictionary = {"voxel": "Voxel-Diorama", "pixel": "Pixel, verspielt", "classic": "Klassisch"}
-var level_style: String = "pixel"
+var level_style: String = "voxel"
 var _fps_layer: CanvasLayer = null
 var _fps_label: Label = null
 var volumes: Dictionary = DEFAULT_VOLUMES.duplicate()
