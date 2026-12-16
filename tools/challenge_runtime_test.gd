@@ -95,6 +95,17 @@ func _run(arg: String, seed: int) -> void:
 	_check(main.sudden_death_timer.is_stopped(), "kein Sudden Death")
 	if id == "race":
 		await _check_race_extras(d)
+	if id == "hill":
+		var z0: Vector2 = d.zone_center
+		var ok_cells := true
+		for i in range(12):
+			await _wait(0.5)
+			if ArenaMode.active and ArenaMode.grid != null:
+				ok_cells = ok_cells and d._hill_arena_cell_ok(d._hill_cell)
+			else:
+				ok_cells = ok_cells and d._hill_side_cell_ok(d._hill_cell)
+		_check(d.zone_center.distance_to(z0) > 20.0, "Zone wandert (%s -> %s)" % [str(z0), str(d.zone_center)])
+		_check(ok_cells, "Zone bleibt auf begehbarem Boden")
 	if id == "coins":
 		_check(d.coins.size() >= 5, "Münzen liegen (%d)" % d.coins.size())
 	if id == "ballpit":

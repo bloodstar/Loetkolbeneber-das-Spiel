@@ -27,6 +27,13 @@ const RACE_TURBO_CHANCE: float = 0.4
 ## Hügel: Radius der Zone (Seitenansicht kleiner, dort steht man auf einer Plattform).
 const HILL_RADIUS_SIDE: float = 96.0
 const HILL_RADIUS_ARENA: float = 118.0
+## Hügel wandert langsam (px/s) Kachel für Kachel über begehbaren Boden.
+## HILL_KEEP_DIR: Chance, an einer Kachel die bisherige Richtung zu halten.
+const HILL_WANDER_SPEED_SIDE: float = 20.0
+const HILL_WANDER_SPEED_ARENA: float = 26.0
+const HILL_KEEP_DIR: float = 0.8
+## Draufsicht: größter Höhenunterschied zwischen Nachbarkacheln ohne Rampe.
+const HILL_FLAT_STEP: float = 12.0
 ## Bällebad
 const BALL_START: int = 26
 const BALL_WAVE: int = 3
@@ -84,6 +91,10 @@ var _race_powerup_t: Array[float] = [] # pro Spot: Zeit bis zum Nachwachsen
 var zone_center: Vector2 = Vector2.INF
 var zone_radius: float = 0.0
 var zone_owner: int = 0 # Team-ID, -1 umkämpft, 0 leer
+var _hill_cell: Vector2i = Vector2i(-9999, -9999) # Kachel, auf die die Zone zuläuft
+var _hill_prev: Vector2i = Vector2i(-9999, -9999)
+var _hill_dir: Vector2i = Vector2i.ZERO
+var _hill_target: Vector2 = Vector2.INF
 # Bällebad
 var pens: Array[Rect2] = []
 var pen_of: Dictionary = {} # slot -> Index in pens
@@ -501,24 +512,152 @@ func _pick_zone() -> void:
 	if ArenaMode.active and ArenaMode.grid != null:
 		zone_radius = HILL_RADIUS_ARENA
 		zone_center = _free_point_near(mid)
+		_hill_cell = ArenaMode.grid.cell_of(zone_center)
 		return
 	zone_radius = HILL_RADIUS_SIDE
 	var best := Vector2.INF
 	var best_d := INF
-	for raw in level._solid_cells.keys():
+	for raw in level._solid_cells.keys() + level._object_cells.keys():
 		var cell: Vector2i = raw
-		if cell.y <= 3 or cell.y >= LevelGenerator.map_h - 2 or not level._is_open_platform_top(cell):
+		if not _hill_side_cell_ok(cell):
 			continue
-		var p := Vector2((float(cell.x) + 0.5) * LevelGenerator.TILE_SIZE, float(cell.y) * LevelGenerator.TILE_SIZE - 30.0)
+		var p := _hill_cell_pos(cell)
 		var d := absf(p.x - mid.x) + absf(p.y - mid.y) * 0.6
 		if d < best_d:
 			best_d = d
 			best = p
+			_hill_cell = cell
 	zone_center = best if best != Vector2.INF else mid
+
+## Weltposition der Zonenmitte für eine Kachel (Seitenansicht: knapp über
+## der Plattform, Draufsicht: Kachelmitte).
+func _hill_cell_pos(cell: Vector2i) -> Vector2:
+	var t := LevelGenerator.TILE_SIZE
+	if ArenaMode.active and ArenaMode.grid != null:
+		return (Vector2(cell) + Vector2(0.5, 0.5)) * t
+	return Vector2((float(cell.x) + 0.5) * t, float(cell.y) * t - 30.0)
+
+## Seitenansicht: Kachel ist eine begehbare Plattformoberkante.
+func _hill_side_cell_ok(cell: Vector2i) -> bool:
+	if cell.y <= 3 or cell.y >= LevelGenerator.map_h - 2:
+		return false
+	if cell.x < 1 or cell.x >= LevelGenerator.map_w - 1:
+		return false
+	if not level._solid_cells.has(cell) and not level._object_cells.has(cell):
+		return false
+	for dy in range(1, 3):
+		var above := Vector2i(cell.x, cell.y - dy)
+		if level._solid_cells.has(above) or level._object_cells.has(above):
+			return false
+	return true
+
+## Draufsicht: begehbare Kachel (keine Wand, kein Loch), mit einer Kachel
+## Abstand zum Kartenrand. Plateaus zählen, die Höhe prüft _hill_arena_step.
+func _hill_arena_cell_ok(cell: Vector2i) -> bool:
+	var grid := ArenaMode.grid
+	if grid == null or not grid.in_bounds(cell) or grid.is_hole(cell):
+		return false
+	if grid.segment_cells.has(cell):
+		return false
+	return grid.in_bounds(cell + Vector2i(-1, -1)) and grid.in_bounds(cell + Vector2i(1, 1))
+
+## Draufsicht: Schritt von a nach b ohne Sprung (flach, Rampe hinauf/hinab).
+func _hill_arena_step(a: Vector2i, b: Vector2i) -> bool:
+	if not _hill_arena_cell_ok(b):
+		return false
+	var grid := ArenaMode.grid
+	var dh := absf(grid.stand_height(b) - grid.stand_height(a))
+	if dh <= HILL_FLAT_STEP:
+		return true
+	return (grid.ramps.has(a) or grid.ramps.has(b)) and dh <= ArenaMode.RAMP_SIDE_STEP
+
+## Nachbarkacheln, auf die die Zone weiterlaufen darf. Sie springt nie:
+## Draufsicht nur über freie Nachbarkacheln (diagonal nur ohne Ecke zu
+## schneiden), Seitenansicht über zusammenhängenden Boden und Stufen; erst
+## an einer Kante eine Lücke, die man auch springend schafft.
+func _hill_neighbors(cell: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if ArenaMode.active and ArenaMode.grid != null:
+		for dx in [-1, 0, 1]:
+			for dy in [-1, 0, 1]:
+				if dx == 0 and dy == 0:
+					continue
+				var c := cell + Vector2i(dx, dy)
+				if not _hill_arena_step(cell, c):
+					continue
+				if dx != 0 and dy != 0:
+					if not _hill_arena_step(cell, cell + Vector2i(dx, 0)) or not _hill_arena_step(cell, cell + Vector2i(0, dy)):
+						continue
+				out.append(c)
+		return out
+	for dx in [-1, 1]:
+		var found := false
+		for dy in [0, -1, 1]:
+			var c := cell + Vector2i(dx, dy)
+			if _hill_side_cell_ok(c):
+				out.append(c)
+				found = true
+				break
+		if found:
+			continue
+		# Kante: nächste erreichbare Plattform in dieser Richtung (max. 4 weit, 3 hoch).
+		var best := Vector2i(-9999, -9999)
+		var best_d := INF
+		for step in range(2, 5):
+			for dy in range(-3, 4):
+				var c := cell + Vector2i(dx * step, dy)
+				if not _hill_side_cell_ok(c):
+					continue
+				var d := float(step) + absf(float(dy)) * 0.7
+				if d < best_d:
+					best_d = d
+					best = c
+		if best_d < INF:
+			out.append(best)
+	return out
+
+func _hill_pick_next() -> void:
+	var opts := _hill_neighbors(_hill_cell)
+	if opts.is_empty():
+		_hill_target = Vector2.INF
+		return
+	var fresh: Array[Vector2i] = []
+	for c in opts:
+		if c != _hill_prev:
+			fresh.append(c)
+	if fresh.is_empty():
+		fresh = opts # Sackgasse: umkehren
+	var next: Vector2i = fresh[_rng.randi() % fresh.size()]
+	if _hill_dir != Vector2i.ZERO and _rng.randf() < HILL_KEEP_DIR:
+		for c in fresh:
+			var d := c - _hill_cell
+			if Vector2i(signi(d.x), signi(d.y)) == _hill_dir:
+				next = c
+				break
+	var step := next - _hill_cell
+	_hill_dir = Vector2i(signi(step.x), signi(step.y))
+	_hill_prev = _hill_cell
+	_hill_cell = next
+	_hill_target = _hill_cell_pos(next)
+
+## Host: Zone gleitet langsam zur nächsten Kachel; Clients bekommen die
+## Position über den Snapshot ("z").
+func _wander_hill(delta: float) -> void:
+	if _hill_cell.x <= -9999:
+		return
+	if _hill_target == Vector2.INF or zone_center.distance_to(_hill_target) < 0.5:
+		if _hill_target != Vector2.INF:
+			zone_center = _hill_target
+		_hill_pick_next()
+		if _hill_target == Vector2.INF:
+			return
+	var speed := float(def.get("wander_speed", HILL_WANDER_SPEED_ARENA if ArenaMode.active else HILL_WANDER_SPEED_SIDE))
+	zone_center = zone_center.move_toward(_hill_target, speed * delta)
 
 func _update_hill(delta: float) -> void:
 	if zone_center == Vector2.INF:
 		return
+	_wander_hill(delta)
 	var teams: Array[int] = []
 	for p in _alive_players():
 		if p.global_position.distance_to(zone_center) <= zone_radius:
