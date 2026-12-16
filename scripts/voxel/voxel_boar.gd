@@ -938,9 +938,55 @@ func _new_material() -> StandardMaterial3D:
 		var acc: Color = spec.get("accent", Color(1, 1, 1))
 		m.stencil_mode = BaseMaterial3D.STENCIL_MODE_XRAY
 		m.stencil_color = Color(acc.r, acc.g, acc.b, 0.55)
+	if _own_outline.a > 0.0 and _outline_inner != null:
+		m.next_pass = _outline_inner
 	_mats.append(m)
 	_base_emission.append([false, Color(0, 0, 0), 0.0])
 	return m
+
+## Eigener Eber (Arena): leuchtender Umriss in Spielerfarbe. Zwei nach außen
+## aufgeblasene Hüllen (Rückseiten, ohne Tiefe schreiben) als next_pass aller
+## Materialien: innen kräftig, außen weich. Transparente Farbe schaltet ab.
+const OWN_OUTLINE_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_front, depth_draw_never, shadows_disabled;
+uniform vec4 glow_color : source_color = vec4(1.0);
+uniform float grow = 1.0;
+void vertex() {
+	VERTEX += NORMAL * grow;
+}
+void fragment() {
+	ALBEDO = glow_color.rgb;
+	ALPHA = glow_color.a;
+}
+"""
+static var _own_outline_shader: Shader = null
+var _own_outline: Color = Color(0, 0, 0, 0)
+var _outline_inner: ShaderMaterial = null
+var _outline_outer: ShaderMaterial = null
+
+func set_own_outline(col: Color) -> void:
+	var on := col.a > 0.0
+	var was_on := _own_outline.a > 0.0
+	_own_outline = col
+	if on:
+		if _outline_inner == null:
+			if _own_outline_shader == null:
+				_own_outline_shader = Shader.new()
+				_own_outline_shader.code = OWN_OUTLINE_SHADER
+			_outline_inner = ShaderMaterial.new()
+			_outline_inner.shader = _own_outline_shader
+			_outline_inner.set_shader_parameter("grow", VOX * 0.9)
+			_outline_outer = ShaderMaterial.new()
+			_outline_outer.shader = _own_outline_shader
+			_outline_outer.set_shader_parameter("grow", VOX * 2.0)
+			_outline_inner.next_pass = _outline_outer
+		var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.004)
+		_outline_inner.set_shader_parameter("glow_color", Color(col.r, col.g, col.b, 0.9 * col.a))
+		_outline_outer.set_shader_parameter("glow_color", Color(col.r, col.g, col.b, (0.3 + 0.2 * pulse) * col.a))
+	if on != was_on:
+		for m in _mats:
+			m.next_pass = _outline_inner if on else null
 
 func _glow_material(col: Color, glow: float) -> StandardMaterial3D:
 	var key := "%s|%.2f" % [col.to_html(), glow]

@@ -1024,7 +1024,7 @@ func _sync_players(delta: float) -> void:
 			# Je höher die Figur über dem Boden, desto kleiner und blasser.
 			var lift := clampf((z - ground) / 120.0, 0.0, 1.0)
 			shadow_node.scale = Vector3.ONE * pig.scale.x / PIG_SCALE * lerpf(1.0, 0.6, lift)
-			_sync_own_ring(shadow_node, p, lift)
+		pig.set_own_outline(p.own_marker_color())
 	for pid in _pigs.keys():
 		if not seen.has(pid):
 			var pig: VoxelBoar = _pigs[pid]
@@ -1033,61 +1033,6 @@ func _sync_players(delta: float) -> void:
 				(sh as Node).queue_free()
 			pig.queue_free()
 			_pigs.erase(pid)
-
-# Eigener Eber: farbiger Ring am Boden (Kind des Schattens, wandert also mit
-# Position, Größe und Sprunghöhe mit). Farbe aus Player.own_marker_color.
-static var _own_ring_tex: Texture2D = null
-
-static func _make_own_ring_tex() -> Texture2D:
-	if _own_ring_tex != null:
-		return _own_ring_tex
-	var n := 96
-	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
-	var c := float(n) * 0.5
-	for y in n:
-		for x in n:
-			var r := Vector2(float(x) + 0.5 - c, float(y) + 0.5 - c).length() / c
-			# Dunkler Saum außen, heller Ring, weicher Schein nach innen.
-			var ring := clampf(1.0 - absf(r - 0.8) / 0.1, 0.0, 1.0)
-			ring = minf(1.0, ring * 1.6)
-			var glow := clampf(1.0 - absf(r - 0.7) / 0.25, 0.0, 1.0) * 0.45
-			var dark := clampf(1.0 - absf(r - 0.93) / 0.05, 0.0, 1.0)
-			var a := maxf(ring, glow)
-			var v := 1.0
-			if dark > a:
-				v = 0.0
-				a = dark * 0.6
-			img.set_pixel(x, y, Color(v, v, v, a))
-	img.generate_mipmaps()
-	_own_ring_tex = ImageTexture.create_from_image(img)
-	return _own_ring_tex
-
-func _sync_own_ring(shadow_node: MeshInstance3D, p: Player, lift: float) -> void:
-	var col := p.own_marker_color()
-	var ring := shadow_node.get_node_or_null("OwnRing") as MeshInstance3D
-	if col.a <= 0.0:
-		if ring != null:
-			ring.visible = false
-		return
-	if ring == null:
-		ring = MeshInstance3D.new()
-		ring.name = "OwnRing"
-		var pm := PlaneMesh.new()
-		pm.size = Vector2(46.0, 46.0)
-		ring.mesh = pm
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_texture = _make_own_ring_tex()
-		mat.render_priority = 1
-		ring.material_override = mat
-		ring.position = Vector3(0.0, 0.3, 0.0)
-		ring.scale = Vector3.ONE * 1.25
-		shadow_node.add_child(ring)
-	ring.visible = true
-	var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.004)
-	var mat2 := ring.material_override as StandardMaterial3D
-	mat2.albedo_color = Color(col.r, col.g, col.b, (0.8 + 0.2 * pulse) * lerpf(1.0, 0.45, lift))
 
 # Phantoms Köder: gleiches Voxel-Schwein wie sein Besitzer, damit er in der
 # Arena nicht vom echten Eber zu unterscheiden ist.
