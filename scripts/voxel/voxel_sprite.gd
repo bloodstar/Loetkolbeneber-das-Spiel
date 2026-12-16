@@ -43,6 +43,31 @@ var _pending_spec: Dictionary = {}
 var _vp: SubViewport
 var _cam: Camera3D
 
+## Eigener Eber: farbiges Leuchten um die Silhouette (Player.own_marker_color).
+const OWN_GLOW_SHADER := """
+shader_type canvas_item;
+uniform vec4 glow_color = vec4(0.0);
+uniform float radius = 7.0;
+void fragment() {
+	vec4 c = COLOR;
+	if (glow_color.a > 0.0) {
+		float near = 0.0;
+		float far = 0.0;
+		for (int i = 0; i < 16; i++) {
+			float ang = float(i) * 0.392699;
+			vec2 d = vec2(cos(ang), sin(ang)) * TEXTURE_PIXEL_SIZE;
+			near = max(near, texture(TEXTURE, UV + d * radius * 0.45).a);
+			far = max(far, texture(TEXTURE, UV + d * radius).a);
+		}
+		float g = max(near, far * 0.45) * (1.0 - c.a);
+		vec4 glow = vec4(glow_color.rgb, glow_color.a * g);
+		COLOR = vec4(mix(glow.rgb, c.rgb, c.a), max(c.a, glow.a));
+	}
+}
+"""
+static var _own_glow_shader: Shader = null
+var _own_glow_mat: ShaderMaterial = null
+
 func _ready() -> void:
 	_vp = SubViewport.new()
 	_vp.own_world_3d = true
@@ -109,6 +134,7 @@ func _process(delta: float) -> void:
 		else:
 			moving = absf(player.velocity.x) > 30.0
 			airborne = not player.is_on_floor()
+		_sync_own_glow()
 		var aim := player.aim_direction
 		if aim.length_squared() > 0.001:
 			# Zielwinkel relativ zur Blickrichtung, + = nach oben
@@ -118,6 +144,25 @@ func _process(delta: float) -> void:
 	boar.rotation.y = deg_to_rad(180.0 + YAW_TOWARD_CAMERA if facing_left else -YAW_TOWARD_CAMERA) + user_yaw
 	boar.animate(delta, moving, airborne, 1.0, Vector2.ZERO, 0.0, player.velocity.y if player != null and is_instance_valid(player) else 0.0)
 	queue_redraw()
+
+func _sync_own_glow() -> void:
+	var col: Color = player.own_marker_color()
+	if col.a <= 0.0:
+		if _own_glow_mat != null:
+			_own_glow_mat.set_shader_parameter("glow_color", Color(0, 0, 0, 0))
+		return
+	if _own_glow_mat == null:
+		if _own_glow_shader == null:
+			_own_glow_shader = Shader.new()
+			_own_glow_shader.code = OWN_GLOW_SHADER
+		_own_glow_mat = ShaderMaterial.new()
+		_own_glow_mat.shader = _own_glow_shader
+		material = _own_glow_mat
+	# Leicht pulsierend; im Gebüsch (Deckkraft) mit ausblenden.
+	var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.004)
+	col.a = (0.75 + 0.25 * pulse) * player.modulate.a
+	_own_glow_mat.set_shader_parameter("glow_color", col)
+	_own_glow_mat.set_shader_parameter("radius", px_per_unit * 1.6)
 
 func _draw() -> void:
 	if _vp == null:
