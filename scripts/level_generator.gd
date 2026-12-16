@@ -1735,7 +1735,8 @@ func is_spawn_position_clear(world_position: Vector2) -> bool:
 #                                                mit der Runter-Taste durchfallen)
 #  pyramids:  [mitte_x, unterkante_y, spitze_y, halbe_breite]  hohle Pyramide (Kacheln als
 #             Kommazahl), Wände enden über dem Boden, damit man unten hineinkommt;
-#             optional fünfter Wert = halbe Breite der flachen Spitze (Standard 1.0)
+#             optional fünfter Wert = halbe Breite der flachen Spitze (Standard 1.0),
+#             sechster Wert 1 = Spitze als Einweg-Steg (Mitte/halbe Breite ganzzahlig)
 #  houses:    [x_links, x_rechts, bodenreihe]    Haus mit vier Räumen (Außenwände x_links/x_rechts)
 #  crate_chains: [ax, ay, bx, by, [kistengrößen](, durchhang)]  Kistenkette zwischen zwei
 #             Ankern (Kachel-Koordinaten als Kommazahl, z. B. Plattformkante oder Kartenrand);
@@ -2012,11 +2013,14 @@ const LAYOUTS: Dictionary = {
 		# Stufe liegen 5 Reihen Luft.
 		"platforms": [[1, 5, 45], [6, 10, 42], [1, 5, 39], [6, 10, 36], [1, 5, 33], [6, 10, 30],
 			[1, 5, 27], [6, 10, 24], [14, 21, 21], [24, 27, 18], [30, 37, 15]],
-		"oneway": [[20, 27, 45], [30, 35, 42], [36, 41, 39], [28, 33, 36], [34, 39, 33], [40, 47, 30]],
-		# Fünfter Wert: halbe Breite der flachen Spitze. 3.5 = sieben Kacheln
-		# breites Plateau, auf dem man oben stehen und kämpfen kann (Jochen
-		# 2026-12-16), Schrägen bleiben mit rund 40 Grad begehbar.
-		"pyramids": [[44.0, 45.5, 21.0, 33.0, 3.5]],
+		"oneway": [[20, 27, 45], [30, 35, 42], [36, 41, 39], [28, 33, 36], [34, 39, 33], [40, 47, 30],
+			# Aufstieg innen zur Einweg-Spitze (Reihe 21).
+			[37, 41, 27], [40, 47, 24]],
+		# Fünfter Wert: halbe Breite der flachen Spitze, sechster 1 = Spitze
+		# als Einweg-Steg (Jochen 2026-12-16): acht Kacheln breites Plateau
+		# (40-47), von innen durchspringbar. Schrägen bleiben mit rund 40 Grad
+		# begehbar.
+		"pyramids": [[44.0, 45.5, 21.0, 33.0, 4.0, 1]],
 		"mystery": [[33, 11]],
 		"pipes": [[2, 47, 85, 47]],
 		"crate_chains": [
@@ -2281,7 +2285,8 @@ func _build_layout(layout: Dictionary) -> void:
 	for entry in layout.get("pyramids", []):
 		_for_mirrored_center(float(entry[0]), mirror, func(cx: float) -> void:
 			_build_pyramid(cx, float(entry[1]), float(entry[2]), float(entry[3]),
-				float(entry[4]) if entry.size() > 4 else PYRAMID_CAP_HALF))
+				float(entry[4]) if entry.size() > 4 else PYRAMID_CAP_HALF,
+				entry.size() > 5 and int(entry[5]) != 0))
 	for entry in layout.get("stairs", []):
 		_build_stairs(int(entry[0]), int(entry[1]), int(entry[2]), int(entry[3]), mirror)
 	for entry in layout.get("blocks", []):
@@ -2478,8 +2483,10 @@ const HOUSE_ROOF_RISE: float = 4.0
 ## begehbar. Die Wände enden bei base_y über dem Boden: Unten ist die
 ## Pyramide offen, man läuft unter der Kante hinein. Koordinaten in Kacheln.
 ## cap_half ist die halbe Breite der flachen Spitze; größer = begehbares Plateau.
+## oneway_cap: Die Spitze ist ein Einweg-Steg statt fester Wand, man springt
+## von innen hindurch nach oben. Die Schrägen enden dann senkrecht an ihr.
 func _build_pyramid(cx: float, base_y: float, top_y: float, half_w: float,
-		cap_half: float = PYRAMID_CAP_HALF) -> void:
+		cap_half: float = PYRAMID_CAP_HALF, oneway_cap: bool = false) -> void:
 	cap_half = clampf(cap_half, 0.5, half_w - 0.5)
 	var run := maxf(0.5, half_w - cap_half)
 	var rise := maxf(0.5, base_y - top_y)
@@ -2495,6 +2502,17 @@ func _build_pyramid(cx: float, base_y: float, top_y: float, half_w: float,
 	var inner_top_x := minf(cx - 0.1, cx - half_w + (base_y - inner_y) / tan(theta) + shift)
 	var inner_tl := Vector2(inner_top_x, inner_y)
 	var inner_tr := Vector2(2.0 * cx - inner_top_x, inner_y)
+	if oneway_cap:
+		# Schrägen senkrecht an der Plateaukante abschneiden; dazwischen nur
+		# der Einweg-Steg auf Höhe der Spitze.
+		var cut_y := top_y + PYRAMID_WALL / cos(theta)
+		var cut_l := Vector2(top_l.x, cut_y)
+		var cut_r := Vector2(top_r.x, cut_y)
+		_build_shape_solid([[outer_l, top_l, cut_l, inner_l]],
+			[inner_l, cut_l, top_l, top_r, cut_r, inner_r], [outer_l, top_l])
+		_build_shape_solid([[top_r, outer_r, inner_r, cut_r]], [], [top_r, outer_r])
+		_build_oneway_platform(int(round(top_l.x)), int(round(top_r.x)) - 1, int(round(top_y)))
+		return
 	var walls: Array = [
 		[outer_l, top_l, inner_tl, inner_l],
 		[top_l, top_r, inner_tr, inner_tl],
