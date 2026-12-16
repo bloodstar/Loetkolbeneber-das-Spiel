@@ -1982,6 +1982,12 @@ func _process_network_client(delta: float) -> void:
 	if Input.is_action_pressed("p1_shoot") and local_shoot_sound_timer <= 0.0:
 		if _can_local_shoot(local):
 			SoundManager.play_sound("shoot", 0.15, 0.0)
+			# Mündungsblitz wie der Ton vorhersagen; die Kugelkopie aus dem
+			# Snapshot löst für den eigenen Slot keinen zweiten aus.
+			var shot_cam := get_viewport().get_camera_2d()
+			if shot_cam:
+				var shot_dir := (shot_cam.get_global_mouse_position() - local.global_position).normalized()
+				local.play_muzzle_fx(local.muzzle_point_for(shot_dir), shot_dir, local.shot_color)
 			var sound_interval := maxf(0.08, local.fire_rate_cooldown)
 			if local.powerup_rapid_fire_timer > 0.0:
 				sound_interval = minf(sound_interval, 0.09)
@@ -2297,6 +2303,8 @@ func _sync_bullets_into(list: Array, registry: Dictionary, parent: Node) -> void
 			b.position = entry.get("pos", Vector2.ZERO)
 			parent.add_child(b)
 			registry[bullet_id] = b
+			if registry == remote_bullets:
+				_muzzle_fx_for_new_bullet(entry)
 		b.apply_network_state(entry)
 
 	# Verschwundene Kopien: Einschlag-Partikel lokal raten (FxImpact), außer
@@ -2311,6 +2319,39 @@ func _sync_bullets_into(list: Array, registry: Dictionary, parent: Node) -> void
 					FxImpact.replica_removed(b)
 				b.queue_free()
 			registry.erase(bullet_id)
+
+# Neue Kugel im Snapshot: Mündungseffekt beim Schützen. Der Snapshot nennt
+# den Schützen nicht; genommen wird der nächste Eber, wenn die Kugel noch
+# nah bei ihm ist, von ihm wegfliegt und etwa auf seiner Schusslinie liegt
+# (frisch abgefeuert). Kugeln, die nach Paketverlust wieder auftauchen, sowie
+# Splitter und Streubomben entstehen weiter weg und bleiben so außen vor.
+# Den eigenen Schuss zeigt der Client schon selbst (Vorhersage wie der Ton).
+const NEW_BULLET_MUZZLE_RANGE: float = 46.0
+const NEW_BULLET_MUZZLE_SIDE: float = 26.0
+
+func _muzzle_fx_for_new_bullet(entry: Dictionary) -> void:
+	var pos: Vector2 = entry.get("pos", Vector2.ZERO)
+	var vel: Vector2 = entry.get("vel", Vector2.ZERO)
+	if vel.length_squared() < 400.0:
+		return
+	var dir := vel.normalized()
+	# Höchstens anderthalb Snapshot-Abstände Flug seit dem Abfeuern.
+	var best_d := NEW_BULLET_MUZZLE_RANGE + vel.length() * SNAPSHOT_INTERVAL * 1.5
+	var best: Player = null
+	for p in players:
+		if not is_instance_valid(p) or not p.visible or p.current_health <= 0.0:
+			continue
+		var rel := pos - p.global_position
+		if rel.dot(dir) < -8.0 or absf(rel.cross(dir)) > NEW_BULLET_MUZZLE_SIDE * absf(p.scale.x) / Player.BASE_CHARACTER_SCALE:
+			continue
+		var d := rel.length()
+		if d < best_d:
+			best_d = d
+			best = p
+	if best == null or best.is_melee or best.player_index == Global.local_player_index:
+		return
+	var col: Color = entry.get("color", best.shot_color)
+	best.play_muzzle_fx(best.muzzle_point_for(dir), dir, col)
 
 func _clear_remote_bullets() -> void:
 	for b in remote_bullets.values():
