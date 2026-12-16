@@ -42,7 +42,7 @@ const DEFS: Dictionary = {
 	"hill": {
 		"name": "König des Hügels",
 		"goal": "Haltet die Zone! Nur wer allein drinsteht, füllt seine Leiste.",
-		"short": "Zone halten, bis die Leiste voll ist (10 s). Auf der normalen Karte der Runde.",
+		"short": "Zone halten, bis die Leiste voll ist (10 s). Die Zone wandert langsam über die Karte.",
 		"maps": [],
 		"time": 45.0,
 		"respawn": 2.0,

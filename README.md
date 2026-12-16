@@ -417,7 +417,7 @@ Lobby-Regel **Challenge-Runden** (Regeln-Tab, unter Spielmodus & Spielfeld): *Au
 | Challenge | Karte | Ziel | Tod |
 | :--- | :--- | :--- | :--- |
 | **Wettrennen** | Rundkurs, Lavaschleife oder Wolkenacht (Draufsicht, die beiden letzten mit Löchern und offenem Rand) oder eigene Strecke aus dem Karteneditor | 3 Runden, alle Tore der Reihe nach; ein Pfeil am Start zeigt die Richtung. Zeitlimit 3:00 | nach 2 s am letzten Tor |
-| **König des Hügels** | normale Karte | Zone halten, nur wer allein drin ist, füllt seine Leiste (10 s). Zeitlimit 0:45 | nach 2 s am Spawn |
+| **König des Hügels** | normale Karte | Zone halten, nur wer allein drin ist, füllt seine Leiste (10 s). Die Zone wandert langsam und zufällig über begehbaren Boden. Zeitlimit 0:45 | nach 2 s am Spawn |
 | **Bällebad** | Bällebad (Draufsicht) | Jeder startet in einer Ecke, die Karte wird mit Bällen geflutet. Gegnerische Ecken sind gesperrt (schraffiert), Bälle rollen trotzdem hinein. Nach 30 s gewinnt, wer die meisten Bälle in seiner Ecke hat | nach 2 s in der eigenen Ecke |
 | **Münzjagd** | normale Karte | 30 s Münzen sammeln, 7 liegen immer bereit | nach 2 s, verliert die Hälfte (liegt 14 s herum) |
 | **Lava-Aufstieg** | Lavaturm | Die Lava hält nicht an. Wer zuerst die Flagge auf halber Turmhöhe berührt, gewinnt. Zeitlimit 1:15 | raus (normales Ausscheiden) |
