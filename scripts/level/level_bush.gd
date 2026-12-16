@@ -27,6 +27,14 @@ const SIDE_PAD: int = 3
 const FRONT_ALPHA_HIDDEN: float = 1.0
 const FRONT_ALPHA_INSIDE: float = 0.45
 
+# Level-Grafik "voxel": Laub aus Würfeln wie die Voxel-Kacheln (6 px je
+# Würfel, Textur 12 px je Würfel, halb skaliert).
+const VoxelBake := preload("res://scripts/level/voxel_bake.gd")
+const V_CUBE: float = 6.0
+const V_PX: int = 12
+const V_PAD: int = 2      # Würfel links/rechts außerhalb der Fläche
+const V_CROWN: int = 3    # Würfel über der oberen Reihe
+
 ## Alle Gebüsche der aktuellen Karte.
 static var all: Array = []
 
@@ -71,8 +79,14 @@ func _ready() -> void:
 	_seed = int(area.position.x / TILE) * 131 + int(area.position.y / TILE) * 17 + int(area.size.x)
 	var inner := Rect2(Vector2.ZERO, area.size).grow_individual(-SIDE_INSET, 0.0, -SIDE_INSET, 0.0)
 	_global_area = Rect2(global_position + inner.position, inner.size)
+	var voxel := LevelDepth.voxel
 	if style == "smoke":
-		_build_smoke()
+		if voxel:
+			_build_smoke_voxel()
+		else:
+			_build_smoke()
+	elif voxel:
+		_build_bush_voxel()
 	else:
 		_build_bush()
 
@@ -239,18 +253,151 @@ func _build_bush() -> void:
 	_back.modulate = Color(0.55, 0.6, 0.55, 1.0)
 	_front = _make_sprite(tex, size_px, 6)
 
-func _make_sprite(tex: Texture2D, size_px: Vector2, z: int) -> Sprite2D:
+func _make_sprite(tex: Texture2D, size_px: Vector2, z: int, px: float = PX, voxel: bool = false) -> Sprite2D:
 	var s := Sprite2D.new()
 	s.texture = tex
-	s.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	s.scale = Vector2(PX, PX)
+	s.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if voxel else CanvasItem.TEXTURE_FILTER_NEAREST
+	s.scale = Vector2(px, px)
 	s.centered = false
 	# Ursprung unten Mitte, damit das Wiegen am Boden verankert ist.
-	s.offset = Vector2(-size_px.x / PX * 0.5, -size_px.y / PX)
+	s.offset = Vector2(-size_px.x / px * 0.5, -size_px.y / px)
 	s.position = Vector2(area.size.x * 0.5, area.size.y)
 	s.z_index = z
 	add_child(s)
 	return s
+
+# --- Grafik: Gebüsch im Voxel-Stil -------------------------------------------
+#
+# Lesbarkeit: Der Busch darf weder wie eine feste Kachel noch wie freie Fläche
+# wirken. Deshalb runde, unruhige Silhouette aus Laubballen (Kacheln sind
+# gerade), Lücken und abstehende Blattwürfel am Rand, kein Grasdeckel, unten
+# sichtbare Stämmchen statt einer Bodenkante und Beeren als Pflanzen-Signal.
+
+func _build_bush_voxel() -> void:
+	var tiles_x := int(round(area.size.x / TILE))
+	var tiles_y := int(round(area.size.y / TILE))
+	var cubes := int(TILE / V_CUBE)
+	var w := tiles_x * cubes + V_PAD * 2
+	var h := tiles_y * cubes + V_CROWN
+	var col := _colors()
+	# Laubballen in versetzten Reihen; spätere Ballen liegen weiter vorn.
+	var clumps: Array = []
+	var row := 0
+	var cy := 3.6
+	while cy < float(h) - 1.5:
+		var top := row == 0
+		var cx := 3.0 + (1.6 if row % 2 == 1 else 0.0)
+		var i := 0
+		var inset := float(V_PAD) + (1.6 if top else (0.6 if row == 1 else -0.4))
+		while cx < float(w) - 2.0:
+			var r := (3.4 if top else 3.0) + PixelTiles.hash01(i, row, _seed) * (1.2 if top else 0.9)
+			var x := clampf(cx, inset + r * 0.55, float(w) - inset - r * 0.55)
+			var y := cy + (PixelTiles.hash01(i, row + 50, _seed) - 0.5) * 1.4
+			if top:
+				y = r + 0.2 + PixelTiles.hash01(i, 77, _seed) * 2.0
+			clumps.append([Vector2(x, y), r, row])
+			cx += r * (1.5 if top else 1.3)
+			i += 1
+		cy += 3.2 if row > 0 else 3.8
+		row += 1
+	var rows := row
+	# Unterste Würfelreihe gehört den Stämmchen.
+	var leaf_h := h - 1
+	var owner := PackedInt32Array()
+	owner.resize(w * h)
+	owner.fill(-1)
+	for ci in clumps.size():
+		var c: Array = clumps[ci]
+		var cpos: Vector2 = c[0]
+		var r: float = c[1]
+		for py in range(maxi(0, int(cpos.y - r) - 1), mini(leaf_h, int(cpos.y + r) + 2)):
+			for px in range(maxi(0, int(cpos.x - r) - 1), mini(w, int(cpos.x + r) + 2)):
+				if (Vector2(px, py) + Vector2(0.5, 0.5) - cpos).length() <= r:
+					owner[py * w + px] = ci
+	var grid := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	grid.fill(Color(0, 0, 0, 0))
+	var light_dir := Vector2(-0.55, -0.83)
+	var is_edge := func(px: int, py: int) -> bool:
+		for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+			var nx: int = px + o.x
+			var ny: int = py + o.y
+			if ny >= leaf_h:
+				continue
+			if nx < 0 or ny < 0 or nx >= w or owner[ny * w + nx] < 0:
+				return true
+		return false
+	for py in leaf_h:
+		for px in w:
+			var ci := owner[py * w + px]
+			if ci < 0:
+				continue
+			var c: Array = clumps[ci]
+			var cpos: Vector2 = c[0]
+			var r: float = c[1]
+			var d := Vector2(px, py) + Vector2(0.5, 0.5) - cpos
+			var rel := d.length() / r
+			var facing := d.normalized().dot(light_dir) if d.length() > 0.01 else 0.0
+			var edge: bool = is_edge.call(px, py)
+			# Lücken im Rand: Hintergrund blitzt durch, wirkt nicht wie Mauer.
+			if edge and py < leaf_h - 1 and PixelTiles.hash01(px, py, _seed + 3) < 0.2:
+				continue
+			# Bewusst dunkler als die Grasnarbe der Kacheln (die bekommt beim
+			# Backen helle Deckflächen), damit Busch und Boden nicht verschwimmen.
+			var tone := 1
+			if rel > 0.45 and facing > 0.35:
+				tone = 2
+			if rel > 0.7 and facing > 0.65:
+				tone = 3
+			if rel > 0.6 and facing < -0.3:
+				tone = 0
+			# Untere (vordere) Reihen etwas dunkler, der Busch wird unten dicht.
+			if int(c[2]) >= rows - 1 and tone > 0:
+				tone -= 1
+			# Grenze zu einem Ballen weiter hinten: dunkle Fuge trennt die Ballen.
+			if not edge and rel > 0.82 and facing < 0.2:
+				for o in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0)]:
+					var nx: int = px + o.x
+					var ny: int = py + o.y
+					if nx >= 0 and ny >= 0 and nx < w and owner[ny * w + nx] >= 0 and owner[ny * w + nx] < ci:
+						tone = 0
+						break
+			var n := PixelTiles.hash01(px, py, _seed)
+			if n > 0.93 and tone < 3 and tone > 0:
+				tone += 1
+			grid.set_pixel(px, py, col[tone])
+	# Abstehende Blattwürfel oben und an den Seiten.
+	for py in range(1, leaf_h - 1):
+		for px in range(1, w - 1):
+			if owner[py * w + px] >= 0:
+				continue
+			var below := owner[(py + 1) * w + px] >= 0
+			var side := owner[py * w + px - 1] >= 0 or owner[py * w + px + 1] >= 0
+			if (below or side) and PixelTiles.hash01(px, py, _seed + 9) < 0.14:
+				grid.set_pixel(px, py, col[2] if below else col[1])
+	# Beeren/Blüten: einzelne Würfel in der Akzentfarbe auf der Lichtseite.
+	var berries := maxi(2, w / 7)
+	for k in berries:
+		var c: Array = clumps[int(PixelTiles.hash01(k, 11, _seed) * float(clumps.size())) % clumps.size()]
+		var cpos: Vector2 = c[0]
+		var bx := int(cpos.x - 1.0 + PixelTiles.hash01(k, 13, _seed) * 1.5)
+		var by := int(cpos.y - 1.0 + PixelTiles.hash01(k, 15, _seed) * 1.5)
+		if bx >= 0 and by >= 0 and bx < w and by < leaf_h and grid.get_pixel(bx, by).a > 0.5:
+			grid.set_pixel(bx, by, col[5])
+	# Stämmchen unten: der Boden bleibt dazwischen sichtbar.
+	var stem := Color(0.27, 0.19, 0.12)
+	var sx := V_PAD + 1 + int(PixelTiles.hash01(3, 3, _seed) * 2.0)
+	while sx < w - V_PAD - 1:
+		grid.set_pixel(sx, h - 1, stem)
+		if PixelTiles.hash01(sx, 21, _seed) < 0.4 and sx + 1 < w - V_PAD:
+			grid.set_pixel(sx + 1, h - 1, stem.darkened(0.15))
+		sx += 3 + int(PixelTiles.hash01(sx, 23, _seed) * 3.0)
+	var img := VoxelBake.bake(grid, V_PX, {"seed": _seed, "jitter": 0.07, "inner": 0.55, "edge": 0.8})
+	var tex := VoxelBake.to_texture(img)
+	var size_px := Vector2(w, h) * V_CUBE
+	var px_scale := V_CUBE / float(V_PX)
+	_back = _make_sprite(tex, size_px, -1, px_scale, true)
+	_back.modulate = Color(0.5, 0.56, 0.52, 1.0)
+	_front = _make_sprite(tex, size_px, 6, px_scale, true)
 
 # --- Grafik: Rauch --------------------------------------------------------------
 
@@ -293,6 +440,48 @@ func _build_smoke() -> void:
 	haze.size = area.size - Vector2(12, 6)
 	haze.z_index = -1
 	add_child(haze)
+
+# Rauch im Voxel-Stil: dieselben Wolkenballen, aber aus grauen Würfeln mit
+# ausgefranstem Rand (fehlende Würfel statt Schachbrett-Dither).
+func _build_smoke_voxel() -> void:
+	_build_smoke()
+	var col := _smoke_colors()
+	var textures: Array[Texture2D] = []
+	for v in 3:
+		textures.append(_puff_texture_voxel(col, v))
+	for i in _puffs.size():
+		var s := _puffs[i]
+		s.texture = textures[i % textures.size()]
+		s.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		s.scale = Vector2.ONE * (V_CUBE / float(V_PX))
+
+func _puff_texture_voxel(col: Array[Color], v: int) -> Texture2D:
+	var size := 10
+	var grid := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	grid.fill(Color(0, 0, 0, 0))
+	var c := Vector2(size, size) * 0.5
+	var r := 4.6 - float(v) * 0.3
+	for py in size:
+		for px in size:
+			var p := Vector2(px, py) + Vector2(0.5, 0.5)
+			var d := (p - c).length()
+			var d2 := (p - c - Vector2(-2.0 + v * 0.7, -1.0)).length()
+			var d3 := (p - c - Vector2(2.0 - v * 0.4, 0.7)).length()
+			var m := minf(d / r, minf(d2 / (r * 0.62), d3 / (r * 0.66)))
+			if m > 1.0:
+				continue
+			var n := PixelTiles.hash01(px + v * 40, py, _seed)
+			if m > 0.8 and n < 0.3:
+				continue
+			var light := (p - c + Vector2(1.0, 1.4)).length() / r
+			var color: Color = col[2]
+			if m > 0.85 or light > 0.95:
+				color = col[1]
+			elif light < 0.6 and n > 0.25:
+				color = col[3]
+			grid.set_pixel(px, py, color)
+	var img := VoxelBake.bake(grid, V_PX, {"seed": _seed + v, "jitter": 0.05, "inner": 0.3, "edge": 0.7})
+	return VoxelBake.to_texture(img)
 
 func _puff_texture(col: Array[Color], v: int) -> Texture2D:
 	var size := 30
