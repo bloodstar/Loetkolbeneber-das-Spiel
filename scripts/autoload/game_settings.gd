@@ -95,6 +95,8 @@ var vsync: bool = true
 var show_fps: bool = false
 # HUD-Anzeigen (Optionen → Grafik), alle abschaltbar.
 var show_damage_numbers: bool = true
+# Eigener Eber: farbiger Bodenring + Pfeil über dem Kopf (nur Optik).
+var own_marker: bool = true
 var show_kill_feed: bool = true
 var show_kill_announcements: bool = true
 # Kill-Replay: bester Clip der Runde am Rundenende (scripts/replay).
@@ -197,6 +199,7 @@ func load_settings() -> void:
 	if CROSSHAIR_COLORS.has(cross_color):
 		crosshair_color = cross_color
 	show_damage_numbers = bool(cfg.get_value("hud", "damage_numbers", show_damage_numbers))
+	own_marker = bool(cfg.get_value("hud", "own_marker", own_marker))
 	show_kill_feed = bool(cfg.get_value("hud", "kill_feed", show_kill_feed))
 	show_kill_announcements = bool(cfg.get_value("hud", "kill_announcements", show_kill_announcements))
 	mvp_replay = bool(cfg.get_value("hud", "mvp_replay", mvp_replay))
@@ -228,6 +231,7 @@ func save_settings() -> void:
 	cfg.set_value("gameplay", "crosshair_size", crosshair_size)
 	cfg.set_value("gameplay", "crosshair_color", crosshair_color)
 	cfg.set_value("hud", "damage_numbers", show_damage_numbers)
+	cfg.set_value("hud", "own_marker", own_marker)
 	cfg.set_value("hud", "kill_feed", show_kill_feed)
 	cfg.set_value("hud", "kill_announcements", show_kill_announcements)
 	cfg.set_value("hud", "mvp_replay", mvp_replay)
@@ -389,6 +393,11 @@ func set_level_style(style: String) -> void:
 
 func set_show_damage_numbers(enabled: bool) -> void:
 	show_damage_numbers = enabled
+	save_settings()
+	settings_changed.emit()
+
+func set_own_marker(enabled: bool) -> void:
+	own_marker = enabled
 	save_settings()
 	settings_changed.emit()
 
