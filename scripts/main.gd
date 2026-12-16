@@ -1361,6 +1361,7 @@ func build_match_record(winner_index: int) -> Dictionary:
 			"score": Global.player_scores[slot - 1],
 			"stats": stats[slot - 1] if slot - 1 < stats.size() else {},
 			"cards": ids,
+			"damage_detail": Global.get_damage_detail(slot).duplicate(true),
 		})
 	var honors: Array = []
 	for honor in MatchHonors.get_honors():

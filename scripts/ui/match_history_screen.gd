@@ -8,6 +8,8 @@ extends CanvasLayer
 
 const MatchHistory := preload("res://scripts/match_history.gd")
 const KillLogViewScript := preload("res://scripts/ui/kill_log_view.gd")
+const DamageBreakdownScript := preload("res://scripts/ui/damage_breakdown.gd")
+const RadarChartScript := preload("res://scripts/ui/radar_chart.gd")
 
 signal closed
 
@@ -23,6 +25,10 @@ var _kill_log: Control = null
 var _metas: Array = []
 var _selected_id: String = ""
 var _record: Dictionary = {}
+# Spieler-Detail: Leiste zum Umschalten und der Block darunter.
+var _player_slot: int = 0
+var _player_tabs: HBoxContainer = null
+var _player_box: VBoxContainer = null
 
 func _ready() -> void:
 	layer = 46
@@ -240,6 +246,7 @@ func _build_detail() -> void:
 
 	_detail.add_child(_section("MATCH-STATISTIK"))
 	_detail.add_child(_build_stats_grid())
+	_build_player_section()
 	var honors: Array = _record.get("honors", [])
 	if not honors.is_empty():
 		_detail.add_child(_section("EHRUNGEN"))
@@ -306,6 +313,148 @@ func _build_stats_grid() -> Control:
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			grid.add_child(l)
 	return grid
+
+# --- Spieler-Detail: Statistik, Schadens-Kuchen und Karten eines Spielers ---
+
+func _build_player_section() -> void:
+	var players: Array = _record.get("players", [])
+	if players.is_empty():
+		return
+	_detail.add_child(_section("SPIELER-STATISTIK"))
+	_player_tabs = HBoxContainer.new()
+	_player_tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	_player_tabs.add_theme_constant_override("separation", 6)
+	_detail.add_child(_player_tabs)
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.07, 0.10, 0.85)
+	style.set_corner_radius_all(8)
+	style.set_border_width_all(1)
+	style.border_color = Color(0.35, 0.55, 0.70, 0.5)
+	style.set_content_margin_all(12)
+	panel.add_theme_stylebox_override("panel", style)
+	_detail.add_child(panel)
+	_player_box = VBoxContainer.new()
+	_player_box.add_theme_constant_override("separation", 10)
+	panel.add_child(_player_box)
+	# Auswahl bleibt beim Wechsel zwischen Matches, wenn der Slot existiert.
+	var keep := false
+	for p in players:
+		if int(p.get("slot", 0)) == _player_slot:
+			keep = true
+	if not keep:
+		_player_slot = int(players[0].get("slot", 0))
+	_show_player(_player_slot)
+
+func _show_player(slot: int) -> void:
+	_player_slot = slot
+	_clear(_player_tabs)
+	var player: Dictionary = {}
+	for p in _record.get("players", []):
+		var s := int(p.get("slot", 0))
+		if s == slot:
+			player = p
+		var btn := Button.new()
+		btn.text = str(p.get("display", p.get("name", "")))
+		btn.toggle_mode = true
+		btn.button_pressed = s == slot
+		btn.add_theme_font_size_override("font_size", UiTheme.FS_S)
+		btn.add_theme_color_override("font_color", p.get("color", Color.WHITE))
+		btn.custom_minimum_size = Vector2(120, 36)
+		btn.pressed.connect(func():
+			SoundManager.play_sound("click")
+			_show_player(s), CONNECT_DEFERRED)
+		_player_tabs.add_child(btn)
+	_clear(_player_box)
+	if player.is_empty():
+		return
+	var color: Color = player.get("color", Color.WHITE)
+	var hero: HeroData = Global.get_hero(str(player.get("hero", "")))
+	var head := "%s · %d Punkte" % [str(player.get("display", player.get("name", ""))).to_upper(), int(player.get("score", 0))]
+	if hero != null:
+		head += " · " + hero.name
+	_player_box.add_child(_label(head, UiTheme.FS_L, color))
+	if not str(player.get("title", "")).is_empty():
+		_player_box.add_child(_label("«%s»" % str(player.get("title", "")), UiTheme.FS_S, UiTheme.TEXT_MUTED))
+
+	# Links die Zahlen, rechts daneben die zwei Schadens-Kuchen (wie im Tab).
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 28)
+	_player_box.add_child(row)
+	row.add_child(_build_player_stats(player.get("stats", {})))
+	var detail = player.get("damage_detail", null)
+	if detail is Dictionary:
+		row.add_child(DamageBreakdownScript.build_panel(slot, _roster_name, _roster_color, detail))
+	else:
+		var hint := _label("Schadens-Kuchen gibt es erst für Matches,\ndie nach diesem Update gespielt wurden.", UiTheme.FS_S, UiTheme.TEXT_MUTED)
+		hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(hint)
+
+	var cards: Array = []
+	for id in player.get("cards", []):
+		var card: CardData = CardDatabase.get_card(str(id))
+		if card != null:
+			cards.append(card)
+	_player_box.add_child(_section("KARTEN (%d)" % cards.size()))
+	if cards.is_empty():
+		_player_box.add_child(_label("Keine Upgrade-Karten.", UiTheme.FS_S, UiTheme.TEXT_MUTED))
+		return
+	var charts := RadarChartScript.build_card_charts(cards, 4, Vector2(200, 170))
+	charts.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_player_box.add_child(charts)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 8)
+	_player_box.add_child(grid)
+	var main = _main_game()
+	var hud = main.get("hud") if main != null else null
+	for card in cards:
+		var tile: Control = hud._create_tab_card(card) if hud != null and hud.has_method("_create_tab_card") else _card_chip(card)
+		tile.custom_minimum_size.x = 260
+		tile.tooltip_text = CardMechanics.tooltip(card, true)
+		grid.add_child(tile)
+
+func _build_player_stats(st: Dictionary) -> Control:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 3)
+	var shots := float(st.get("shots_fired", 0.0))
+	var acc := "–" if shots <= 0.0 else "%d %%" % int(round(float(st.get("shots_hit", 0.0)) / shots * 100.0))
+	var kills := float(st.get("kills", 0.0))
+	var deaths := float(st.get("deaths", 0.0))
+	var rows := [
+		["KILLS", "%d" % int(kills), Color(1.0, 0.55, 0.45)],
+		["TODE", "%d" % int(deaths), Color(0.75, 0.75, 0.85)],
+		["K/D", "%.2f" % (kills / maxf(1.0, deaths)), Color(1.0, 0.82, 0.35)],
+		["RUNDEN GEWONNEN", "%d" % int(st.get("rounds_won", 0.0)), UiTheme.GOLD],
+		["SCHADEN", "%d" % int(st.get("damage_dealt", 0.0)), Color(1.0, 0.65, 0.35)],
+		["FÄHIGKEITSSCHADEN", "%d" % int(st.get("ability_damage", 0.0)), Color(0.82, 0.68, 1.0)],
+		["NAHKAMPFSCHADEN", "%d" % int(st.get("melee_damage", 0.0)), Color(1.0, 0.72, 0.42)],
+		["SCHADEN ERHALTEN", "%d" % int(st.get("damage_taken", 0.0)), Color(0.95, 0.55, 0.55)],
+		["GEBLOCKT", "%d (%d Treffer)" % [int(st.get("damage_blocked", 0.0)), int(st.get("blocked_hits", 0.0))], Color(0.55, 0.85, 1.0)],
+		["HEILUNG", "%d" % int(st.get("healing_done", 0.0)), Color(0.45, 0.95, 0.50)],
+		["SCHÜSSE", "%d / %d" % [int(st.get("shots_hit", 0.0)), int(shots)], Color(0.85, 0.85, 0.90)],
+		["TREFFERQUOTE", acc, Color(0.45, 0.90, 1.0)],
+	]
+	for r in rows:
+		grid.add_child(_label(str(r[0]), UiTheme.FS_XS, UiTheme.TEXT_MUTED))
+		grid.add_child(_label(str(r[1]), UiTheme.FS_S, r[2]))
+	return grid
+
+func _roster_name(slot: int) -> String:
+	for p in _record.get("players", []):
+		if int(p.get("slot", 0)) == slot:
+			return str(p.get("display", p.get("name", "")))
+	return "Spieler %d" % slot
+
+func _roster_color(slot: int) -> Color:
+	for p in _record.get("players", []):
+		if int(p.get("slot", 0)) == slot:
+			return p.get("color", Color.WHITE)
+	return Color.WHITE
 
 func _build_round(info: Dictionary) -> Control:
 	var round_no := int(info.get("round", 0))

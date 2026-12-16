@@ -133,8 +133,9 @@ static func _sorted_pairs(dict: Dictionary) -> Array:
 ## Ganzer Block für einen Spieler: zwei Kuchen nebeneinander, links "Schaden
 ## nach Quelle", rechts "Schaden erhalten von" (Farbe = Spielerfarbe).
 ## name_func(slot) liefert den Anzeigenamen, color_func(slot) die Spielerfarbe.
-static func build_panel(slot: int, name_func: Callable, color_func: Callable) -> HBoxContainer:
-	var detail: Dictionary = Global.get_damage_detail(slot)
+## saved_detail: gespeicherte Aufschlüsselung (Matchverlauf) statt der laufenden.
+static func build_panel(slot: int, name_func: Callable, color_func: Callable, saved_detail = null) -> HBoxContainer:
+	var detail: Dictionary = saved_detail if saved_detail is Dictionary else Global.get_damage_detail(slot)
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 24)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
