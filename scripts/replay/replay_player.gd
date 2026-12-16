@@ -149,14 +149,23 @@ func _begin() -> void:
 		(hud as CanvasLayer).visible = false
 		_hidden.append(hud)
 	_modes.clear()
-	for key in ["camera", "arena_view", "lava_anim"]:
-		var node = main.get(key) if main != null else null
-		if node is Node and is_instance_valid(node):
-			_modes.append([node, (node as Node).process_mode])
-			(node as Node).process_mode = Node.PROCESS_MODE_ALWAYS
+	_keep_main_views_running()
 	_paused_by_me = not get_tree().paused
 	get_tree().paused = true
 	_overlay.visible = true
+
+## Kamera, Arena-3D-Ansicht und Lava laufen trotz Pause weiter. Erneut
+## aufrufen, wenn main die Ansicht neu gebaut hat (Rundenkarte im Match-Replay),
+## sonst bleibt die neue 3D-Kamera stehen und die Draufsicht zeigt kein Terrain.
+func _keep_main_views_running() -> void:
+	for key in ["camera", "arena_view", "lava_anim"]:
+		var node = main.get(key) if main != null else null
+		if not (node is Node) or not is_instance_valid(node):
+			continue
+		if (node as Node).process_mode == Node.PROCESS_MODE_ALWAYS:
+			continue
+		_modes.append([node, (node as Node).process_mode])
+		(node as Node).process_mode = Node.PROCESS_MODE_ALWAYS
 
 func _hide_groups() -> Array:
 	var groups := HIDE_GROUPS.duplicate()
@@ -211,6 +220,7 @@ func _load_round_map() -> void:
 		return
 	_loaded_map_key = key
 	main._load_map_for_replay(info)
+	_keep_main_views_running()
 
 func _camera_group_center():
 	var pts: Array = []
