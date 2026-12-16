@@ -302,6 +302,9 @@ func _spawn_explosion_effect(effect_pos: Vector2, radius: float) -> void:
 	tween.tween_property(fx, "scale", Vector2(1.3, 1.3), 0.28)
 	tween.parallel().tween_property(fx, "modulate:a", 0.0, 0.28)
 	tween.tween_callback(fx.queue_free)
+	# Glut, Rauchsäule, Trümmer und Brandfleck wie bei NetFx-Explosionen.
+	# Läuft auf Host (explode) und Clients (spawn_remote_explosion).
+	preload("res://scripts/fx/fx_explosion.gd").spawn(parent, effect_pos, radius * 0.7)
 
 func spawn_remote_explosion() -> void:
 	if explosive:
