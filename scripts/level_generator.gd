@@ -1734,7 +1734,8 @@ func is_spawn_position_clear(world_position: Vector2) -> bool:
 #  oneway:    [x_start, x_end, reihe]            Einweg-Plattformen (von unten durchspringbar,
 #                                                mit der Runter-Taste durchfallen)
 #  pyramids:  [mitte_x, unterkante_y, spitze_y, halbe_breite]  hohle Pyramide (Kacheln als
-#             Kommazahl), Wände enden über dem Boden, damit man unten hineinkommt
+#             Kommazahl), Wände enden über dem Boden, damit man unten hineinkommt;
+#             optional fünfter Wert = halbe Breite der flachen Spitze (Standard 1.0)
 #  houses:    [x_links, x_rechts, bodenreihe]    Haus mit vier Räumen (Außenwände x_links/x_rechts)
 #  crate_chains: [ax, ay, bx, by, [kistengrößen](, durchhang)]  Kistenkette zwischen zwei
 #             Ankern (Kachel-Koordinaten als Kommazahl, z. B. Plattformkante oder Kartenrand);
@@ -2012,7 +2013,10 @@ const LAYOUTS: Dictionary = {
 		"platforms": [[1, 5, 45], [6, 10, 42], [1, 5, 39], [6, 10, 36], [1, 5, 33], [6, 10, 30],
 			[1, 5, 27], [6, 10, 24], [14, 21, 21], [24, 27, 18], [30, 37, 15]],
 		"oneway": [[20, 27, 45], [30, 35, 42], [36, 41, 39], [28, 33, 36], [34, 39, 33], [40, 47, 30]],
-		"pyramids": [[44.0, 45.5, 21.0, 33.0]],
+		# Fünfter Wert: halbe Breite der flachen Spitze. 3.5 = sieben Kacheln
+		# breites Plateau, auf dem man oben stehen und kämpfen kann (Jochen
+		# 2026-12-16), Schrägen bleiben mit rund 40 Grad begehbar.
+		"pyramids": [[44.0, 45.5, 21.0, 33.0, 3.5]],
 		"mystery": [[33, 11]],
 		"pipes": [[2, 47, 85, 47]],
 		"crate_chains": [
@@ -2276,7 +2280,8 @@ func _build_layout(layout: Dictionary) -> void:
 			_build_house(_layout_mirror_x(hx1), _layout_mirror_x(hx0), int(entry[2]), house_scale)
 	for entry in layout.get("pyramids", []):
 		_for_mirrored_center(float(entry[0]), mirror, func(cx: float) -> void:
-			_build_pyramid(cx, float(entry[1]), float(entry[2]), float(entry[3])))
+			_build_pyramid(cx, float(entry[1]), float(entry[2]), float(entry[3]),
+				float(entry[4]) if entry.size() > 4 else PYRAMID_CAP_HALF))
 	for entry in layout.get("stairs", []):
 		_build_stairs(int(entry[0]), int(entry[1]), int(entry[2]), int(entry[3]), mirror)
 	for entry in layout.get("blocks", []):
@@ -2472,16 +2477,19 @@ const HOUSE_ROOF_RISE: float = 4.0
 ## (Kollisionspolygone). Die Schrägen sind flacher als 45 Grad und damit
 ## begehbar. Die Wände enden bei base_y über dem Boden: Unten ist die
 ## Pyramide offen, man läuft unter der Kante hinein. Koordinaten in Kacheln.
-func _build_pyramid(cx: float, base_y: float, top_y: float, half_w: float) -> void:
-	var run := maxf(0.5, half_w - PYRAMID_CAP_HALF)
+## cap_half ist die halbe Breite der flachen Spitze; größer = begehbares Plateau.
+func _build_pyramid(cx: float, base_y: float, top_y: float, half_w: float,
+		cap_half: float = PYRAMID_CAP_HALF) -> void:
+	cap_half = clampf(cap_half, 0.5, half_w - 0.5)
+	var run := maxf(0.5, half_w - cap_half)
 	var rise := maxf(0.5, base_y - top_y)
 	var theta := atan2(rise, run)
 	var shift := PYRAMID_WALL / sin(theta)
 	var inner_y := top_y + PYRAMID_WALL
 	var outer_l := Vector2(cx - half_w, base_y)
 	var outer_r := Vector2(cx + half_w, base_y)
-	var top_l := Vector2(cx - PYRAMID_CAP_HALF, top_y)
-	var top_r := Vector2(cx + PYRAMID_CAP_HALF, top_y)
+	var top_l := Vector2(cx - cap_half, top_y)
+	var top_r := Vector2(cx + cap_half, top_y)
 	var inner_l := Vector2(cx - half_w + shift, base_y)
 	var inner_r := Vector2(cx + half_w - shift, base_y)
 	var inner_top_x := minf(cx - 0.1, cx - half_w + (base_y - inner_y) / tan(theta) + shift)
