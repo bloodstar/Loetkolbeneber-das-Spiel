@@ -1,8 +1,8 @@
 extends Control
 
 # Schadens-Statistik im Charakterbogen (Tab und Match-Übersicht), rechts neben
-# den Attributen: Kuchendiagramm "Schaden nach Quelle" (welche Fähigkeit bzw.
-# welcher Effekt wie viel Prozent gemacht hat) und Balkenliste "Schaden
+# den Attributen zwei Kuchen nebeneinander: "Schaden nach Quelle" (welche
+# Fähigkeit bzw. welcher Effekt wie viel Prozent gemacht hat) und "Schaden
 # erhalten von" (inklusive Selbstschaden). Daten aus
 # Global.get_damage_detail(slot). Wird ohne class_name per preload benutzt.
 # Dieses Skript selbst ist das Kuchendiagramm; build_panel() baut den Block.
@@ -18,8 +18,8 @@ const MAX_SLICES := 7
 const GAP_COLOR := Color(0.07, 0.09, 0.13, 1.0)
 const ENV_COLOR := Color(1.0, 0.7, 0.35)
 const HORDE_COLOR := Color(0.75, 0.45, 0.35)
-const PIE_SIZE := 150.0
-const BAR_WIDTH := 130.0
+const PIE_SIZE := 140.0
+const LEGEND_NAME_WIDTH := 120.0
 
 # [{"label", "value", "color"}] im Uhrzeigersinn ab 12 Uhr.
 var slices: Array = []
@@ -130,92 +130,48 @@ static func _sorted_pairs(dict: Dictionary) -> Array:
 	pairs.sort_custom(func(a, b): return float(a[1]) > float(b[1]))
 	return pairs
 
-## Ganzer Block für einen Spieler: Kuchen mit Legende, darunter "erhalten von".
+## Ganzer Block für einen Spieler: zwei Kuchen nebeneinander, links "Schaden
+## nach Quelle", rechts "Schaden erhalten von" (Farbe = Spielerfarbe).
 ## name_func(slot) liefert den Anzeigenamen, color_func(slot) die Spielerfarbe.
-static func build_panel(slot: int, name_func: Callable, color_func: Callable) -> VBoxContainer:
+static func build_panel(slot: int, name_func: Callable, color_func: Callable) -> HBoxContainer:
 	var detail: Dictionary = Global.get_damage_detail(slot)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 24)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(_build_dealt(detail.get("dealt", {})))
-	box.add_child(_build_taken(slot, detail.get("taken", {}), name_func, color_func))
+	box.add_child(_build_pie_block("SCHADEN NACH QUELLE", Color(1.0, 0.65, 0.35),
+		_dealt_slices(detail.get("dealt", {})), "Noch kein Schaden verursacht."))
+	box.add_child(_build_pie_block("SCHADEN ERHALTEN VON", Color(0.95, 0.55, 0.55),
+		_taken_slices(slot, detail.get("taken", {}), name_func, color_func), "Noch keinen Schaden erhalten."))
 	return box
 
-static func _build_dealt(dealt: Dictionary) -> Control:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(_label("SCHADEN NACH QUELLE", UiTheme.FS_M, Color(1.0, 0.65, 0.35)))
-	var pairs := _sorted_pairs(dealt)
-	if pairs.is_empty():
-		box.add_child(_label("Noch kein Schaden verursacht.", UiTheme.FS_XS, UiTheme.TEXT_MUTED))
-		return box
-
+# Stücke nach Größe; ab dem 8. Stück landet der Rest in "Sonstiges".
+static func _fold_slices(items: Array) -> Array:
 	var slices: Array = []
 	var other := 0.0
-	var sum := 0.0
-	for i in range(pairs.size()):
-		sum += float(pairs[i][1])
+	for i in range(items.size()):
 		# Ein einzelner Rest bekommt seinen Namen statt "Sonstiges".
-		if i < MAX_SLICES or (i == MAX_SLICES and pairs.size() == MAX_SLICES + 1):
-			slices.append({"label": cause_label(pairs[i][0]), "value": float(pairs[i][1]),
-				"color": SLICE_COLORS[i] if i < SLICE_COLORS.size() else OTHER_COLOR})
+		if i < MAX_SLICES or (i == MAX_SLICES and items.size() == MAX_SLICES + 1):
+			slices.append(items[i])
 		else:
-			other += float(pairs[i][1])
+			other += float(items[i]["value"])
 	if other > 0.0:
 		slices.append({"label": "Sonstiges", "value": other, "color": OTHER_COLOR})
+	return slices
 
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(row)
-	var pie = load("res://scripts/ui/damage_breakdown.gd").new()
-	pie.custom_minimum_size = Vector2(PIE_SIZE, PIE_SIZE)
-	pie.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	pie.mouse_filter = Control.MOUSE_FILTER_PASS
-	pie.setup(slices)
-	row.add_child(pie)
+static func _dealt_slices(dealt: Dictionary) -> Array:
+	var items: Array = []
+	var pairs := _sorted_pairs(dealt)
+	for i in range(pairs.size()):
+		items.append({"label": cause_label(pairs[i][0]), "value": float(pairs[i][1]),
+			"color": SLICE_COLORS[i] if i < SLICE_COLORS.size() else OTHER_COLOR})
+	return _fold_slices(items)
 
-	var legend := GridContainer.new()
-	legend.columns = 3
-	legend.add_theme_constant_override("h_separation", 8)
-	legend.add_theme_constant_override("v_separation", 3)
-	legend.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(legend)
-	for s in slices:
-		legend.add_child(_swatch(s["color"]))
-		legend.add_child(_label(str(s["label"]), UiTheme.FS_XS, UiTheme.TEXT_SOFT))
-		var pct := roundi(float(s["value"]) / sum * 100.0)
-		var value := _label("%d %%  ·  %s" % [pct, _fmt(float(s["value"]))], UiTheme.FS_XS, Color.WHITE)
-		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		legend.add_child(value)
-	return box
-
-static func _build_taken(slot: int, taken: Dictionary, name_func: Callable, color_func: Callable) -> Control:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 3)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(_label("SCHADEN ERHALTEN VON", UiTheme.FS_M, Color(0.95, 0.55, 0.55)))
-	var pairs := _sorted_pairs(taken)
-	if pairs.is_empty():
-		box.add_child(_label("Noch keinen Schaden erhalten.", UiTheme.FS_XS, UiTheme.TEXT_MUTED))
-		return box
-	var sum := 0.0
-	for p in pairs:
-		sum += float(p[1])
-	var top := float(pairs[0][1])
-
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 3)
-	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(grid)
-	for p in pairs:
+# Farbe folgt dem Spieler (Helden- bzw. Teamfarbe), nicht dem Rang.
+static func _taken_slices(slot: int, taken: Dictionary, name_func: Callable, color_func: Callable) -> Array:
+	var items: Array = []
+	for p in _sorted_pairs(taken):
 		var key: String = p[0]
-		var value: float = p[1]
 		var who := "Umgebung"
 		var color := ENV_COLOR
 		if key == "horde":
@@ -227,21 +183,45 @@ static func _build_taken(slot: int, taken: Dictionary, name_func: Callable, colo
 			color = color_func.call(src)
 			if src == slot:
 				who = "Selbst (%s)" % who
-		var name_label := _label(who, UiTheme.FS_XS, UiTheme.TEXT_SOFT)
-		name_label.custom_minimum_size.x = 170.0
+		items.append({"label": who, "value": float(p[1]), "color": color})
+	return _fold_slices(items)
+
+# Überschrift, Kuchen und darunter die Legende (Farbe, Name, Prozent · Wert).
+static func _build_pie_block(title: String, title_color: Color, slices: Array, empty_text: String) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_label(title, UiTheme.FS_M, title_color))
+	if slices.is_empty():
+		box.add_child(_label(empty_text, UiTheme.FS_XS, UiTheme.TEXT_MUTED))
+		return box
+	var sum := 0.0
+	for s in slices:
+		sum += float(s["value"])
+
+	var pie = load("res://scripts/ui/damage_breakdown.gd").new()
+	pie.custom_minimum_size = Vector2(PIE_SIZE, PIE_SIZE)
+	pie.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	pie.mouse_filter = Control.MOUSE_FILTER_PASS
+	pie.setup(slices)
+	box.add_child(pie)
+
+	var legend := GridContainer.new()
+	legend.columns = 3
+	legend.add_theme_constant_override("h_separation", 8)
+	legend.add_theme_constant_override("v_separation", 3)
+	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(legend)
+	for s in slices:
+		legend.add_child(_swatch(s["color"]))
+		var name_label := _label(str(s["label"]), UiTheme.FS_XS, UiTheme.TEXT_SOFT)
+		name_label.custom_minimum_size.x = LEGEND_NAME_WIDTH
 		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		name_label.clip_text = true
-		grid.add_child(name_label)
-
-		var track := Control.new()
-		track.custom_minimum_size = Vector2(BAR_WIDTH, 12.0)
-		track.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var bg := _swatch(Color(1, 1, 1, 0.06), BAR_WIDTH, 12.0)
-		track.add_child(bg)
-		var bar := _swatch(color, maxf(2.0, BAR_WIDTH * value / maxf(top, 0.001)), 12.0)
-		track.add_child(bar)
-		grid.add_child(track)
-
-		grid.add_child(_label("%s  ·  %d %%" % [_fmt(value), roundi(value / sum * 100.0)], UiTheme.FS_XS, Color.WHITE))
+		legend.add_child(name_label)
+		var pct := roundi(float(s["value"]) / sum * 100.0)
+		var value := _label("%d %%  ·  %s" % [pct, _fmt(float(s["value"]))], UiTheme.FS_XS, Color.WHITE)
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		legend.add_child(value)
 	return box
