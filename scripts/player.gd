@@ -2759,8 +2759,6 @@ func _muzzle_spawn_point(dir: Vector2) -> Vector2:
 # Clients aus neuen Kugelkopien im Snapshot (main.gd) und der Vorhersage des
 # eigenen Schusses; Landung und Dash aus Zustandsflanken, bei Replikaten aus
 # den Snapshot-Werten (Geschwindigkeit, "ag", "dash", "leap").
-# Eigener Name statt FxParticles, damit andere Partikel-Zweige nicht kollidieren.
-const FxShot := preload("res://scripts/fx/fx_particles.gd")
 ## Schnellfeuer: höchstens ein Mündungseffekt pro Eber in diesem Abstand.
 const MUZZLE_FX_MIN_MS: int = 50
 ## Helden, deren Schuss Hülsen auswirft (Sprengladung, Stromgeschoss). Die
@@ -2810,8 +2808,8 @@ func play_muzzle_fx(pos: Vector2, dir: Vector2, color: Color) -> void:
 	if arena:
 		flash_pos += ArenaMode.height_offset(ArenaMotion.muzzle_height(self))
 	var opts := {"color": color, "arena": arena}
-	FxShot.burst(parent, "muzzle_flash", flash_pos, dir, opts)
-	FxShot.burst(parent, "muzzle_smoke", flash_pos, dir, opts)
+	FxParticles.burst(parent, "muzzle_flash", flash_pos, dir, opts)
+	FxParticles.burst(parent, "muzzle_smoke", flash_pos, dir, opts)
 	if is_melee or not SHELL_HEROES.has(Global.get_player_hero_id(player_index)):
 		return
 	# Hülse aus dem Verschluss (zwischen Griff und Mündung), in der Arena
@@ -2819,7 +2817,7 @@ func play_muzzle_fx(pos: Vector2, dir: Vector2, color: Color) -> void:
 	var shell_pos := weapon_pivot.global_position.lerp(pos, 0.4)
 	if arena:
 		shell_pos += ArenaMode.height_offset(maxf(arena_z, 0.0) + 6.0)
-	FxShot.burst(parent, "shell_casing", shell_pos, dir, opts)
+	FxParticles.burst(parent, "shell_casing", shell_pos, dir, opts)
 
 ## Landung und Dash: Flanken der Bodenberührung. Läuft für alle Eber; bei
 ## Replikaten (keine Physik) aus den Snapshot-Werten geschätzt.
@@ -2849,7 +2847,7 @@ func _update_motion_fx(delta: float) -> void:
 		if _fx_dash_timer <= 0.0:
 			_fx_dash_timer = DASH_DUST_INTERVAL
 			var move_dir := velocity if velocity.length_squared() > 1.0 else aim_direction
-			FxShot.burst(get_parent(), "dash_dust", _fx_feet_point(), move_dir,
+			FxParticles.burst(get_parent(), "dash_dust", _fx_feet_point(), move_dir,
 				{"color": _fx_dust_color(), "arena": ArenaMode.active})
 	if is_leaping or is_dashing:
 		# Raketensprung endet mit eigener Explosion; im Dash keine Landung.
@@ -2875,7 +2873,7 @@ func _update_motion_fx(delta: float) -> void:
 	_fx_grounded = grounded
 
 func _fx_land_dust(strength: float) -> void:
-	FxShot.burst(get_parent(), "land_dust", _fx_feet_point(), Vector2.UP, {
+	FxParticles.burst(get_parent(), "land_dust", _fx_feet_point(), Vector2.UP, {
 		"color": _fx_dust_color(), "arena": ArenaMode.active, "scale": strength,
 		"count_mult": lerpf(0.5, 1.0, strength),
 	})
