@@ -1232,6 +1232,7 @@ func _process(delta: float) -> void:
 	_update_stun_sparks(delta)
 	_sync_barrier_dome()
 	_update_body_alpha()
+	_update_motion_fx(delta)
 	if not is_replica or not visible:
 		return
 	if global_position.distance_to(net_target_pos) > 250.0:
@@ -2659,6 +2660,9 @@ func shoot() -> void:
 		var angle = start_angle + (step_angle * i) if total_bullets > 1 else base_angle
 		var dir = Vector2.from_angle(angle)
 		_spawn_bullet(dir)
+	# Mündungsblitz nur hier (Host/Offline); Clients leiten ihn aus neuen
+	# Kugelkopien im Snapshot ab bzw. sagen den eigenen Schuss voraus.
+	play_muzzle_fx(_muzzle_spawn_point(aim_direction), Vector2.from_angle(base_angle), shot_color)
 	
 	_fx("sound", {"snd": ["shoot", 0.2, 0.0], "x": player_index})
 	
@@ -2731,6 +2735,140 @@ func _muzzle_spawn_point(dir: Vector2) -> Vector2:
 	if collider is Node and (collider as Node).is_in_group("one_way_platform"):
 		return tip
 	return (hit["position"] as Vector2) - dir * 3.0
+
+# --- Partikel: Mündungsblitz, Hülsen, Bewegungsstaub (reine Optik) ---
+# Jeder Rechner erzeugt sie selbst, ohne Netzfeld: Host/Offline aus shoot(),
+# Clients aus neuen Kugelkopien im Snapshot (main.gd) und der Vorhersage des
+# eigenen Schusses; Landung und Dash aus Zustandsflanken, bei Replikaten aus
+# den Snapshot-Werten (Geschwindigkeit, "ag", "dash", "leap").
+# Eigener Name statt FxParticles, damit andere Partikel-Zweige nicht kollidieren.
+const FxShot := preload("res://scripts/fx/fx_particles.gd")
+## Schnellfeuer: höchstens ein Mündungseffekt pro Eber in diesem Abstand.
+const MUZZLE_FX_MIN_MS: int = 50
+## Helden, deren Schuss Hülsen auswirft (Sprengladung, Stromgeschoss). Die
+## Zauber-Helden (Gift, Eis, Blut, Gravitation, Natur) und Nahkämpfer nicht.
+const SHELL_HEROES: Array[String] = ["ignis", "volt"]
+## Seitenansicht: Landestaub erst ab dieser Fallgeschwindigkeit (ein normaler
+## Sprung auf gleicher Höhe kommt mit gut 470 px/s auf und bleibt still).
+const LAND_DUST_MIN_VY: float = 560.0
+const LAND_DUST_FULL_VY: float = 1150.0
+## Arena: Landestaub ab dieser Fallhöhe (px über der Landefläche). Ein
+## normaler Sprung auf gleicher Höhe erreicht gut 50 px und bleibt still.
+const ARENA_LAND_DUST_MIN_DROP: float = 56.0
+const ARENA_LAND_DUST_FULL_DROP: float = 160.0
+const DASH_DUST_INTERVAL: float = 0.05
+## Abstand vom Mittelpunkt zu den Füßen (unskaliert, vgl. spawn_lift()).
+const FX_FOOT_OFFSET: float = 12.0
+const FX_DUST_COLOR := Color(0.62, 0.56, 0.48)
+const FX_SNOW_DUST_COLOR := Color(0.86, 0.9, 0.95)
+var _fx_muzzle_ms: int = -100000
+var _fx_grounded: bool = true
+var _fx_fall_vy: float = 0.0
+var _fx_peak_z: float = 0.0
+var _fx_dashing: bool = false
+var _fx_dash_ground: bool = false
+var _fx_dash_timer: float = 0.0
+
+## Mündung für eine Schussrichtung (Clients: Richtung aus Maus bzw. Kugel,
+## die Waffe des Replikats zeigt noch die letzte Snapshot-Richtung).
+func muzzle_point_for(dir: Vector2) -> Vector2:
+	if dir.length_squared() < 0.001:
+		return muzzle.global_position
+	var rel := muzzle.global_position - weapon_pivot.global_position
+	return weapon_pivot.global_position + rel.rotated(dir.angle() - rel.angle())
+
+## Mündungsblitz, Rauchwölkchen und (Schusswaffen) Hülse. pos = Mündung in
+## der 2D-Ebene; die Arena-Höhe rechnet die Funktion selbst dazu.
+func play_muzzle_fx(pos: Vector2, dir: Vector2, color: Color) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _fx_muzzle_ms < MUZZLE_FX_MIN_MS:
+		return
+	_fx_muzzle_ms = now
+	var parent := get_parent()
+	if parent == null or not visible:
+		return
+	var arena := ArenaMode.active
+	var flash_pos := pos
+	if arena:
+		flash_pos += ArenaMode.height_offset(ArenaMotion.muzzle_height(self))
+	var opts := {"color": color, "arena": arena}
+	FxShot.burst(parent, "muzzle_flash", flash_pos, dir, opts)
+	FxShot.burst(parent, "muzzle_smoke", flash_pos, dir, opts)
+	if is_melee or not SHELL_HEROES.has(Global.get_player_hero_id(player_index)):
+		return
+	# Hülse aus dem Verschluss (zwischen Griff und Mündung), in der Arena
+	# knapp über dem Boden, damit sie nach dem Hüpfer dort liegen bleibt.
+	var shell_pos := weapon_pivot.global_position.lerp(pos, 0.4)
+	if arena:
+		shell_pos += ArenaMode.height_offset(maxf(arena_z, 0.0) + 6.0)
+	FxShot.burst(parent, "shell_casing", shell_pos, dir, opts)
+
+## Landung und Dash: Flanken der Bodenberührung. Läuft für alle Eber; bei
+## Replikaten (keine Physik) aus den Snapshot-Werten geschätzt.
+func _update_motion_fx(delta: float) -> void:
+	if not visible or is_dead or LevelGenerator.zero_g:
+		_fx_grounded = true
+		_fx_fall_vy = 0.0
+		_fx_dashing = false
+		return
+	var grounded := _fx_grounded
+	if ArenaMode.active:
+		grounded = arena_grounded
+	elif is_replica:
+		# Am Boden setzt move_and_slide() beim Host vy auf 0. Während Dash
+		# und Raketensprung ist vy ebenfalls 0, dort gilt der Stand davor.
+		if not is_dashing and not is_leaping:
+			grounded = absf(velocity.y) < 12.0
+	else:
+		grounded = is_on_floor()
+	# Dash-Staub: nur, wenn der Dash am Boden begann.
+	if is_dashing and not _fx_dashing:
+		_fx_dash_ground = _fx_grounded
+		_fx_dash_timer = 0.0
+	_fx_dashing = is_dashing
+	if is_dashing and _fx_dash_ground:
+		_fx_dash_timer -= delta
+		if _fx_dash_timer <= 0.0:
+			_fx_dash_timer = DASH_DUST_INTERVAL
+			var move_dir := velocity if velocity.length_squared() > 1.0 else aim_direction
+			FxShot.burst(get_parent(), "dash_dust", _fx_feet_point(), move_dir,
+				{"color": _fx_dust_color(), "arena": ArenaMode.active})
+	if is_leaping or is_dashing:
+		# Raketensprung endet mit eigener Explosion; im Dash keine Landung.
+		_fx_fall_vy = 0.0
+		_fx_peak_z = arena_z
+		return
+	if ArenaMode.active:
+		if not grounded:
+			_fx_peak_z = maxf(_fx_peak_z, arena_z)
+		elif not _fx_grounded:
+			var drop := _fx_peak_z - arena_z
+			if drop >= ARENA_LAND_DUST_MIN_DROP:
+				_fx_land_dust(clampf(drop / ARENA_LAND_DUST_FULL_DROP, 0.3, 1.0))
+		if grounded:
+			_fx_peak_z = arena_z
+	else:
+		if not grounded:
+			_fx_fall_vy = velocity.y
+		else:
+			if not _fx_grounded and _fx_fall_vy >= LAND_DUST_MIN_VY:
+				_fx_land_dust(clampf((_fx_fall_vy - LAND_DUST_MIN_VY) / (LAND_DUST_FULL_VY - LAND_DUST_MIN_VY), 0.3, 1.0))
+			_fx_fall_vy = 0.0
+	_fx_grounded = grounded
+
+func _fx_land_dust(strength: float) -> void:
+	FxShot.burst(get_parent(), "land_dust", _fx_feet_point(), Vector2.UP, {
+		"color": _fx_dust_color(), "arena": ArenaMode.active, "scale": strength,
+		"count_mult": lerpf(0.5, 1.0, strength),
+	})
+
+func _fx_feet_point() -> Vector2:
+	if ArenaMode.active:
+		return global_position + arena_lift()
+	return global_position + Vector2(0.0, FX_FOOT_OFFSET * absf(scale.y))
+
+func _fx_dust_color() -> Color:
+	return FX_SNOW_DUST_COLOR if on_ice or on_deep_snow else FX_DUST_COLOR
 
 # Nur der Spieler, der an diesem Rechner spielt, hört seine eigenen Nachlade-Klicks.
 func _is_local_human() -> bool:
