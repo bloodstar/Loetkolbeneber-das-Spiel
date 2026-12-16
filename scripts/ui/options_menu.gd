@@ -336,6 +336,12 @@ func _build_graphics_tab() -> Control:
 		GameSettings.set_show_damage_numbers(on)
 	)
 	_graphics_refreshers.append(func(): dmg_box.set_pressed_no_signal(GameSettings.show_damage_numbers))
+	var own_box := _check_row(list, "Eigenen Eber markieren", "Farbiger Ring am Boden und Pfeil über dem eigenen Eber, damit man sich im Gewühl findet.")
+	own_box.toggled.connect(func(on: bool):
+		SoundManager.play_sound("click")
+		GameSettings.set_own_marker(on)
+	)
+	_graphics_refreshers.append(func(): own_box.set_pressed_no_signal(GameSettings.own_marker))
 	var feed_box := _check_row(list, "Killfeed", "Oben rechts: wer wen besiegt hat.")
 	feed_box.toggled.connect(func(on: bool):
 		SoundManager.play_sound("click")

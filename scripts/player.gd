@@ -2886,6 +2886,21 @@ func _fx_feet_point() -> Vector2:
 func _fx_dust_color() -> Color:
 	return FX_SNOW_DUST_COLOR if on_ice or on_deep_snow else FX_DUST_COLOR
 
+## Farbe der Markierung "das bin ich" (Bodenring + Pfeil), transparent wenn
+## diese Figur keine bekommt: online nur der eigene Spieler, am geteilten
+## Bildschirm jeder Mensch (jeder in seiner HUD-Farbe), nie Bots.
+func own_marker_color() -> Color:
+	if not GameSettings.own_marker or is_bot or is_dead or current_health <= 0.0 or not visible:
+		return Color(0, 0, 0, 0)
+	if Global.network_mode and player_index != Global.local_player_index:
+		return Color(0, 0, 0, 0)
+	var c := HUD.player_color(player_index)
+	# Sehr dunkle Team-/Heldenfarben aufhellen, sonst geht der Ring unter.
+	if c.get_luminance() < 0.45:
+		c = c.lightened(0.35)
+	c.a = 1.0
+	return c
+
 # Nur der Spieler, der an diesem Rechner spielt, hört seine eigenen Nachlade-Klicks.
 func _is_local_human() -> bool:
 	return not is_bot and not is_remote and not is_replica

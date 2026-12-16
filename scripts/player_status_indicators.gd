@@ -47,7 +47,25 @@ func _draw() -> void:
 		draw_set_transform(Vector2(lift.x / maxf(absf(sc.x), 0.01), lift.y / maxf(absf(sc.y), 0.01)))
 	_draw_weapon_status()
 	_draw_health_bar()
+	_draw_own_arrow()
 	_draw_vampire_orbs()
+
+# Eigener Eber: kleiner Pfeil in Spielerfarbe über der Munitionsanzeige,
+# leicht wippend. Findet man auch im Sprung oder hinter Effekten.
+func _draw_own_arrow() -> void:
+	var col: Color = player.own_marker_color()
+	if col.a <= 0.0:
+		return
+	var t := float(Time.get_ticks_msec()) / 1000.0
+	var y := TOP_Y - 5.0 + sin(t * 5.0) * 0.9
+	# Arena: Die Voxel-Figur ragt über die Munitionsanzeige, Pfeil höher.
+	if ArenaMode.active:
+		y -= 12.0
+	var pts := PackedVector2Array([Vector2(-4.6, y - 4.6), Vector2(4.6, y - 4.6), Vector2(0.0, y + 0.4)])
+	var outline := PackedVector2Array([Vector2(-6.0, y - 5.5), Vector2(6.0, y - 5.5), Vector2(0.0, y + 1.8)])
+	draw_colored_polygon(outline, Color(0.02, 0.03, 0.06, 0.85))
+	draw_colored_polygon(pts, col)
+	draw_line(Vector2(-3.6, y - 3.9), Vector2(3.6, y - 3.9), Color(1, 1, 1, 0.5), 0.6)
 
 # Fernkampf-Vampir: Blutkugeln im Vorrat kreisen um ihn.
 func _draw_vampire_orbs() -> void:
