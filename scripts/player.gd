@@ -794,6 +794,21 @@ var _last_net_melee_seq: int = -1
 # Spieler-Effekte, die der Host an Clients schicken darf (siehe _net_player_fx).
 const NET_PLAYER_FX: Array[String] = ["_flash_hit", "_heal_flash", "_flash_powerup", "_pulse_block_shield"]
 const HEAL_FLASH_NET_GAP: float = 0.15
+# Treffer-Partikel (FxParticles): eine Zahl, die _flash_hit online als
+# zusätzliches pfx-Argument mitbekommt. Bits 0-2 Element, dazu Schild-, DoT-
+# und Leer-Bit. Rein optisch.
+const FxParticles := preload("res://scripts/fx/fx_particles.gd")
+const HIT_FX_FIRE: int = 1
+const HIT_FX_FROST: int = 2
+const HIT_FX_POISON: int = 3
+const HIT_FX_SHOCK: int = 4
+const HIT_FX_ELEMENT_MASK: int = 7
+const HIT_FX_SHIELD: int = 8
+const HIT_FX_DOT: int = 16
+const HIT_FX_QUIET: int = 32
+const HIT_FX_ELEMENT_KINDS: Array[String] = ["", "hit_fire", "hit_frost", "hit_poison", "hit_shock"]
+## Ab dieser Trefferstärke (0,35..1) kommt der weiße Würfel-Blitz dazu.
+const HIT_FX_BIG_STRENGTH: float = 0.85
 var _last_heal_flash_net_ms: int = -100000
 # Client: Funken des Raketensprungs etwa im Physik-Takt des Hosts.
 var _net_spark_timer: float = 0.0
@@ -1016,6 +1031,9 @@ var last_damage_timer: float = 0.0
 # damage_with_cause gesetzt) und des letzten Treffers, der Schaden machte.
 var pending_damage_cause: String = ""
 var last_hit_cause: String = ""
+# Treffer-Optik: Element des nächsten take_damage-Aufrufs (HIT_FX_*), von
+# bullet.gd vor dem Treffer gesetzt. Rein optisch.
+var pending_hit_element: int = 0
 # Wer Gift bzw. Brand zuletzt verursacht hat (Slot, 0 = unbekannt). Nur für die
 # Schadens-Statistik, Kill-Credit und Reaktionen bleiben unberührt.
 var _poison_credit_slot: int = 0
@@ -1232,6 +1250,7 @@ func _process(delta: float) -> void:
 	_update_stun_sparks(delta)
 	_sync_barrier_dome()
 	_update_body_alpha()
+	_update_motion_fx(delta)
 	if not is_replica or not visible:
 		return
 	if global_position.distance_to(net_target_pos) > 250.0:
@@ -2659,6 +2678,9 @@ func shoot() -> void:
 		var angle = start_angle + (step_angle * i) if total_bullets > 1 else base_angle
 		var dir = Vector2.from_angle(angle)
 		_spawn_bullet(dir)
+	# Mündungsblitz nur hier (Host/Offline); Clients leiten ihn aus neuen
+	# Kugelkopien im Snapshot ab bzw. sagen den eigenen Schuss voraus.
+	play_muzzle_fx(_muzzle_spawn_point(aim_direction), Vector2.from_angle(base_angle), shot_color)
 	
 	_fx("sound", {"snd": ["shoot", 0.2, 0.0], "x": player_index})
 	
@@ -2731,6 +2753,138 @@ func _muzzle_spawn_point(dir: Vector2) -> Vector2:
 	if collider is Node and (collider as Node).is_in_group("one_way_platform"):
 		return tip
 	return (hit["position"] as Vector2) - dir * 3.0
+
+# --- Partikel: Mündungsblitz, Hülsen, Bewegungsstaub (reine Optik) ---
+# Jeder Rechner erzeugt sie selbst, ohne Netzfeld: Host/Offline aus shoot(),
+# Clients aus neuen Kugelkopien im Snapshot (main.gd) und der Vorhersage des
+# eigenen Schusses; Landung und Dash aus Zustandsflanken, bei Replikaten aus
+# den Snapshot-Werten (Geschwindigkeit, "ag", "dash", "leap").
+## Schnellfeuer: höchstens ein Mündungseffekt pro Eber in diesem Abstand.
+const MUZZLE_FX_MIN_MS: int = 50
+## Helden, deren Schuss Hülsen auswirft (Sprengladung, Stromgeschoss). Die
+## Zauber-Helden (Gift, Eis, Blut, Gravitation, Natur) und Nahkämpfer nicht.
+const SHELL_HEROES: Array[String] = ["ignis", "volt"]
+## Seitenansicht: Landestaub erst ab dieser Fallgeschwindigkeit (ein normaler
+## Sprung auf gleicher Höhe kommt mit gut 470 px/s auf und bleibt still).
+const LAND_DUST_MIN_VY: float = 560.0
+const LAND_DUST_FULL_VY: float = 1150.0
+## Arena: Landestaub ab dieser Fallhöhe (px über der Landefläche). Ein
+## normaler Sprung auf gleicher Höhe erreicht gut 50 px und bleibt still.
+const ARENA_LAND_DUST_MIN_DROP: float = 56.0
+const ARENA_LAND_DUST_FULL_DROP: float = 160.0
+const DASH_DUST_INTERVAL: float = 0.05
+## Abstand vom Mittelpunkt zu den Füßen (unskaliert, vgl. spawn_lift()).
+const FX_FOOT_OFFSET: float = 12.0
+const FX_DUST_COLOR := Color(0.62, 0.56, 0.48)
+const FX_SNOW_DUST_COLOR := Color(0.86, 0.9, 0.95)
+var _fx_muzzle_ms: int = -100000
+var _fx_grounded: bool = true
+var _fx_fall_vy: float = 0.0
+var _fx_peak_z: float = 0.0
+var _fx_dashing: bool = false
+var _fx_dash_ground: bool = false
+var _fx_dash_timer: float = 0.0
+
+## Mündung für eine Schussrichtung (Clients: Richtung aus Maus bzw. Kugel,
+## die Waffe des Replikats zeigt noch die letzte Snapshot-Richtung).
+func muzzle_point_for(dir: Vector2) -> Vector2:
+	if dir.length_squared() < 0.001:
+		return muzzle.global_position
+	var rel := muzzle.global_position - weapon_pivot.global_position
+	return weapon_pivot.global_position + rel.rotated(dir.angle() - rel.angle())
+
+## Mündungsblitz, Rauchwölkchen und (Schusswaffen) Hülse. pos = Mündung in
+## der 2D-Ebene; die Arena-Höhe rechnet die Funktion selbst dazu.
+func play_muzzle_fx(pos: Vector2, dir: Vector2, color: Color) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _fx_muzzle_ms < MUZZLE_FX_MIN_MS:
+		return
+	_fx_muzzle_ms = now
+	var parent := get_parent()
+	if parent == null or not visible:
+		return
+	var arena := ArenaMode.active
+	var flash_pos := pos
+	if arena:
+		flash_pos += ArenaMode.height_offset(ArenaMotion.muzzle_height(self))
+	var opts := {"color": color, "arena": arena}
+	FxParticles.burst(parent, "muzzle_flash", flash_pos, dir, opts)
+	FxParticles.burst(parent, "muzzle_smoke", flash_pos, dir, opts)
+	if is_melee or not SHELL_HEROES.has(Global.get_player_hero_id(player_index)):
+		return
+	# Hülse aus dem Verschluss (zwischen Griff und Mündung), in der Arena
+	# knapp über dem Boden, damit sie nach dem Hüpfer dort liegen bleibt.
+	var shell_pos := weapon_pivot.global_position.lerp(pos, 0.4)
+	if arena:
+		shell_pos += ArenaMode.height_offset(maxf(arena_z, 0.0) + 6.0)
+	FxParticles.burst(parent, "shell_casing", shell_pos, dir, opts)
+
+## Landung und Dash: Flanken der Bodenberührung. Läuft für alle Eber; bei
+## Replikaten (keine Physik) aus den Snapshot-Werten geschätzt.
+func _update_motion_fx(delta: float) -> void:
+	if not visible or is_dead or LevelGenerator.zero_g:
+		_fx_grounded = true
+		_fx_fall_vy = 0.0
+		_fx_dashing = false
+		return
+	var grounded := _fx_grounded
+	if ArenaMode.active:
+		grounded = arena_grounded
+	elif is_replica:
+		# Am Boden setzt move_and_slide() beim Host vy auf 0. Während Dash
+		# und Raketensprung ist vy ebenfalls 0, dort gilt der Stand davor.
+		if not is_dashing and not is_leaping:
+			grounded = absf(velocity.y) < 12.0
+	else:
+		grounded = is_on_floor()
+	# Dash-Staub: nur, wenn der Dash am Boden begann.
+	if is_dashing and not _fx_dashing:
+		_fx_dash_ground = _fx_grounded
+		_fx_dash_timer = 0.0
+	_fx_dashing = is_dashing
+	if is_dashing and _fx_dash_ground:
+		_fx_dash_timer -= delta
+		if _fx_dash_timer <= 0.0:
+			_fx_dash_timer = DASH_DUST_INTERVAL
+			var move_dir := velocity if velocity.length_squared() > 1.0 else aim_direction
+			FxParticles.burst(get_parent(), "dash_dust", _fx_feet_point(), move_dir,
+				{"color": _fx_dust_color(), "arena": ArenaMode.active})
+	if is_leaping or is_dashing:
+		# Raketensprung endet mit eigener Explosion; im Dash keine Landung.
+		_fx_fall_vy = 0.0
+		_fx_peak_z = arena_z
+		return
+	if ArenaMode.active:
+		if not grounded:
+			_fx_peak_z = maxf(_fx_peak_z, arena_z)
+		elif not _fx_grounded:
+			var drop := _fx_peak_z - arena_z
+			if drop >= ARENA_LAND_DUST_MIN_DROP:
+				_fx_land_dust(clampf(drop / ARENA_LAND_DUST_FULL_DROP, 0.3, 1.0))
+		if grounded:
+			_fx_peak_z = arena_z
+	else:
+		if not grounded:
+			_fx_fall_vy = velocity.y
+		else:
+			if not _fx_grounded and _fx_fall_vy >= LAND_DUST_MIN_VY:
+				_fx_land_dust(clampf((_fx_fall_vy - LAND_DUST_MIN_VY) / (LAND_DUST_FULL_VY - LAND_DUST_MIN_VY), 0.3, 1.0))
+			_fx_fall_vy = 0.0
+	_fx_grounded = grounded
+
+func _fx_land_dust(strength: float) -> void:
+	FxParticles.burst(get_parent(), "land_dust", _fx_feet_point(), Vector2.UP, {
+		"color": _fx_dust_color(), "arena": ArenaMode.active, "scale": strength,
+		"count_mult": lerpf(0.5, 1.0, strength),
+	})
+
+func _fx_feet_point() -> Vector2:
+	if ArenaMode.active:
+		return global_position + arena_lift()
+	return global_position + Vector2(0.0, FX_FOOT_OFFSET * absf(scale.y))
+
+func _fx_dust_color() -> Color:
+	return FX_SNOW_DUST_COLOR if on_ice or on_deep_snow else FX_DUST_COLOR
 
 # Nur der Spieler, der an diesem Rechner spielt, hört seine eigenen Nachlade-Klicks.
 func _is_local_human() -> bool:
@@ -6129,6 +6283,8 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 	# Ursache sofort abholen, damit sie nicht an einem späteren Treffer hängt.
 	var cause := pending_damage_cause
 	pending_damage_cause = ""
+	var hit_element := pending_hit_element & HIT_FX_ELEMENT_MASK
+	pending_hit_element = 0
 	# In Team-Modi gibt es kein Freundschaftsfeuer. Das gilt auch für
 	# Flächenfähigkeiten und Explosionen, deren Quelle ein Spieler ist.
 	if is_instance_valid(source) and source is Player and source != self and source.team_id == team_id:
@@ -6267,7 +6423,8 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 				heal(landed * reflect_heal_percent)
 	
 	var hit_strength := clampf(effective_damage / 18.0, 0.35, 1.0)
-	_flash_hit(knockback, hit_strength, clampf(effective_damage * 0.008, 0.06, 0.45) if effective_damage > 0.0 else 0.0)
+	_flash_hit(knockback, hit_strength, clampf(effective_damage * 0.008, 0.06, 0.45) if effective_damage > 0.0 else 0.0,
+			_hit_fx_flags(hit_element, cause, shield_before, effective_damage))
 	emit_signal("health_changed", current_health, max_health, current_shield, max_shield)
 	
 	if current_health > 0.0:
@@ -6391,9 +6548,55 @@ func get_current_reflect_percent() -> float:
 		share += reflect_low_hp_bonus
 	return clampf(share, 0.0, MAX_DAMAGE_REFLECT_PERCENT)
 
+# Treffer-Partikel: Element (Kugel oder DoT-Ursache), Schild und DoT als
+# Bits für _flash_hit (siehe HIT_FX_*).
+func _hit_fx_flags(element: int, cause: String, shield_before: float, effective_damage: float) -> int:
+	if effective_damage <= 0.0:
+		return HIT_FX_QUIET
+	var flags := element
+	if _in_dot_tick:
+		flags |= HIT_FX_DOT
+		if element == 0:
+			if cause == "burn":
+				flags |= HIT_FX_FIRE
+			elif cause == "poison":
+				flags |= HIT_FX_POISON
+	if shield_before > 0.0:
+		flags |= HIT_FX_SHIELD
+	return flags
+
+# Funkenkegel in Rückstoß-Richtung (bzw. Schild-Splitter), bei großen
+# Treffern ein weißer Würfel-Blitz, dazu Element-Partikel. Läuft auf Host und
+# Clients gleich (über _flash_hit), nie übers Netz.
+func _spawn_hit_particles(knockback: Vector2, strength: float, fx: int) -> void:
+	if fx & HIT_FX_QUIET or get_parent() == null:
+		return
+	var dir := knockback.normalized() if knockback.length_squared() > 1.0 else Vector2.ZERO
+	var center := global_position + Vector2(0.0, -4.0)
+	if ArenaMode.active:
+		center = global_position + ArenaMode.height_offset(maxf(arena_z, 0.0) + ArenaMode.MUZZLE_H * 0.8)
+	var s := clampf(strength, 0.35, 1.0)
+	var opts := {"scale": 0.7 + 0.6 * s, "count_mult": 0.5 + 0.7 * s, "arena": ArenaMode.active}
+	var parent := get_parent()
+	if not (fx & HIT_FX_DOT):
+		# Austrittsseite: Die Funken fliegen hinten aus dem Eber heraus.
+		var out_pos := center + dir * 6.0
+		FxParticles.burst(parent, "hit_shield" if fx & HIT_FX_SHIELD else "hit_sparks", out_pos, dir, opts)
+		if s >= HIT_FX_BIG_STRENGTH:
+			FxParticles.burst(parent, "hit_flash_cube", out_pos, dir, {"scale": 0.8 + 0.4 * s})
+	var element := fx & HIT_FX_ELEMENT_MASK
+	if element > 0 and element < HIT_FX_ELEMENT_KINDS.size():
+		var el_opts := opts
+		if fx & HIT_FX_DOT:
+			el_opts = {"scale": 0.8, "count_mult": 0.45, "arena": ArenaMode.active}
+		FxParticles.burst(parent, HIT_FX_ELEMENT_KINDS[element], center, dir, el_opts)
+
 # shake > 0: Clients wackeln mit der Kamera wie der Host.
-func _flash_hit(knockback: Vector2 = Vector2.ZERO, strength: float = 1.0, shake: float = 0.0) -> void:
-	_net_player_fx("_flash_hit", [knockback, strength], {"shake": shake, "ss": player_index})
+# fx: Treffer-Partikel (HIT_FX_*), geht online als 4. pfx-Argument mit.
+func _flash_hit(knockback: Vector2 = Vector2.ZERO, strength: float = 1.0, shake: float = 0.0, fx: int = 0) -> void:
+	var net_args: Array = [knockback, strength] if fx == 0 else [knockback, strength, 0.0, fx]
+	_net_player_fx("_flash_hit", net_args, {"shake": shake, "ss": player_index})
+	_spawn_hit_particles(knockback, strength, fx)
 	if not is_instance_valid(sprite):
 		return
 	# Prozedurale Trefferanimation: Stauchen, Zittern, geschlossene Augen und

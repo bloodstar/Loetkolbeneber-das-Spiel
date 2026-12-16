@@ -8,6 +8,7 @@ const FloorLavaOverlayClass = preload("res://scripts/level/floor_lava_overlay.gd
 const KillLog = preload("res://scripts/kill_log.gd")
 const KillReplay = preload("res://scripts/replay/kill_replay.gd")
 const ReplayPlayerScript = preload("res://scripts/replay/replay_player.gd")
+const FxImpact = preload("res://scripts/fx/fx_impact.gd")
 const MatchHistory = preload("res://scripts/match_history.gd")
 # Wird von der Testszene gesetzt, um das Hauptmenü zu überspringen.
 @export var skip_menu: bool = false
@@ -447,6 +448,7 @@ func _start_fresh_round(forced_seed: int = 0, forced_map_id: String = "", forced
 	_setup_challenge(challenge, level_seed)
 	if Global.is_tiebreak():
 		hud.show_tiebreak_notice(Global.tiebreak_slots)
+	_start_level_build_anim()
 	_start_round_countdown()
 	if Global.test_room_active:
 		# Kein Countdown, kein Sudden Death: Testraum läuft sofort und endlos.
@@ -710,6 +712,19 @@ func _update_bot_controllers() -> void:
 				p.add_child(ai)
 		elif existing:
 			existing.queue_free()
+
+## Rundenstart: Blöcke fallen auf ihren Platz (nur Optik, läuft lokal im
+## Countdown, kein Netz). Nicht im Testraum, Bot-Test und in der Arena.
+func _start_level_build_anim() -> void:
+	if not GameSettings.level_build_anim or Global.test_room_active or Global.is_bot_test_active():
+		return
+	if ArenaMode.active:
+		return
+	var supports: Array[Vector2] = []
+	for p in players:
+		if is_instance_valid(p):
+			supports.append(p.global_position)
+	level_generator.play_build_anim(supports)
 
 func _start_round_countdown() -> void:
 	countdown_active = true
@@ -1111,6 +1126,7 @@ func _start_kill_cam(winner: int, award_survival: bool, point: Vector2, killer: 
 	var token := kill_cam_token
 	Engine.time_scale = KILL_CAM_TIME_SCALE
 	camera.start_kill_cam(point, killer)
+	hud.show_deciding_kill()
 	if is_network_host and NetworkManager.has_clients():
 		NetworkManager.send_kill_cam(point, killer.player_index if killer != null else 0, KILL_CAM_DURATION)
 	# Echtzeit-Timer (ignore_time_scale), sonst dauerte die Zeitlupe fünfmal so lang.
@@ -1451,6 +1467,7 @@ func _on_network_kill_cam(point: Vector2, killer_slot: int, duration: float) -> 
 	if killer_slot > 0:
 		killer = get_player(killer_slot)
 	camera.start_kill_cam(point, killer)
+	hud.show_deciding_kill()
 	# Fallback: Der Draft vom Host beendet die Kill-Cam normalerweise vorher.
 	var timer := get_tree().create_timer(maxf(0.1, duration), true, false, true)
 	timer.timeout.connect(_on_client_kill_cam_timeout.bind(token))
@@ -1981,6 +1998,12 @@ func _process_network_client(delta: float) -> void:
 	if Input.is_action_pressed("p1_shoot") and local_shoot_sound_timer <= 0.0:
 		if _can_local_shoot(local):
 			SoundManager.play_sound("shoot", 0.15, 0.0)
+			# Mündungsblitz wie der Ton vorhersagen; die Kugelkopie aus dem
+			# Snapshot löst für den eigenen Slot keinen zweiten aus.
+			var shot_cam := get_viewport().get_camera_2d()
+			if shot_cam:
+				var shot_dir := (shot_cam.get_global_mouse_position() - local.global_position).normalized()
+				local.play_muzzle_fx(local.muzzle_point_for(shot_dir), shot_dir, local.shot_color)
 			var sound_interval := maxf(0.08, local.fire_rate_cooldown)
 			if local.powerup_rapid_fire_timer > 0.0:
 				sound_interval = minf(sound_interval, 0.09)
@@ -2296,14 +2319,55 @@ func _sync_bullets_into(list: Array, registry: Dictionary, parent: Node) -> void
 			b.position = entry.get("pos", Vector2.ZERO)
 			parent.add_child(b)
 			registry[bullet_id] = b
+			if registry == remote_bullets:
+				_muzzle_fx_for_new_bullet(entry)
 		b.apply_network_state(entry)
 
+	# Verschwundene Kopien: Einschlag-Partikel lokal raten (FxImpact), außer
+	# es fehlen viele auf einmal (Räumen beim Rundenende).
+	var gone := registry.size() - seen.size()
+	var impact_fx := gone > 0 and gone <= FxImpact.REPLICA_MASS_REMOVAL
 	for bullet_id in registry.keys():
 		if not seen.has(bullet_id):
 			var b = registry[bullet_id]
 			if is_instance_valid(b):
+				if impact_fx:
+					FxImpact.replica_removed(b)
 				b.queue_free()
 			registry.erase(bullet_id)
+
+# Neue Kugel im Snapshot: Mündungseffekt beim Schützen. Der Snapshot nennt
+# den Schützen nicht; genommen wird der nächste Eber, wenn die Kugel noch
+# nah bei ihm ist, von ihm wegfliegt und etwa auf seiner Schusslinie liegt
+# (frisch abgefeuert). Kugeln, die nach Paketverlust wieder auftauchen, sowie
+# Splitter und Streubomben entstehen weiter weg und bleiben so außen vor.
+# Den eigenen Schuss zeigt der Client schon selbst (Vorhersage wie der Ton).
+const NEW_BULLET_MUZZLE_RANGE: float = 46.0
+const NEW_BULLET_MUZZLE_SIDE: float = 26.0
+
+func _muzzle_fx_for_new_bullet(entry: Dictionary) -> void:
+	var pos: Vector2 = entry.get("pos", Vector2.ZERO)
+	var vel: Vector2 = entry.get("vel", Vector2.ZERO)
+	if vel.length_squared() < 400.0:
+		return
+	var dir := vel.normalized()
+	# Höchstens anderthalb Snapshot-Abstände Flug seit dem Abfeuern.
+	var best_d := NEW_BULLET_MUZZLE_RANGE + vel.length() * SNAPSHOT_INTERVAL * 1.5
+	var best: Player = null
+	for p in players:
+		if not is_instance_valid(p) or not p.visible or p.current_health <= 0.0:
+			continue
+		var rel := pos - p.global_position
+		if rel.dot(dir) < -8.0 or absf(rel.cross(dir)) > NEW_BULLET_MUZZLE_SIDE * absf(p.scale.x) / Player.BASE_CHARACTER_SCALE:
+			continue
+		var d := rel.length()
+		if d < best_d:
+			best_d = d
+			best = p
+	if best == null or best.is_melee or best.player_index == Global.local_player_index:
+		return
+	var col: Color = entry.get("color", best.shot_color)
+	best.play_muzzle_fx(best.muzzle_point_for(dir), dir, col)
 
 func _clear_remote_bullets() -> void:
 	for b in remote_bullets.values():
