@@ -8,6 +8,7 @@ const FloorLavaOverlayClass = preload("res://scripts/level/floor_lava_overlay.gd
 const KillLog = preload("res://scripts/kill_log.gd")
 const KillReplay = preload("res://scripts/replay/kill_replay.gd")
 const ReplayPlayerScript = preload("res://scripts/replay/replay_player.gd")
+const FxImpact = preload("res://scripts/fx/fx_impact.gd")
 const MatchHistory = preload("res://scripts/match_history.gd")
 # Wird von der Testszene gesetzt, um das Hauptmenü zu überspringen.
 @export var skip_menu: bool = false
@@ -2298,10 +2299,16 @@ func _sync_bullets_into(list: Array, registry: Dictionary, parent: Node) -> void
 			registry[bullet_id] = b
 		b.apply_network_state(entry)
 
+	# Verschwundene Kopien: Einschlag-Partikel lokal raten (FxImpact), außer
+	# es fehlen viele auf einmal (Räumen beim Rundenende).
+	var gone := registry.size() - seen.size()
+	var impact_fx := gone > 0 and gone <= FxImpact.REPLICA_MASS_REMOVAL
 	for bullet_id in registry.keys():
 		if not seen.has(bullet_id):
 			var b = registry[bullet_id]
 			if is_instance_valid(b):
+				if impact_fx:
+					FxImpact.replica_removed(b)
 				b.queue_free()
 			registry.erase(bullet_id)
 
