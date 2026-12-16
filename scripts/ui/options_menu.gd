@@ -354,6 +354,12 @@ func _build_graphics_tab() -> Control:
 		GameSettings.set_mvp_replay(on)
 	)
 	_graphics_refreshers.append(func(): mvp_box.set_pressed_no_signal(GameSettings.mvp_replay))
+	var build_box := _check_row(list, "Level-Aufbau beim Rundenstart", "Die Blöcke fallen zu Beginn jeder Runde auf ihren Platz. Nur Optik, gilt nur auf diesem Rechner.")
+	build_box.toggled.connect(func(on: bool):
+		SoundManager.play_sound("click")
+		GameSettings.set_level_build_anim(on)
+	)
+	_graphics_refreshers.append(func(): build_box.set_pressed_no_signal(GameSettings.level_build_anim))
 	var low_box := _check_row(list, "Warnung bei wenig Leben", "Roter Bildschirmrand unter 25 % Leben.")
 	low_box.toggled.connect(func(on: bool):
 		SoundManager.play_sound("click")

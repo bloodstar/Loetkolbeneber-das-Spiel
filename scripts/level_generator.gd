@@ -1,6 +1,7 @@
 class_name LevelGenerator
 extends Node2D
 const VoxelTiles := preload("res://scripts/level/voxel_tiles.gd")
+const LevelBuildAnimScript := preload("res://scripts/level/level_build_anim.gd")
 
 const TILE_SIZE: float = 36.0 # 18px * 2.0
 # 44 x 25 statt der früheren 38 x 22: rund 32 % mehr Fläche. Die zusätzliche
@@ -1355,6 +1356,28 @@ func generate_level(level_seed: int = 0, map_id: String = "", modifiers: Array[S
 		space_director.name = "SpaceDirector"
 		space_director.setup(self, space_cfg, level_seed)
 		add_child(space_director)
+
+## Level-Aufbau-Animation beim Rundenstart (nur Seitenansicht, nur Optik):
+## Kacheln fallen auf ihren Platz, siehe scripts/level/level_build_anim.gd.
+## supports = Spielerpositionen, deren Standfläche zuerst landet.
+func play_build_anim(supports: Array[Vector2]) -> void:
+	if ArenaMode.active:
+		return
+	var old := get_node_or_null("LevelBuildAnim")
+	if old != null:
+		old.finish()
+		old.queue_free()
+		old.name = "LevelBuildAnimOld"
+	var anim := LevelBuildAnimScript.new()
+	anim.name = "LevelBuildAnim"
+	add_child(anim)
+	anim.start(self, supports)
+
+## Bricht den Aufbau ab und setzt alles sofort an seinen Platz.
+func finish_build_anim() -> void:
+	var anim := get_node_or_null("LevelBuildAnim")
+	if anim != null:
+		anim.finish()
 
 ## Legt die Autoscroll-Strecke an (cfg leer = keine). Begrenzt die Spawns auf
 ## das Startfenster.
