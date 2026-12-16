@@ -73,6 +73,7 @@ static func wall(bullet: Node2D, point: Vector2, normal: Vector2, collider: Obje
 	var arena := ArenaMode.active
 	var pos := point + n * 2.0 + _arena_lift(bullet, float(bullet.get("arena_z")))
 	var surface := surface_color(collider, point, n)
+	_sound(bullet)
 	FxParticles.burst(parent, "impact_spark", pos, spark_dir, {
 		"color": bullet.modulate, "element": element_of(bullet), "scale": s,
 		"arena": arena, "count_mult": clampf(0.45 + 0.4 * s, 0.6, 1.15)})
@@ -88,8 +89,16 @@ static func ground(bullet: Node2D, pos: Vector2, floor_z: float) -> void:
 	var s := _size_of(bullet)
 	var col: Color = ArenaBuilder.current_map.get("floor", Color(0.4, 0.6, 0.3))
 	var p := pos + _arena_lift(bullet, floor_z)
+	_sound(bullet)
 	FxParticles.burst(parent, "impact_dust", p, Vector2.UP, {"surface": col, "scale": s, "arena": true})
 	FxParticles.burst(parent, "impact_debris", p, Vector2.UP, {"color": col.darkened(0.1), "scale": s, "arena": true})
+
+## Einschlag-Ton (SoundManager "impact"), lokal wie die Optik. Explosive
+## Kugeln haben ihren eigenen Knall; größere Kugeln klingen etwas lauter.
+static func _sound(bullet: Object) -> void:
+	if float(bullet.get("explosion_radius")) > 0.0:
+		return
+	SoundManager.play_sound("impact", 0.12, clampf((_size_of(bullet) - 1.0) * 4.0, -2.0, 3.0))
 
 ## Client/Replay: Kopie fehlt im Snapshot. Zeigt den Einschlag, wenn die Kugel
 ## vermutlich in Gelände (oder am Arena-Boden) verschwunden ist.

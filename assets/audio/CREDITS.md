@@ -257,3 +257,21 @@ gemeinsame Kette (Hochpass 90 Hz, Tiefpass 7 kHz, kleiner Raum, RMS-Angleich).
 | grunt_vampire.wav | `pig_hit2` (+Hall) | – |
 | grunt_vampire_melee.wav | `pig_hit1` (tief) | `slash` |
 | grunt_zeitschlaeger.wav | `pig_idle3` + rückwärts | `countdown` |
+
+
+## Schlachtfeld-Geräusche (CC0 1.0)
+
+Gebaut mit `python3 tools/build_battlefield_sfx.py <quellordner> assets/audio/sfx/`
+(Rezepte dort). Quellen, alle **CC0 1.0** von OpenGameArt:
+
+| Paket | Autor | Lizenz | Link |
+| :--- | :--- | :--- | :--- |
+| Fireplace Sound Loop (`fire.wav`) | PagDev | CC0 1.0 | https://opengameart.org/content/fireplace-sound-loop |
+| 100 CC0 SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/100-cc0-sfx |
+
+| Datei | Quelle(n) | Bearbeitung |
+| :--- | :--- | :--- |
+| crater_thud_1…3.wav | 100 CC0 SFX `slam_03`/`slam_02`/`slam_06` (−9…−11 HT) + `explosion.ogg` (−8…−10 HT) + selbst synthetisierter Tiefbass-Schlag | Tiefpass ~1 kHz, kurzer Nachhall, RMS knapp unter `explosion` |
+| impact_1…3.wav | 100 CC0 SFX `hit_03`/`hit_04`/`wooden_03` (−3…−5 HT) + leise `paper_01…03` als Bröseln | Bandpass 120 Hz–3,2 kHz, auf 0,28 s gekürzt |
+| fire_crackle_loop.ogg | Fireplace Sound Loop, Ausschnitt 3–17 s | Hochpass 150 Hz, nahtlose Schleife (1,2 s Überblendung) |
+| smoke_rumble_loop.ogg | komplett selbst synthetisiert (braunes Rauschen, tief gefiltert, langsames Wabern) | nahtlose 16-s-Schleife |

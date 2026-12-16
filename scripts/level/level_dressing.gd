@@ -478,6 +478,8 @@ func _build_war_fx(rng: RandomNumberGenerator, solid_at: Callable) -> void:
 			continue
 		_fire_at(Vector2((cell.x + 0.5) * _tile, cell.y * _tile), level, true)
 		columns += 1
+	# Knistern der Fässer und fernes Grollen der Rauchsäulen als leise Atmo.
+	SoundManager.set_ambience_source(self, {"fire": _fires.size(), "smoke": columns + _fires.size()})
 	if level >= 1:
 		var em := CPUParticles2D.new()
 		em.amount = 50 if level >= 2 else 25
