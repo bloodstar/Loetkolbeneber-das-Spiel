@@ -579,7 +579,13 @@ func _handle_collision(collision: KinematicCollision2D) -> void:
 		if collider.has_method("take_damage"):
 			if shooter_is_player:
 				Global.add_match_stat(shooter.player_index, "shots_hit", 1.0)
+			# Treffer-Partikel: Das Element kommt erst nach dem Schaden an,
+			# die Optik braucht es aber schon in take_damage (_flash_hit).
+			if collider is Player:
+				collider.pending_hit_element = _hit_fx_element()
 			_deal_damage(collider, damage, calculate_knockback())
+			if is_instance_valid(collider) and collider is Player:
+				collider.pending_hit_element = 0
 			
 			# Der Schütze geht mit, damit die Synergie-Matrix (ElementReactions) greift.
 			var element_src = shooter if shooter_is_player else null
@@ -1027,6 +1033,18 @@ func _break_tiles_in_radius(space_state: PhysicsDirectSpaceState2D, radius: floa
 			node.hit_tile(damage * 3.0)
 		elif node.has_method("hit_crate"):
 			node.hit_crate(self)
+
+# Element dieser Kugel für die Treffer-Partikel (Player.HIT_FX_*), 0 = keins.
+func _hit_fx_element() -> int:
+	if burn_stacks > 0:
+		return Player.HIT_FX_FIRE
+	if freeze_duration > 0:
+		return Player.HIT_FX_FROST
+	if poison_stacks > 0:
+		return Player.HIT_FX_POISON
+	if stun_duration > 0.0 or chain_lightning:
+		return Player.HIT_FX_SHOCK
+	return 0
 
 # Treffer an einem Ziel mit take_damage(). Splitter aus der Heldenfähigkeit
 # markieren den Schützen kurz, damit der Schaden als Fähigkeitsschaden zählt.

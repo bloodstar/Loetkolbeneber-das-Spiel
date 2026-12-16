@@ -22,6 +22,7 @@ const HOP_WINDUP: float = 0.35
 const HOP_AIR: float = 0.32
 const HOP_ARC: float = 22.0
 const HOP_COOLDOWN: float = 0.5
+const FxParticles := preload("res://scripts/fx/fx_particles.gd")
 
 var net_id: int = 0
 var kind: String = "wolf"
@@ -609,6 +610,7 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 	amount *= ElementReactions.damage_taken_mult(self, source)
 	var resist := 0.25 if is_boss else (0.6 if riese else 1.0)
 	_knock += knockback * resist * 0.6
+	_spawn_hit_sparks(knockback)
 	_apply_damage(amount, source)
 	# Vampire: Treffer an Horden-Gegnern zählen wie Treffer an Ebern für die
 	# Blutkugel (jeder 3. Angriffstreffer, Zähler über alle Gegner).
@@ -734,6 +736,9 @@ func apply_net_row(row: Array) -> void:
 	var flags := int(row[7])
 	riese = (flags & 1) != 0
 	if (flags & 2) != 0:
+		# Neuer Treffer: kleine Funken ohne Richtung (die kennt der Client nicht).
+		if hit_flash <= 0.0:
+			_spawn_hit_sparks(Vector2.ZERO)
 		hit_flash = 0.1
 	if (flags & 4) != 0:
 		anim_action = 0.2
@@ -741,6 +746,17 @@ func apply_net_row(row: Array) -> void:
 	poison_ticks_left = 1 if (flags & 16) != 0 else 0
 	if row.size() > 8:
 		size = float(row[8])
+
+# Treffer-Optik: kleiner Funkenkegel (verzichtbar, viele Gegner gleichzeitig).
+func _spawn_hit_sparks(knockback: Vector2) -> void:
+	if get_parent() == null:
+		return
+	var dir := knockback.normalized() if knockback.length_squared() > 1.0 else Vector2.ZERO
+	var center := global_position + Vector2(0.0, -6.0 * size)
+	if ArenaMode.active:
+		center = global_position + ArenaMode.height_offset(maxf(arena_z, 0.0) + ArenaMode.MUZZLE_H * 0.7 * size)
+	FxParticles.burst(get_parent(), "hit_sparks_small", center + dir * 6.0 * size, dir,
+			{"scale": clampf(size, 0.7, 1.4), "arena": ArenaMode.active})
 
 func _process(delta: float) -> void:
 	if not is_replica:

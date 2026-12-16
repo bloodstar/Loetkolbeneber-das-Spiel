@@ -794,6 +794,21 @@ var _last_net_melee_seq: int = -1
 # Spieler-Effekte, die der Host an Clients schicken darf (siehe _net_player_fx).
 const NET_PLAYER_FX: Array[String] = ["_flash_hit", "_heal_flash", "_flash_powerup", "_pulse_block_shield"]
 const HEAL_FLASH_NET_GAP: float = 0.15
+# Treffer-Partikel (FxParticles): eine Zahl, die _flash_hit online als
+# zusätzliches pfx-Argument mitbekommt. Bits 0-2 Element, dazu Schild-, DoT-
+# und Leer-Bit. Rein optisch.
+const FxParticles := preload("res://scripts/fx/fx_particles.gd")
+const HIT_FX_FIRE: int = 1
+const HIT_FX_FROST: int = 2
+const HIT_FX_POISON: int = 3
+const HIT_FX_SHOCK: int = 4
+const HIT_FX_ELEMENT_MASK: int = 7
+const HIT_FX_SHIELD: int = 8
+const HIT_FX_DOT: int = 16
+const HIT_FX_QUIET: int = 32
+const HIT_FX_ELEMENT_KINDS: Array[String] = ["", "hit_fire", "hit_frost", "hit_poison", "hit_shock"]
+## Ab dieser Trefferstärke (0,35..1) kommt der weiße Würfel-Blitz dazu.
+const HIT_FX_BIG_STRENGTH: float = 0.85
 var _last_heal_flash_net_ms: int = -100000
 # Client: Funken des Raketensprungs etwa im Physik-Takt des Hosts.
 var _net_spark_timer: float = 0.0
@@ -1016,6 +1031,9 @@ var last_damage_timer: float = 0.0
 # damage_with_cause gesetzt) und des letzten Treffers, der Schaden machte.
 var pending_damage_cause: String = ""
 var last_hit_cause: String = ""
+# Treffer-Optik: Element des nächsten take_damage-Aufrufs (HIT_FX_*), von
+# bullet.gd vor dem Treffer gesetzt. Rein optisch.
+var pending_hit_element: int = 0
 # Wer Gift bzw. Brand zuletzt verursacht hat (Slot, 0 = unbekannt). Nur für die
 # Schadens-Statistik, Kill-Credit und Reaktionen bleiben unberührt.
 var _poison_credit_slot: int = 0
@@ -6129,6 +6147,8 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 	# Ursache sofort abholen, damit sie nicht an einem späteren Treffer hängt.
 	var cause := pending_damage_cause
 	pending_damage_cause = ""
+	var hit_element := pending_hit_element & HIT_FX_ELEMENT_MASK
+	pending_hit_element = 0
 	# In Team-Modi gibt es kein Freundschaftsfeuer. Das gilt auch für
 	# Flächenfähigkeiten und Explosionen, deren Quelle ein Spieler ist.
 	if is_instance_valid(source) and source is Player and source != self and source.team_id == team_id:
@@ -6267,7 +6287,8 @@ func take_damage(amount: float, knockback: Vector2 = Vector2.ZERO, source = null
 				heal(landed * reflect_heal_percent)
 	
 	var hit_strength := clampf(effective_damage / 18.0, 0.35, 1.0)
-	_flash_hit(knockback, hit_strength, clampf(effective_damage * 0.008, 0.06, 0.45) if effective_damage > 0.0 else 0.0)
+	_flash_hit(knockback, hit_strength, clampf(effective_damage * 0.008, 0.06, 0.45) if effective_damage > 0.0 else 0.0,
+			_hit_fx_flags(hit_element, cause, shield_before, effective_damage))
 	emit_signal("health_changed", current_health, max_health, current_shield, max_shield)
 	
 	if current_health > 0.0:
@@ -6391,9 +6412,55 @@ func get_current_reflect_percent() -> float:
 		share += reflect_low_hp_bonus
 	return clampf(share, 0.0, MAX_DAMAGE_REFLECT_PERCENT)
 
+# Treffer-Partikel: Element (Kugel oder DoT-Ursache), Schild und DoT als
+# Bits für _flash_hit (siehe HIT_FX_*).
+func _hit_fx_flags(element: int, cause: String, shield_before: float, effective_damage: float) -> int:
+	if effective_damage <= 0.0:
+		return HIT_FX_QUIET
+	var flags := element
+	if _in_dot_tick:
+		flags |= HIT_FX_DOT
+		if element == 0:
+			if cause == "burn":
+				flags |= HIT_FX_FIRE
+			elif cause == "poison":
+				flags |= HIT_FX_POISON
+	if shield_before > 0.0:
+		flags |= HIT_FX_SHIELD
+	return flags
+
+# Funkenkegel in Rückstoß-Richtung (bzw. Schild-Splitter), bei großen
+# Treffern ein weißer Würfel-Blitz, dazu Element-Partikel. Läuft auf Host und
+# Clients gleich (über _flash_hit), nie übers Netz.
+func _spawn_hit_particles(knockback: Vector2, strength: float, fx: int) -> void:
+	if fx & HIT_FX_QUIET or get_parent() == null:
+		return
+	var dir := knockback.normalized() if knockback.length_squared() > 1.0 else Vector2.ZERO
+	var center := global_position + Vector2(0.0, -4.0)
+	if ArenaMode.active:
+		center = global_position + ArenaMode.height_offset(maxf(arena_z, 0.0) + ArenaMode.MUZZLE_H * 0.8)
+	var s := clampf(strength, 0.35, 1.0)
+	var opts := {"scale": 0.7 + 0.6 * s, "count_mult": 0.5 + 0.7 * s, "arena": ArenaMode.active}
+	var parent := get_parent()
+	if not (fx & HIT_FX_DOT):
+		# Austrittsseite: Die Funken fliegen hinten aus dem Eber heraus.
+		var out_pos := center + dir * 6.0
+		FxParticles.burst(parent, "hit_shield" if fx & HIT_FX_SHIELD else "hit_sparks", out_pos, dir, opts)
+		if s >= HIT_FX_BIG_STRENGTH:
+			FxParticles.burst(parent, "hit_flash_cube", out_pos, dir, {"scale": 0.8 + 0.4 * s})
+	var element := fx & HIT_FX_ELEMENT_MASK
+	if element > 0 and element < HIT_FX_ELEMENT_KINDS.size():
+		var el_opts := opts
+		if fx & HIT_FX_DOT:
+			el_opts = {"scale": 0.8, "count_mult": 0.45, "arena": ArenaMode.active}
+		FxParticles.burst(parent, HIT_FX_ELEMENT_KINDS[element], center, dir, el_opts)
+
 # shake > 0: Clients wackeln mit der Kamera wie der Host.
-func _flash_hit(knockback: Vector2 = Vector2.ZERO, strength: float = 1.0, shake: float = 0.0) -> void:
-	_net_player_fx("_flash_hit", [knockback, strength], {"shake": shake, "ss": player_index})
+# fx: Treffer-Partikel (HIT_FX_*), geht online als 4. pfx-Argument mit.
+func _flash_hit(knockback: Vector2 = Vector2.ZERO, strength: float = 1.0, shake: float = 0.0, fx: int = 0) -> void:
+	var net_args: Array = [knockback, strength] if fx == 0 else [knockback, strength, 0.0, fx]
+	_net_player_fx("_flash_hit", net_args, {"shake": shake, "ss": player_index})
+	_spawn_hit_particles(knockback, strength, fx)
 	if not is_instance_valid(sprite):
 		return
 	# Prozedurale Trefferanimation: Stauchen, Zittern, geschlossene Augen und
