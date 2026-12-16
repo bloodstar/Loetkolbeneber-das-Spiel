@@ -1,6 +1,7 @@
 class_name Bullet
 extends CharacterBody2D
 const RockGridScript := preload("res://scripts/level/rock_grid.gd")
+const FxImpact := preload("res://scripts/fx/fx_impact.gd")
 
 # Normale Projektile fallen spürbar und fliegen im Bogen. Karten können diesen
 # Wert über projectile_gravity_mult verstärken (Mörser) oder abschwächen
@@ -469,6 +470,8 @@ func _arena_check_ground() -> void:
 		_update_arena_band_mask()
 		_on_bounced(true)
 	else:
+		# Einschlag am Boden: Staub und Brocken (Clients: FxImpact.replica_removed).
+		FxImpact.ground(self, global_position, floor_z)
 		_explode_and_destroy()
 
 # Hebt die Ausnahme für den Schützen auf, sobald die Kugel ihn nicht mehr
@@ -512,34 +515,40 @@ func _handle_collision(collision: KinematicCollision2D) -> void:
 	# Voxel-Fels: Krater am Einschlagpunkt.
 	if collider.has_method("hit_rock"):
 		collider.hit_rock(collision.get_position(), damage, velocity)
+		_impact_fx(collision)
 		_explode_and_destroy()
 		return
 
 	# Treffer auf zerstörbare Tiles und Ranken
 	if collider.has_method("hit_tile_at"):
 		collider.hit_tile_at(damage, collision.get_position())
+		_impact_fx(collision)
 		_explode_and_destroy()
 		return
 	if collider.has_method("hit_tile"):
 		collider.hit_tile(damage)
+		_impact_fx(collision)
 		_explode_and_destroy()
 		return
 	
 	# Treffer auf bewegliche Map-Objekte (Fässer / TNT)
 	if collider.has_method("hit_barrel"):
 		collider.hit_barrel(self)
+		_impact_fx(collision)
 		_explode_and_destroy()
 		return
 
 	# Holzkisten zerbrechen nach mehreren Treffern.
 	if collider.has_method("hit_crate"):
 		collider.hit_crate(self)
+		_impact_fx(collision)
 		_explode_and_destroy()
 		return
 
 	# Hit mystery block
 	if collider.has_method("hit_block"):
 		collider.hit_block(self)
+		_impact_fx(collision)
 		_explode_and_destroy()
 		return
 
@@ -550,6 +559,7 @@ func _handle_collision(collision: KinematicCollision2D) -> void:
 			if is_instance_valid(shooter) and shooter is Player:
 				var tower_shooter := shooter as Player
 				Global.add_match_stat(tower_shooter.player_index, "shots_hit", 1.0)
+			_impact_fx(collision)
 			_explode_and_destroy()
 		else:
 			add_collision_exception_with(collider)
@@ -579,7 +589,13 @@ func _handle_collision(collision: KinematicCollision2D) -> void:
 		if collider.has_method("take_damage"):
 			if shooter_is_player:
 				Global.add_match_stat(shooter.player_index, "shots_hit", 1.0)
+			# Treffer-Partikel: Das Element kommt erst nach dem Schaden an,
+			# die Optik braucht es aber schon in take_damage (_flash_hit).
+			if collider is Player:
+				collider.pending_hit_element = _hit_fx_element()
 			_deal_damage(collider, damage, calculate_knockback())
+			if is_instance_valid(collider) and collider is Player:
+				collider.pending_hit_element = 0
 			
 			# Der Schütze geht mit, damit die Synergie-Matrix (ElementReactions) greift.
 			var element_src = shooter if shooter_is_player else null
@@ -619,7 +635,16 @@ func _handle_collision(collision: KinematicCollision2D) -> void:
 		velocity = velocity.bounce(collision.get_normal())
 		_on_bounced(not free_bounce)
 	else:
+		_impact_fx(collision)
 		_explode_and_destroy()
+
+# Einschlag-Partikel (Funken, Staub, Brocken) an Wand, Kiste, Fels, Turm ...
+# Nur Host/Offline; Clients zeigen ihn beim Entfernen der Kopie
+# (main.gd _sync_bullets_into -> FxImpact.replica_removed).
+func _impact_fx(collision: KinematicCollision2D) -> void:
+	if is_replica:
+		return
+	FxImpact.wall(self, collision.get_position(), collision.get_normal(), collision.get_collider())
 
 # Gemeinsame Folgen jedes Abpralls (Wand, Höhlenrand oder Gummiwand).
 # Der Ricochet-Bonus zählt nur für verbrauchte Abpraller, sonst würde eine
@@ -1027,6 +1052,18 @@ func _break_tiles_in_radius(space_state: PhysicsDirectSpaceState2D, radius: floa
 			node.hit_tile(damage * 3.0)
 		elif node.has_method("hit_crate"):
 			node.hit_crate(self)
+
+# Element dieser Kugel für die Treffer-Partikel (Player.HIT_FX_*), 0 = keins.
+func _hit_fx_element() -> int:
+	if burn_stacks > 0:
+		return Player.HIT_FX_FIRE
+	if freeze_duration > 0:
+		return Player.HIT_FX_FROST
+	if poison_stacks > 0:
+		return Player.HIT_FX_POISON
+	if stun_duration > 0.0 or chain_lightning:
+		return Player.HIT_FX_SHOCK
+	return 0
 
 # Treffer an einem Ziel mit take_damage(). Splitter aus der Heldenfähigkeit
 # markieren den Schützen kurz, damit der Schaden als Fähigkeitsschaden zählt.

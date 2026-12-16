@@ -29,6 +29,7 @@ extends RefCounted
 
 const FX_BURST := preload("res://scripts/fx_burst.gd")
 const KillReplayRec := preload("res://scripts/replay/kill_replay.gd")
+const FxExplosion := preload("res://scripts/fx/fx_explosion.gd")
 
 static func emit(parent: Node, fx: String, args: Dictionary = {}) -> void:
 	play(parent, fx, args)
@@ -190,6 +191,9 @@ static func _ring(parent: Node, args: Dictionary) -> void:
 	ring.add_to_group("round_effect")
 	parent.add_child(ring)
 	ring.global_position = args.get("p", Vector2.ZERO)
+	# Explosionen (große, wachsende Feuerringe): Glut, Rauchsäule, Trümmer und
+	# glühender Brandfleck als Voxel-Partikel (scripts/fx/fx_explosion.gd).
+	FxExplosion.from_ring(parent, args)
 
 static func _zap(parent: Node, args: Dictionary) -> void:
 	var from_pos: Vector2 = args.get("from", Vector2.ZERO)

@@ -1,6 +1,8 @@
 class_name PhysicsCrate
 extends RigidBody2D
 
+const FxParticles := preload("res://scripts/fx/fx_particles.gd")
+
 signal crate_broken(world_position, attacker)
 
 const BASE_SIZE: float = 36.0
@@ -208,33 +210,13 @@ func expire() -> void:
 	_spawn_splinters(global_position)
 	queue_free()
 
+# Holzsplitter als Voxel-Würfel (FxParticles "crate_splinter", Pool).
 func _spawn_splinters(impact_position: Vector2) -> void:
 	var parent := get_parent()
 	if parent == null:
 		return
-	var fx := Node2D.new()
-	fx.global_position = impact_position
-	fx.z_index = 5
-	parent.add_child(fx)
-	var shard_count := GameSettings.scaled_count(6, 3)
-	for i in range(shard_count):
-		var shard := Polygon2D.new()
-		var shard_size := 3.0 + float(i % 3) * 1.5
-		shard.polygon = PackedVector2Array([
-			Vector2(-shard_size, -shard_size),
-			Vector2(shard_size, 0),
-			Vector2(-shard_size, shard_size),
-		])
-		shard.color = Color(0.58, 0.34, 0.15, 1.0)
-		shard.rotation = float(i) * TAU / float(shard_count)
-		fx.add_child(shard)
-		var direction := Vector2.from_angle(float(i) * TAU / float(shard_count) + 0.35)
-		var tw := shard.create_tween()
-		tw.tween_property(shard, "position", direction * (22.0 + float(i % 3) * 9.0), 0.22)
-		tw.parallel().tween_property(shard, "modulate:a", 0.0, 0.24)
-	var cleanup := fx.create_tween()
-	cleanup.tween_interval(0.3)
-	cleanup.tween_callback(fx.queue_free)
+	FxParticles.burst(parent, "crate_splinter", impact_position + Player.lift_of(self), Vector2.UP, {
+		"color": Color(0.63, 0.39, 0.19), "scale": clampf(crate_size, 0.7, 2.0), "arena": ArenaMode.active})
 
 func set_replica(replica: bool) -> void:
 	is_replica = replica
