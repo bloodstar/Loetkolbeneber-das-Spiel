@@ -90,6 +90,12 @@ const KILL_FEED_FADE: float = 0.6
 var _announce_box: VBoxContainer = null
 var _announce_tween: Tween = null
 const ANNOUNCE_TIME: float = 2.2
+# Rundenentscheidender Kill: großes Banner während der Kill-Cam (Echtzeit).
+var _last_kill_entry: Dictionary = {}
+var _deciding_box: VBoxContainer = null
+var _deciding_tween: Tween = null
+const DECIDING_KILL_TIME: float = 1.3
+const DECIDING_KILL_SCALE: float = 1.7
 # Todesursachen (Player.last_hit_cause): [Kurzform hinter "X besiegt Y",
 # Satz ohne Schützen]. "name:<Text>" zeigt den Text direkt, "horde:<art>" den
 # Namen des Horden-Gegners, "obj:<skript>" ein Objekt. "hero:<held>:<art>"
@@ -376,6 +382,7 @@ func add_kill_feed(killer_slot: int, victim_slot: int, cause: String = "") -> vo
 func add_kill_feed_entry(data: Dictionary) -> void:
 	var killer_slot := int(data.get("killer", 0))
 	var victim_slot := int(data.get("victim", 0))
+	_last_kill_entry = data
 	announce_kill(data)
 	if _kill_feed == null or not GameSettings.show_kill_feed or victim_slot < 1:
 		return
@@ -711,12 +718,86 @@ func announce_kill(data: Dictionary) -> void:
 	_announce_tween.tween_callback(func(): _announce_box.visible = false)
 	SoundManager.play_sound("countdown_go", 0.0, -3.0)
 
+## Großes Banner für den Kill, der die Runde entscheidet (main ruft es beim
+## Start der Kill-Cam auf, Host und Clients). Nutzt den zuletzt gemeldeten
+## Killfeed-Eintrag, damit es auch in 1v1 klar zu sehen ist, wer wen wie
+## erwischt hat, bevor der Draft den Killfeed ausblendet.
+func show_deciding_kill() -> void:
+	if not GameSettings.show_kill_announcements or _last_kill_entry.is_empty():
+		return
+	var data := _last_kill_entry
+	if int(data.get("victim", 0)) < 1:
+		return
+	if _deciding_box == null:
+		_deciding_box = VBoxContainer.new()
+		_deciding_box.name = "DecidingKill"
+		_deciding_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_deciding_box.alignment = BoxContainer.ALIGNMENT_CENTER
+		_deciding_box.add_theme_constant_override("separation", 2)
+		add_child(_deciding_box)
+	_clear_ui_children(_deciding_box)
+	var header := Label.new()
+	header.text = "RUNDE ENTSCHIEDEN"
+	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_theme_font_size_override("font_size", UiTheme.FS_S)
+	header.add_theme_color_override("font_color", UiTheme.GOLD)
+	header.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	header.add_theme_constant_override("outline_size", 4)
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_deciding_box.add_child(header)
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.03, 0.04, 0.07, 0.85)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 4
+	style.content_margin_bottom = 5
+	var killer_slot := int(data.get("killer", 0))
+	var accent := player_color(killer_slot) if killer_slot > 0 and killer_slot != int(data.get("victim", 0)) else Color(0.9, 0.35, 0.3)
+	style.set_border_width_all(2)
+	style.border_color = Color(accent.r, accent.g, accent.b, 0.9)
+	panel.add_theme_stylebox_override("panel", style)
+	panel.add_child(build_kill_row(data))
+	_deciding_box.add_child(panel)
+	var vp := get_viewport().get_visible_rect().size if get_viewport() != null else Vector2(1600, 900)
+	_deciding_box.size = Vector2.ZERO
+	var ms := _deciding_box.get_combined_minimum_size()
+	_deciding_box.size = ms
+	_deciding_box.pivot_offset = ms * 0.5
+	# Unteres Drittel: Die Kill-Cam zoomt auf die Bildmitte, Ansagen stehen oben.
+	_deciding_box.position = Vector2((vp.x - ms.x) * 0.5, vp.y * 0.68 - ms.y * 0.5)
+	_deciding_box.visible = true
+	_deciding_box.modulate.a = 0.0
+	_deciding_box.scale = Vector2.ONE * DECIDING_KILL_SCALE * 1.25
+	if _deciding_tween != null and _deciding_tween.is_valid():
+		_deciding_tween.kill()
+	# Echtzeit, die Kill-Cam läuft in Zeitlupe.
+	_deciding_tween = create_tween().set_ignore_time_scale(true)
+	_deciding_tween.set_parallel(true)
+	_deciding_tween.tween_property(_deciding_box, "scale", Vector2.ONE * DECIDING_KILL_SCALE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_deciding_tween.tween_property(_deciding_box, "modulate:a", 1.0, 0.12)
+	_deciding_tween.set_parallel(false)
+	_deciding_tween.tween_interval(DECIDING_KILL_TIME)
+	_deciding_tween.tween_property(_deciding_box, "modulate:a", 0.0, 0.35)
+	_deciding_tween.tween_callback(func(): _deciding_box.visible = false)
+
+func hide_deciding_kill() -> void:
+	if _deciding_tween != null and _deciding_tween.is_valid():
+		_deciding_tween.kill()
+	if _deciding_box != null:
+		_deciding_box.visible = false
+
 func _update_kill_feed(delta: float) -> void:
 	if _kill_feed == null:
 		return
 	_kill_feed.visible = GameSettings.show_kill_feed and not _is_draft_active() and not game_over_panel.visible
 	if _announce_box != null and _announce_box.visible and (_is_draft_active() or game_over_panel.visible):
 		_announce_box.visible = false
+	if _deciding_box != null and _deciding_box.visible and (_is_draft_active() or game_over_panel.visible):
+		_deciding_box.visible = false
 	for entry in _kill_feed.get_children():
 		var age: float = float(entry.get_meta("age", 0.0)) + delta
 		entry.set_meta("age", age)
@@ -727,6 +808,8 @@ func _update_kill_feed(delta: float) -> void:
 		(entry as CanvasItem).modulate.a = clampf(left / KILL_FEED_FADE, 0.0, 1.0)
 
 func clear_kill_feed() -> void:
+	_last_kill_entry = {}
+	hide_deciding_kill()
 	if _kill_feed != null:
 		_clear_ui_children(_kill_feed)
 
