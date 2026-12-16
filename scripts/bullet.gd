@@ -469,7 +469,16 @@ func _arena_check_ground() -> void:
 		_update_arena_band_mask()
 		_on_bounced(true)
 	else:
+		_play_impact_sound()
 		_explode_and_destroy()
+
+## Einschlag in Wand oder Boden: lokal auf jedem Rechner (auch an der
+## Kugelkopie der Clients), damit kein Netzverkehr entsteht. Explosive
+## Kugeln haben ihren eigenen Knall.
+func _play_impact_sound() -> void:
+	if explosion_radius > 0.0:
+		return
+	SoundManager.play_sound("impact", 0.12, clampf((damage - 20.0) / 10.0, -3.0, 3.0))
 
 # Hebt die Ausnahme für den Schützen auf, sobald die Kugel ihn nicht mehr
 # überlappt. Ab dann kann sie ihn wie jeden anderen Spieler treffen.
@@ -619,6 +628,7 @@ func _handle_collision(collision: KinematicCollision2D) -> void:
 		velocity = velocity.bounce(collision.get_normal())
 		_on_bounced(not free_bounce)
 	else:
+		_play_impact_sound()
 		_explode_and_destroy()
 
 # Gemeinsame Folgen jedes Abpralls (Wand, Höhlenrand oder Gummiwand).

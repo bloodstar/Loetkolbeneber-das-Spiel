@@ -50,8 +50,14 @@ static func play(parent: Node, fx: String, args: Dictionary) -> void:
 	# Voxel-Stil, Arena und Seitenansicht). Läuft auf Host und Clients.
 	if fx == "ring" and snd is Array and snd.size() >= 1 and str(snd[0]).begins_with("explosion"):
 		var scar_r := float(args.get("s1", 4.0)) * FX_BURST.BASE_RADIUS
+		var scarred := false
 		for n in parent.get_tree().get_nodes_in_group("battle_scars"):
 			n.add_scar(args.get("p", Vector2.ZERO), scar_r)
+			scarred = true
+		# Dumpfer Krater-Knall unter der Explosion, größer = lauter.
+		if scarred:
+			var thud_db := clampf(-6.0 + scar_r / 20.0, -6.0, 2.0) + minf(0.0, float(snd[2]))
+			SoundManager.play_sound("crater_thud", 0.06, thud_db)
 	var shake := float(args.get("shake", 0.0))
 	if shake > 0.0:
 		# "ss": Wackeln nur für diesen Slot (Treffer am eigenen Charakter).

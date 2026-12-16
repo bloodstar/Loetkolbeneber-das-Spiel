@@ -52,6 +52,8 @@ func build(map_data: Dictionary, grid: ArenaGrid, floor_mat: Material, env: Envi
 	_build_battle_marks(grid, kind, floor_col)
 	_flush_parts()
 	_build_fires()
+	# Knistern und Rauch-Grollen als leise Atmo (SoundManager, je Anzahl Feuer).
+	SoundManager.set_ambience_source(self, {"fire": _fires.size(), "smoke": _fires.size()})
 	_grid = grid
 	add_to_group("battle_scars")
 
