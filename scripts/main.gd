@@ -1111,6 +1111,7 @@ func _start_kill_cam(winner: int, award_survival: bool, point: Vector2, killer: 
 	var token := kill_cam_token
 	Engine.time_scale = KILL_CAM_TIME_SCALE
 	camera.start_kill_cam(point, killer)
+	hud.show_deciding_kill()
 	if is_network_host and NetworkManager.has_clients():
 		NetworkManager.send_kill_cam(point, killer.player_index if killer != null else 0, KILL_CAM_DURATION)
 	# Echtzeit-Timer (ignore_time_scale), sonst dauerte die Zeitlupe fünfmal so lang.
@@ -1451,6 +1452,7 @@ func _on_network_kill_cam(point: Vector2, killer_slot: int, duration: float) -> 
 	if killer_slot > 0:
 		killer = get_player(killer_slot)
 	camera.start_kill_cam(point, killer)
+	hud.show_deciding_kill()
 	# Fallback: Der Draft vom Host beendet die Kill-Cam normalerweise vorher.
 	var timer := get_tree().create_timer(maxf(0.1, duration), true, false, true)
 	timer.timeout.connect(_on_client_kill_cam_timeout.bind(token))
