@@ -7,6 +7,11 @@ extends CanvasLayer
 #
 # Auslöser: Global.state_changed (Setter von Global.current_state).
 # Manuell: SceneFader.crossfade() oder SceneFader.fade_from_black().
+#
+# Phasenwechsel = Würfel-Sprengung (scripts/scene_shatter.gd): Das alte Bild
+# wird von einem Einschlagpunkt aus in Würfeln auseinandergesprengt. Beim
+# Rundenstart geht das direkt in den Level-Aufbau über.
+const SceneShatter := preload("res://scripts/scene_shatter.gd")
 
 const CROSSFADE_TIME := 0.35
 const BLACK_FADE_TIME := 0.5
@@ -15,6 +20,7 @@ const ROUND_START_DIP := 0.18
 
 var _snapshot: TextureRect
 var _black: ColorRect
+var _shatter: SceneShatter
 var _tween: Tween
 # Zählt Überblendungen hoch, damit ein älterer, noch wartender Start verfällt.
 var _token: int = 0
@@ -39,6 +45,11 @@ func _ready() -> void:
 	_black.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_black)
 
+	_shatter = SceneShatter.new()
+	_shatter.name = "Shatter"
+	_shatter.visible = false
+	add_child(_shatter)
+
 	Global.state_changed.connect(_on_state_changed)
 	# Spielstart: aus Schwarz einblenden.
 	fade_from_black()
@@ -58,35 +69,35 @@ func _on_state_changed(_old_state: int, new_state: int) -> void:
 	else:
 		crossfade()
 
-# Friert das aktuelle Bild ein und blendet es aus. dip > 0 legt zusätzlich
-# einen kurzen schwarzen Schleier dazwischen.
-func crossfade(dip: float = 0.0) -> void:
+# Friert das aktuelle Bild ein und sprengt es in Würfeln weg. dip wird nicht
+# mehr gebraucht (früher kurzer Schwarz-Schleier beim Rundenstart).
+func crossfade(_dip: float = 0.0) -> void:
 	var image := get_viewport().get_texture().get_image()
 	if image == null or image.is_empty():
 		fade_from_black()
 		return
 	_kill_tween()
-	_snapshot.texture = ImageTexture.create_from_image(image)
-	_snapshot.modulate.a = 1.0
-	_snapshot.visible = true
-	_black.visible = dip > 0.0
-	_black.modulate.a = 0.0
+	var size := get_viewport().get_visible_rect().size
+	_shatter.setup(ImageTexture.create_from_image(image), size, _pick_impact(size))
+	_shatter.visible = true
+	_snapshot.visible = false
+	_black.visible = false
 	if not await _settle():
 		return
+	SoundManager.play_sound("explosion", 0.12, -10.0)
 	_tween = _new_tween()
-	if dip > 0.0:
-		_tween.tween_property(_black, "modulate:a", 1.0, dip * 0.5)
-		_tween.tween_callback(func(): _snapshot.visible = false)
-		_tween.tween_property(_black, "modulate:a", 0.0, CROSSFADE_TIME) \
-				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	else:
-		_tween.tween_property(_snapshot, "modulate:a", 0.0, CROSSFADE_TIME) \
-				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_tween.tween_property(_shatter, "progress", 1.0, SceneShatter.DURATION)
 	_tween.tween_callback(_reset)
+
+# Einschlag ungefähr in der Bildmitte, leicht versetzt (nur Optik, lokal).
+func _pick_impact(size: Vector2) -> Vector2:
+	return size * 0.5 + Vector2(randf_range(-0.18, 0.18) * size.x, randf_range(-0.12, 0.12) * size.y)
 
 func fade_from_black(duration: float = BLACK_FADE_TIME) -> void:
 	_kill_tween()
 	_snapshot.visible = false
+	if _shatter != null:
+		_shatter.visible = false
 	_black.visible = true
 	_black.modulate.a = 1.0
 	if not await _settle():
@@ -124,3 +135,6 @@ func _reset() -> void:
 	_snapshot.visible = false
 	_snapshot.texture = null
 	_black.visible = false
+	if _shatter != null:
+		_shatter.visible = false
+		_shatter.progress = 0.0
