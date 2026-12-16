@@ -205,6 +205,7 @@ func _process(delta: float) -> void:
 	_update_low_hp_vignette()
 	_update_kill_feed(delta)
 	_sync_score_box_layer()
+	_update_dead_greying()
 	_modifier_tip_timer -= delta
 	if _modifier_tip_timer <= 0.0:
 		_modifier_tip_timer = 0.25
@@ -831,6 +832,14 @@ func _build_box(index: int) -> Dictionary:
 	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_row.add_child(name_label)
+	# Ausgeschieden: kleiner Hinweis rechts neben dem Namen (_update_dead_greying).
+	var dead_label := Label.new()
+	dead_label.text = "AUSGESCHIEDEN"
+	dead_label.add_theme_font_size_override("font_size", UiTheme.FS_XXS)
+	dead_label.add_theme_color_override("font_color", Color(0.92, 0.42, 0.42))
+	dead_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dead_label.visible = false
+	name_row.add_child(dead_label)
 
 	var hp_bar := ProgressBar.new()
 	hp_bar.custom_minimum_size = Vector2(0, 12)
@@ -902,6 +911,7 @@ func _build_box(index: int) -> Dictionary:
 		"box": box,
 		"name": name_label,
 		"name_icon": name_icon,
+		"dead": dead_label,
 		"hp": hp_bar,
 		"shield": shield_bar,
 		"ammo": ammo_label,
@@ -1168,6 +1178,65 @@ func _update_score_bars() -> void:
 		_set_hud_hero_icon(data.get("icon"), hero.id)
 		_update_score_bar_row(data, label, hero.color_tint, Global.player_scores[i], target)
 	_score_bars.visible = Global.player_count > 0
+
+# --- Ausgeschiedene Spieler ausgrauen ---------------------------------------------
+# Tote Spieler werden entfernt (queue_free), ihre Statusbox und ihre Zeile in
+# der Punkteliste blieben bisher bunt. Jetzt: Box und Zeile grau und blass,
+# dazu "AUSGESCHIEDEN" neben dem Namen. Nur während einer laufenden Runde.
+
+const DEAD_MODULATE: Color = Color(0.62, 0.62, 0.66, 0.5)
+
+func _slot_alive(slot: int) -> bool:
+	for p in tracked_players:
+		if is_instance_valid(p) and p.player_index == slot:
+			return not p.is_dead and p.current_health > 0.0
+	return false
+
+func _update_dead_greying() -> void:
+	var active: bool = not tracked_players.is_empty() and not _is_draft_active() \
+			and not game_over_panel.visible and not Global.is_horde_mode()
+	for slot in boxes.keys():
+		var ui: Dictionary = boxes[slot]
+		var box: Control = ui.get("box")
+		if box == null or not is_instance_valid(box):
+			continue
+		var dead: bool = active and not _slot_alive(int(slot))
+		box.modulate = DEAD_MODULATE if dead else Color.WHITE
+		var tag: Variant = ui.get("dead")
+		if tag is Label and is_instance_valid(tag):
+			(tag as Label).visible = dead
+	if _score_bars == null or not _score_bars.visible:
+		return
+	for i in range(_score_bar_rows.size()):
+		var row: HBoxContainer = _score_bar_rows[i]["row"]
+		if not row.visible:
+			continue
+		var dead := false
+		if active:
+			if Global.is_team_mode():
+				# Team-Zeile grau, wenn niemand aus dem Team mehr lebt.
+				dead = true
+				var team := i + 1
+				var any_member := false
+				for p in tracked_players:
+					if not is_instance_valid(p) or p.team_id != team:
+						continue
+					any_member = true
+					if not p.is_dead and p.current_health > 0.0:
+						dead = false
+						break
+				if not any_member:
+					dead = _team_has_slot(team)
+			else:
+				dead = boxes.has(i + 1) and not _slot_alive(i + 1)
+		row.modulate = DEAD_MODULATE if dead else Color.WHITE
+
+# Team ohne lebende Figur, aber mit Spielern in der Runde: ganz ausgeschieden.
+func _team_has_slot(team: int) -> bool:
+	for slot in boxes.keys():
+		if Global.get_team_for_slot(int(slot)) == team:
+			return true
+	return false
 
 # Kurzname fürs Overlay: eingegebener Spielername, sonst wie bisher P1 / BOT2.
 func _short_player_label(slot: int) -> String:
