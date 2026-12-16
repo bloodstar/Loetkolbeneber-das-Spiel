@@ -61,6 +61,11 @@ var _markers: Control = null
 
 var _overlay: CanvasLayer = null
 var _title: Label = null
+## MVP-Clip-Titel: Kopf in Gold, Schütze in Spielerfarbe mit Klassensymbol daneben.
+var _title_row: HBoxContainer = null
+var _title_head: Label = null
+var _title_icon: TextureRect = null
+var _title_name: Label = null
 var _tags: Label = null
 var _pop: Label = null
 var _pop_time: float = 0.0
@@ -567,6 +572,8 @@ func _update_banner() -> void:
 	# Aus dem Kill-Log: kein MVP, sondern ein Replay dieser Runde.
 	if _clip.has("_arch"):
 		head = "REPLAY · RUNDE %d" % int(_clip.get("round", 0))
+	_title.visible = _full_mode
+	_title_row.visible = not _full_mode
 	if _full_mode:
 		var info := KillReplay.clip_info(_clip)
 		_title.text = "MATCH-REPLAY  ·  RUNDE %d  (%d/%d)  ·  %s" % [int(_clip.get("round", 0)), _clip_i + 1,
@@ -578,6 +585,13 @@ func _update_banner() -> void:
 		return
 	_hint.text = "Beliebige Taste: überspringen"
 	_title.text = "%s  ·  %s" % [head, killer_name]
+	_title_head.text = "%s  ·  " % head if killer > 0 else head
+	_title_name.text = killer_name
+	_title_name.visible = killer > 0
+	_title_name.add_theme_color_override("font_color", HUD.player_color(killer) if killer > 0 else UiTheme.GOLD)
+	var icon: Texture2D = CardMechanics.get_hero_icon(Global.get_player_hero_id(killer)) if killer > 0 else null
+	_title_icon.texture = icon
+	_title_icon.visible = icon != null
 	var tags: Array = _clip.get("tags", [])
 	_tags.text = "  ·  ".join(PackedStringArray(tags)) if not tags.is_empty() else "Kill"
 	_pop.visible = false
@@ -746,6 +760,33 @@ func _build_overlay() -> void:
 	_title.offset_top = 6.0
 	_title.offset_bottom = 44.0
 	root.add_child(_title)
+	_title_row = HBoxContainer.new()
+	_title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_title_row.add_theme_constant_override("separation", 6)
+	_title_row.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_title_row.offset_top = 6.0
+	_title_row.offset_bottom = 44.0
+	root.add_child(_title_row)
+	_title_head = Label.new()
+	_title_head.add_theme_font_override("font", UiTheme.FONT_DISPLAY)
+	_title_head.add_theme_font_size_override("font_size", UiTheme.FS_H2)
+	_title_head.add_theme_color_override("font_color", UiTheme.GOLD)
+	_title_head.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_title_row.add_child(_title_head)
+	_title_icon = TextureRect.new()
+	_title_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_icon.custom_minimum_size = Vector2(30, 30)
+	_title_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_title_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_title_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_title_row.add_child(_title_icon)
+	_title_name = Label.new()
+	_title_name.add_theme_font_override("font", UiTheme.FONT_DISPLAY)
+	_title_name.add_theme_font_size_override("font_size", UiTheme.FS_H2)
+	_title_name.add_theme_color_override("font_color", UiTheme.GOLD)
+	_title_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_title_row.add_child(_title_name)
 	_tags = Label.new()
 	_tags.add_theme_font_override("font", UiTheme.FONT_BOLD)
 	_tags.add_theme_font_size_override("font_size", UiTheme.FS_M)
