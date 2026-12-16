@@ -62,6 +62,9 @@ var _kill_cam_from_zoom: float = 1.0
 @export var look_ahead_strength: float = 0.28
 # Höchstens dieser Anteil der sichtbaren Bildbreite bzw. -höhe.
 @export var look_ahead_max: float = 0.16
+# Verlauf: 1 = linear (Schwenk erst spürbar Richtung Bildrand), größer = der
+# Schwenk setzt schon nahe der Bildmitte deutlich ein und flacht zum Rand ab.
+@export var look_ahead_curve: float = 2.0
 @export var look_ahead_speed: float = 4.0
 var _look: Vector2 = Vector2.ZERO
 
@@ -348,6 +351,10 @@ func _process(delta: float) -> void:
 					own = own.expand(t.global_position)
 			if own_found:
 				target_center = own.get_center()
+		# Erst ohne Vorausblick an den Kartenrand klemmen, dann Vorausblick
+		# drauf: Sonst frisst die Klemmung am Rand den Schwenk, bis der Zeiger
+		# fast am Bildrand ist.
+		target_center = _big_map_clamp_center(target_center, target_zoom, screen_size)
 		target_center = _big_map_clamp_center(target_center + _look, target_zoom, screen_size)
 	elif not ArenaMode.active:
 		target_center += _look
@@ -360,6 +367,7 @@ func _process(delta: float) -> void:
 			target_center = Vector2(scroll.center_x, scroll.map_px.y * 0.5 - 18.0)
 			target_zoom = scroll.camera_zoom(screen_size)
 	if ArenaMode.active:
+		target_center = _arena_clamp_center(target_center, target_zoom)
 		target_center = _arena_clamp_center(target_center + _look, target_zoom)
 
 	var intro_running := _intro_active and is_instance_valid(_intro_focus)
@@ -395,12 +403,17 @@ func _update_look_ahead(real_delta: float) -> void:
 			var vp := get_viewport()
 			var screen := vp.get_visible_rect().size
 			var rel := vp.get_mouse_position() - screen * 0.5
-			var z := maxf(zoom.x, 0.01)
-			var world := Vector2(rel.x / z, rel.y / maxf(zoom.y, 0.01))
-			var lim := Vector2(screen.x / z, screen.y / maxf(zoom.y, 0.01)) * look_ahead_max
-			want = Vector2(clampf(world.x * look_ahead_strength, -lim.x, lim.x),
-				clampf(world.y * look_ahead_strength, -lim.y, lim.y))
+			var view := Vector2(screen.x / maxf(zoom.x, 0.01), screen.y / maxf(zoom.y, 0.01))
+			# Zeigerabstand zur Mitte als -1..1 je Achse, dann weich gebogen
+			# (1 - (1 - n)^k): früher Einsatz, am Rand gleiche Reichweite wie vorher.
+			var reach := minf(look_ahead_strength * 0.5, look_ahead_max)
+			want = Vector2(_look_curve(rel.x / maxf(screen.x * 0.5, 1.0)) * view.x * reach,
+				_look_curve(rel.y / maxf(screen.y * 0.5, 1.0)) * view.y * reach)
 	_look = _look.lerp(want, minf(1.0, look_ahead_speed * real_delta))
+
+func _look_curve(n: float) -> float:
+	var a := clampf(absf(n), 0.0, 1.0)
+	return signf(n) * (1.0 - pow(1.0 - a, maxf(look_ahead_curve, 1.0)))
 
 ## Untergrenze des Zooms. Große Karten ohne Scrollen (z. B. die doppelt
 ## großen Sonnentempel/Serverhaus, 88 x 50) passen bei min_zoom nicht ganz ins
