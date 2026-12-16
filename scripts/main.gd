@@ -447,6 +447,7 @@ func _start_fresh_round(forced_seed: int = 0, forced_map_id: String = "", forced
 	_setup_challenge(challenge, level_seed)
 	if Global.is_tiebreak():
 		hud.show_tiebreak_notice(Global.tiebreak_slots)
+	_start_level_build_anim()
 	_start_round_countdown()
 	if Global.test_room_active:
 		# Kein Countdown, kein Sudden Death: Testraum läuft sofort und endlos.
@@ -710,6 +711,19 @@ func _update_bot_controllers() -> void:
 				p.add_child(ai)
 		elif existing:
 			existing.queue_free()
+
+## Rundenstart: Blöcke fallen auf ihren Platz (nur Optik, läuft lokal im
+## Countdown, kein Netz). Nicht im Testraum, Bot-Test und in der Arena.
+func _start_level_build_anim() -> void:
+	if not GameSettings.level_build_anim or Global.test_room_active or Global.is_bot_test_active():
+		return
+	if ArenaMode.active:
+		return
+	var supports: Array[Vector2] = []
+	for p in players:
+		if is_instance_valid(p):
+			supports.append(p.global_position)
+	level_generator.play_build_anim(supports)
 
 func _start_round_countdown() -> void:
 	countdown_active = true

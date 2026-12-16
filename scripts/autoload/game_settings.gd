@@ -100,6 +100,8 @@ var show_kill_announcements: bool = true
 # Kill-Replay: bester Clip der Runde am Rundenende (scripts/replay).
 var mvp_replay: bool = true
 var low_hp_warning: bool = true
+# Rundenstart: Level baut sich auf, Kacheln fallen auf ihren Platz (nur Optik).
+var level_build_anim: bool = true
 # Level-Grafik der Seitenansicht: "pixel" = verspielte Pixel-Kacheln mit Deko
 # und Parallax-Hintergrund, "classic" = die alten Kacheln. Nur Optik, gilt
 # nur auf diesem Rechner und greift ab der nächsten Runde.
@@ -199,6 +201,7 @@ func load_settings() -> void:
 	show_kill_announcements = bool(cfg.get_value("hud", "kill_announcements", show_kill_announcements))
 	mvp_replay = bool(cfg.get_value("hud", "mvp_replay", mvp_replay))
 	low_hp_warning = bool(cfg.get_value("hud", "low_hp_warning", low_hp_warning))
+	level_build_anim = bool(cfg.get_value("graphics", "level_build_anim", level_build_anim))
 	bindings.clear()
 	if cfg.has_section("controls"):
 		for action in cfg.get_section_keys("controls"):
@@ -229,6 +232,7 @@ func save_settings() -> void:
 	cfg.set_value("hud", "kill_announcements", show_kill_announcements)
 	cfg.set_value("hud", "mvp_replay", mvp_replay)
 	cfg.set_value("hud", "low_hp_warning", low_hp_warning)
+	cfg.set_value("graphics", "level_build_anim", level_build_anim)
 	for action in bindings.keys():
 		cfg.set_value("controls", action, bindings[action])
 	var err := cfg.save(SETTINGS_PATH)
@@ -390,6 +394,11 @@ func set_show_damage_numbers(enabled: bool) -> void:
 
 func set_show_kill_feed(enabled: bool) -> void:
 	show_kill_feed = enabled
+	save_settings()
+	settings_changed.emit()
+
+func set_level_build_anim(enabled: bool) -> void:
+	level_build_anim = enabled
 	save_settings()
 	settings_changed.emit()
 
