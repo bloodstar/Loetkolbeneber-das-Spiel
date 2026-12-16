@@ -62,6 +62,9 @@ func _explode() -> void:
 	tw.tween_property(shock, "scale", Vector2(2.5, 2.5), 0.3)
 	tw.tween_callback(shock.queue_free)
 
+	# Glut, Rauchsäule, Trümmer und Brandfleck (auch auf Clients: NetFx "meteor").
+	preload("res://scripts/fx/fx_explosion.gd").spawn(get_parent(), target_position, 80.0)
+
 	Seesaw.blast_all(get_tree(), target_position, 100.0, 1.6)
 
 	# Damage nearby players
