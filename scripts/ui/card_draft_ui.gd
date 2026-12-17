@@ -1548,9 +1548,10 @@ func _bot_card_score(card: CardData, rarity_rank: Dictionary) -> int:
 	if not card.element.is_empty():
 		var bias := 30 if card.element_pure else (20 if not Global.get_player_elements(current_drafter).is_empty() else 0)
 		return bias + randi_range(0, 30)
-	# Seltenheit heißt nicht stärker (Jochen 2026-12-07), gibt aber einen
-	# spürbaren Ausschlag. Der Zufall ist nur noch ein kleiner Gleichstandsbrecher,
-	# damit der Bot einem erkennbaren Build-Plan folgt (Jochen 2026-12-17).
+	# Seltenheit zuerst (Jochen 2026-12-17: Epic immer vor Common). Eine Stufe
+	# zählt 25 Punkte; der Build-Plan (max. 30 Tags + 12 Pool + 18 Baum) kann
+	# nur benachbarte Stufen überholen, nie zwei Stufen Abstand. Der Zufall
+	# bricht nur Gleichstände.
 	var score := int(rarity_rank.get(card.rarity, 0)) * BOT_RARITY_WEIGHT + randi_range(0, BOT_SCORE_NOISE)
 	# Der Bot baut vorhandene Talentbäume bevorzugt weiter aus.
 	if not card.parent_card_id.is_empty():
@@ -1558,7 +1559,7 @@ func _bot_card_score(card: CardData, rarity_rank: Dictionary) -> int:
 	score += _bot_build_fit(card)
 	return score
 
-const BOT_RARITY_WEIGHT := 3
+const BOT_RARITY_WEIGHT := 25
 const BOT_SCORE_NOISE := 8
 const BOT_PLAN_POOL_BONUS := 12
 
@@ -1610,11 +1611,11 @@ func _bot_gamble_step(remaining: Array[CardData]) -> void:
 
 func _bot_wants_gamble_flip(remaining: Array[CardData]) -> bool:
 	var open_card := remaining[gamble_revealed - 1]
-	var current_score := _bot_card_score(open_card, BOT_RARITY_RANK)
-	# Passt die offene Karte gut zum Build, behält der Bot sie.
-	if current_score >= 40:
-		return false
 	var current_rank := int(BOT_RARITY_RANK.get(open_card.rarity, 0))
+	# Passt die offene Karte gut zum Build, behält der Bot sie.
+	var current_fit := _bot_card_score(open_card, BOT_RARITY_RANK) - current_rank * BOT_RARITY_WEIGHT
+	if current_fit >= 40:
+		return false
 	var best_back := 0
 	for i in range(gamble_revealed, remaining.size()):
 		best_back = maxi(best_back, int(BOT_RARITY_RANK.get(remaining[i].rarity, 0)))
