@@ -155,7 +155,7 @@ func _process(delta: float) -> void:
 func _check_denied_presses() -> void:
 	if not is_instance_valid(player) or not visible or GameSettings.gameplay_input_blocked:
 		return
-	if player.is_dead or player.current_health <= 0.0 or not player.can_control():
+	if _is_player_down() or not player.can_control():
 		return
 	var prefix := _action_prefix()
 	for kind in _slots.keys():
@@ -175,14 +175,23 @@ func refresh(delta: float, force_tooltips: bool = false) -> void:
 	var update_tips: bool = force_tooltips or _tooltip_timer <= 0.0
 	if update_tips:
 		_tooltip_timer = TOOLTIP_REFRESH
-	var dead: bool = player.is_dead or player.current_health <= 0.0
+	var dead: bool = _is_player_down()
 	modulate.a = 0.55 if dead else 1.0
 	_update_low_hp_border(dead)
 	_update_ability_slots(update_tips)
 	_update_status_slots(update_tips)
 
+# Tot oder, online als Client, vom Host nicht mehr gemeldet. Der Host schickt
+# für tote Eber einen leeren Snapshot; die Kopie beim Client wird nur
+# ausgeblendet und behält Leben und Abklingzeiten.
+func _is_player_down() -> bool:
+	if player.is_dead or player.current_health <= 0.0:
+		return true
+	return Global.network_mode and not player.visible
+
+
 func is_low_health() -> bool:
-	if not is_instance_valid(player) or player.is_dead or player.current_health <= 0.0:
+	if not is_instance_valid(player) or _is_player_down():
 		return false
 	return player.current_health <= player.max_health * LOW_HP_RATIO
 
