@@ -131,6 +131,9 @@ func _build_environment(_map_data: Dictionary) -> void:
 		env.ambient_light_energy = 0.62
 		env.adjustment_saturation = 1.02
 		env.adjustment_contrast = 1.12
+		# Viele kleine Steinwürfel: mehr Normal-Bias gegen Schattenstreifen.
+		sun.shadow_normal_bias = 1.4
+		sun.shadow_bias = 0.12
 	add_child(sun)
 	_sun = sun
 
@@ -412,7 +415,16 @@ func _build_blocks(map_data: Dictionary, grid: ArenaGrid) -> void:
 					covers.append(entry)
 				else:
 					walls.append(entry)
+	# Level-Grafik "voxel": Mauern, Deckung und Kisten aus einzelnen Steinen.
+	var masonry: Node3D = null
+	if _voxel:
+		masonry = preload("res://scripts/arena/arena_masonry.gd").new()
+		masonry.name = "Masonry"
+		add_child(masonry)
+		_crates = masonry.build(map_data, grid)
 	for pair in [[walls, wall_mat], [covers, cover_mat]]:
+		if masonry != null:
+			break
 		var list: Array = pair[0]
 		if list.is_empty():
 			continue
@@ -422,13 +434,19 @@ func _build_blocks(map_data: Dictionary, grid: ArenaGrid) -> void:
 			mmi.multimesh.set_instance_color(i, _tint(list[i][1], 0.04))
 		add_child(mmi)
 	_build_contact_shadows(grid, walls + covers)
-	_build_segments(grid, wall_mat)
+	if masonry == null:
+		_build_segments(grid, wall_mat)
+	else:
+		_segment_skirts(grid)
 	_build_terrain(map_data, grid)
 	_build_stege(grid)
 	_build_ramps(map_data, grid)
 	# Zerstörbare Kisten einzeln, damit sie beim Bruch verschwinden können.
 	var crate_mat := ArenaTextures.make_material("wood", Color(0.7, 0.47, 0.25), t)
 	for cell in grid.destructible.keys():
+		if masonry != null:
+			_add_crate_skirt(_crates[cell], t)
+			continue
 		var crate := MeshInstance3D.new()
 		var bm := BoxMesh.new()
 		bm.size = Vector3(t - 2.0, ArenaMode.BAND_H - 2.0, t - 2.0)
@@ -446,6 +464,34 @@ func _build_blocks(map_data: Dictionary, grid: ArenaGrid) -> void:
 		skirt.position = Vector3(0.0, -ArenaMode.BAND_H * 0.5 + 0.5, 0.0)
 		crate.add_child(skirt)
 		_contact_shadows.append(skirt)
+
+func _add_crate_skirt(crate: Node3D, t: float) -> void:
+	var skirt := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(t * 2.0, t * 2.0)
+	skirt.mesh = pm
+	skirt.material_override = _contact_material()
+	skirt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	skirt.position = Vector3(0.0, 0.5, 0.0)
+	crate.add_child(skirt)
+	_contact_shadows.append(skirt)
+
+## Nur die Kontaktschatten schräger Mauern (Voxel-Stil baut die Steine selbst).
+func _segment_skirts(grid: ArenaGrid) -> void:
+	for seg in grid.segments:
+		if float(seg["bottom"]) >= 1.0:
+			continue
+		var a: Vector2 = seg["a"]
+		var b: Vector2 = seg["b"]
+		var thick: float = seg["thick"]
+		var skirt := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(a.distance_to(b) + thick * 3.0, thick * 3.0)
+		skirt.mesh = pm
+		skirt.material_override = _contact_material()
+		skirt.position = Vector3((a.x + b.x) * 0.5, 0.5, (a.y + b.y) * 0.5)
+		skirt.rotation.y = -(b - a).angle()
+		add_child(skirt)
 
 ## Kontaktschatten: weicher dunkler Saum am Fuß jedes Blocks. Erdet die
 ## Würfel auf dem Boden (ersetzt Ambient Occlusion, die der mobile Renderer
@@ -769,6 +815,9 @@ func _build_border(map_data: Dictionary, grid: ArenaGrid) -> void:
 	var wall_col: Color = (map_data.get("wall", Color(0.6, 0.6, 0.6)) as Color).darkened(0.3)
 	var accent: Color = map_data.get("accent", Color(1, 0.5, 0.2))
 	var mat := ArenaTextures.make_material(_tex_kind(map_data, "wall_tex", "brick"), wall_col, t)
+	var masonry := get_node_or_null("Masonry")
+	if masonry != null:
+		masonry.build_border(grid, wall_col)
 	var cubes: Array = []
 	for x in range(-1, grid.width + 1):
 		cubes.append([Vector3((x + 0.5) * t, ArenaMode.BAND_H * 0.5, -0.5 * t), 1.0])
@@ -777,14 +826,18 @@ func _build_border(map_data: Dictionary, grid: ArenaGrid) -> void:
 		for x in [-1, grid.width]:
 			cubes.append([Vector3((x + 0.5) * t, ArenaMode.BAND_H * 0.5, (y + 0.5) * t), 1.0])
 			cubes.append([Vector3((x + 0.5) * t, ArenaMode.BAND_H * 1.5, (y + 0.5) * t), 1.1])
-	var mmi := _voxel_multimesh(cubes.size(), Vector3(t, ArenaMode.BAND_H, t), mat)
+	if masonry != null:
+		cubes.clear()
+	var mmi := _voxel_multimesh(maxi(cubes.size(), 0), Vector3(t, ArenaMode.BAND_H, t), mat)
 	for i in range(cubes.size()):
 		mmi.multimesh.set_instance_transform(i, Transform3D(Basis(), cubes[i][0]))
 		mmi.multimesh.set_instance_color(i, _tint(cubes[i][1], 0.04))
 	add_child(mmi)
 	# Südkante flach (verdeckt nichts)
-	var south := _voxel_multimesh(grid.width + 2, Vector3(t, 10.0, t), mat)
+	var south := _voxel_multimesh(0 if masonry != null else grid.width + 2, Vector3(t, 10.0, t), mat)
 	for x in range(-1, grid.width + 1):
+		if masonry != null:
+			break
 		south.multimesh.set_instance_transform(x + 1, Transform3D(Basis(), Vector3((x + 0.5) * t, 5.0, (grid.height + 0.5) * t)))
 		south.multimesh.set_instance_color(x + 1, _tint(1.0, 0.04))
 	add_child(south)
