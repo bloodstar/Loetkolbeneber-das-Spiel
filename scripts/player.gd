@@ -6627,6 +6627,11 @@ func heal(amount: float) -> void:
 	# Spore-Evolution "Verwesung" blockiert jede Heilung.
 	if heal_block_timer > 0.0:
 		return
+	# Tot oder am Boden (Martyrium lädt, Unsterblichkeit): keine Heilung.
+	# Sonst hat der Eber beim Explodieren wieder HP > 0, zählt in main.gd
+	# als lebend und die Runde endet nie (Heilzone + Martyrium, 2026-12-17).
+	if is_dead or (current_health <= 0.0 and (martyr_timer > 0.0 or revive_timer > 0.0)):
+		return
 	var before := current_health
 	current_health = minf(current_health + amount, max_health)
 	var healed := current_health - before
@@ -7442,6 +7447,7 @@ func _die() -> void:
 	if is_dead:
 		return
 	is_dead = true
+	current_health = 0.0
 	vampire_orbs = 0
 	_end_time_stop()
 	# Seuche: Vergiftete platzen beim Tod zu einer Giftwolke.
