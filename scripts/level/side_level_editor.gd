@@ -102,7 +102,8 @@ const FIELDS := {
 	"pipes": [[0, "Eingang x", "i", -2, 200, 1], [1, "Eingang Reihe", "i", -2, 200, 1], [2, "Ausgang x", "i", -2, 200, 1], [3, "Ausgang Reihe", "i", -2, 200, 1]],
 	"ground_gaps": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1]],
 	"houses": [[0, "Wand links x", "i", -2, 200, 1], [1, "Wand rechts x", "i", -2, 200, 1], [2, "Bodenreihe", "i", -2, 200, 1]],
-	"pyramids": [[0, "Mitte x", "f", -2, 200, 0.5], [1, "Unterkante", "f", -2, 200, 0.5], [2, "Spitze", "f", -2, 200, 0.5], [3, "halbe Breite", "f", 2, 40, 0.5]],
+	"pyramids": [[0, "Mitte x", "f", -2, 200, 0.5], [1, "Unterkante", "f", -2, 200, 0.5], [2, "Spitze", "f", -2, 200, 0.5], [3, "halbe Breite", "f", 2, 40, 0.5],
+		[4, "Spitze halbe Breite", "f", 0.5, 20, 0.5], [5, "Spitze Einweg-Steg", "b", 0, 1, 1]],
 	"stairs": [[0, "x Anfang", "i", -2, 200, 1], [1, "x Ende", "i", -2, 200, 1], [2, "Höhe links", "i", 0, 20, 1], [3, "Höhe rechts", "i", 0, 20, 1]],
 	"seesaws": [[0, "Mitte x", "f", -2, 200, 0.5], [1, "Reihe", "i", -2, 200, 1], [2, "Breite", "i", 2, 30, 1]],
 	"chains": [[0, "Mitte x", "f", -2, 200, 0.5], [1, "Ankerreihe", "i", -2, 200, 1], [2, "Kettenlänge", "i", 1, 20, 1], [3, "Breite", "i", 1, 20, 1]],
@@ -1020,7 +1021,7 @@ func _template(kind: String, c: Vector2i) -> Array:
 		"movers": return [c.x, c.y, 4, 6.0, 0.0, 6.0, 0.0]
 		"rotators": return [x + 0.5, y + 0.5, 4.0, 4.0, 8.0, 0.0, 1, "bar"]
 		"houses": return [c.x, c.x + 11, c.y]
-		"pyramids": return [x + 0.5, y + 1.0, y - 7.0, 8.0]
+		"pyramids": return [x + 0.5, y + 1.0, y - 7.0, 8.0, 1.0, 0]
 		"stairs": return [c.x, c.x + 3, 1, 4]
 		"crate_chains": return [x, y, x + 8.0, y, [1.0, 1.0, 1.0], 1.06]
 		"chain_grids": return [[x, x + 4.0, x + 8.0], [y, y + 3.5], 1.3]
