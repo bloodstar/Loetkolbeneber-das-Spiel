@@ -365,6 +365,7 @@ const VOXEL_BOAR_SCRIPT_PATH: String = "res://scripts/voxel/voxel_boar.gd"
 
 # Slot, dessen Held gerade groß angezeigt und im Raster bearbeitet wird.
 var _hero_edit_slot: int = 1
+var _own_slot_preselected: bool = false
 # Held unter der Maus im Raster ("" = keiner); wird nur angezeigt, nicht gewählt.
 var _hero_hover_id: String = ""
 var hero_grid: GridContainer = null
@@ -932,6 +933,25 @@ func _refresh_slot_visibility() -> void:
 		section.visible = i <= Global.player_count
 	if _hero_edit_slot > Global.player_count or _hero_edit_slot < 1:
 		_hero_edit_slot = _default_hero_edit_slot()
+	_preselect_own_slot()
+
+# Online-Client: Die Lobby steht oft schon, bevor der Host den Slot zuteilt bzw.
+# die Spielerzahl schickt; bis dahin ist Slot 1 (der Host) ausgewählt. Sobald der
+# eigene Slot gültig ist, einmalig ihn auswählen, damit man direkt den eigenen
+# Helden wählen kann. Danach bleibt die Auswahl beim Spieler.
+func _preselect_own_slot() -> void:
+	if _own_slot_preselected or not NetworkManager.is_client or Global.is_spectator:
+		return
+	var local := Global.local_player_index
+	if local < 1 or local > Global.player_count:
+		return
+	_own_slot_preselected = true
+	if _hero_edit_slot == local:
+		return
+	_hero_edit_slot = local
+	_hero_hover_id = ""
+	if hero_picker_heading != null:
+		_refresh_hero_controls()
 
 func _refresh_hero_controls() -> void:
 	var can := Global.can_choose_hero(_hero_edit_slot)
@@ -1386,6 +1406,7 @@ func _on_slot_assigned(slot: int) -> void:
 	# Nach dem Beitritt das gespeicherte Profil einmalig an den Host senden,
 	# damit der eigene Charakter sofort für alle sichtbar ist.
 	if slot >= 1 and NetworkManager.is_client and slot == Global.local_player_index:
+		_preselect_own_slot()
 		var look := Global.get_pig_appearance(slot)
 		NetworkManager.request_player_name(Global.get_custom_player_name(slot))
 		NetworkManager.request_melee_weapon(Global.get_melee_weapon(slot))
