@@ -6822,6 +6822,9 @@ func is_concealed_from(viewer) -> bool:
 		return false
 	if viewer == self:
 		return false
+	# Schütze kann schon tot und freigegeben sein (Kugel fliegt weiter).
+	if viewer == null or not is_instance_valid(viewer):
+		return true
 	if viewer is Player:
 		if viewer.team_id == team_id:
 			return false
