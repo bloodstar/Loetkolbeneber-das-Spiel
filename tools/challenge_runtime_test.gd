@@ -88,6 +88,16 @@ func _run(arg: String, seed: int) -> void:
 			_check(d.zone_center != Vector2.INF, "Zone gesetzt bei %s" % str(d.zone_center))
 		"lava":
 			_check(d.flag_pos != Vector2.INF, "Flagge gesetzt bei %s" % str(d.flag_pos))
+			var ys: Array = []
+			var top_y := INF
+			for c in d.level._solid_cells.keys():
+				if c.y > 1 and d.level._is_open_platform_top(c):
+					top_y = minf(top_y, float(c.y) * LevelGenerator.TILE_SIZE - 30.0)
+			for p in main.players:
+				if is_instance_valid(p):
+					ys.append(snappedf(p.global_position.y, 1.0))
+			_check(ys.size() == 4 and ys.min() == ys.max(), "alle starten auf gleicher Höhe %s" % str(ys))
+			_check(absf(d.flag_pos.y - top_y) <= 1.0, "Flagge ganz oben (y %.0f, Gipfel %.0f)" % [d.flag_pos.y, top_y])
 	# Countdown überspringen.
 	main.countdown_remaining = 0.01
 	await _wait(0.2)
