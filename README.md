@@ -104,7 +104,7 @@ Es gibt **10 Klassen**. Jede hat eigene Werte, ein Passiv, eine aktive Fähigkei
 | **Phantom** | **Schattenschritt**: Dash, danach 0,8 s unsichtbar | **Köder**: Doppelgänger (40 HP, 3,5 s) läuft weiter, Phantom ist 1,5 s unsichtbar. Bots, Türme und Zielsuche nehmen den Köder ins Visier | **Nachtjagd** (28 s): 6 s unsichtbar und +30 % Tempo, Angriffe lassen nur kurz aufflackern, der erste Treffer macht doppelten Schaden |
 | **Ignis** | **Nachbrenner**: Dash mit Feuerspur | **Rocket Leap**: explosiver Sprung (unverändert) | **Meteorschauer** (28 s, gezielt bis 460 px): nach 0,8 s Warnung schlagen 5 Meteore nebeneinander ein (je Radius 72 px, bis 22 Schaden) und hinterlassen 3 s Feuer |
 | **Spore** | **Sporenstoß**: Dash, am Start bleibt eine Giftwolke | **Giftpilz** (gezielt bis 230 px): Falle am Boden, nach 0,6 s scharf. Platzt bei Gegnern in 55 px oder bei Kugeltreffern zu einer Giftwolke (75 px, 3,5 s, 11 Schaden/s). Höchstens 3 Pilze | **Seuchennebel** (30 s): 6 s lang wandert ein Giftnebel (Radius 260 px) mit Spore, vergiftet und bremst Gegner, Spore heilt 8 HP/s |
-| **Nova** | **Phasengleiten**: 0,6 s frei lenkbar schweben, unverwundbar | **Gravitationsstoß**: Kegel (80°, 175 px) stößt Gegner weg und lenkt Kugeln ab. Nach unten gezielt schleudert er Nova hoch | **Singularität** (25 s, gezielt): Kern zieht Gegner im Radius 300 px heran und implodiert nach 2,6 s (Radius 170 px, 38 Schaden) |
+| **Nova** | **Phasengleiten**: 0,6 s frei lenkbar schweben, unverwundbar | **Gravitationsstoß**: Kegel (80°, 175 px) macht 15 Schaden, stößt Gegner weg und lenkt Kugeln ab. Nach unten gezielt schleudert er Nova hoch | **Singularität** (25 s, gezielt): Kern zieht Gegner im Radius 300 px heran und implodiert nach 2,6 s (Radius 170 px, 38 Schaden) |
 | **Klinge** | **Durchstoß**: Dash durch Gegner hindurch, trifft jeden einmal (70 % Schwertschaden). Ein Treffer halbiert die Dash-Abklingzeit | **Klingenbumerang**: Schwert fliegt 280 px und zurück, trifft hin und zurück. Solange es fliegt, kein Hieb | **Klingensturm** (24 s): 3 s lang frei beweglicher Wirbel (145 px), alle 0,3 s Schaden, großer Schlusswirbel, schlägt Kugeln zurück |
 | **Bastion** | **Rammbock**: nicht unverwundbar, Kugeln von vorn prallen ab, Gegner nehmen 25 Schaden, werden mitgeschoben und am Ende weggestoßen | **Magnethaken**: Haken bis 440 px, betäubt den ersten Gegner kurz und zieht ihn heran. Trifft alles, dessen Körper die Kette streift (große Eber leichter) | **Festung** (32 s): 5 s Kuppel (140 px), gegnerische Kugeln prallen von außen ab, innen heilen Bastion und Verbündete |
 | **Druide** | **Rankenschwung**: Ranke bis 220 px zieht den Druiden an Wände und Decken. Ohne Halt normaler Dash | **Wurzelwall** (unverändert) | **Urkeiler** (35 s): 7 s riesiger Keiler, +60 % Leben, Hammer-Nahkampf, der Dash wird zum Ansturm (schleudert weg, bricht Kisten) |
@@ -140,7 +140,7 @@ Fernkämpfer schießen mit einem **Lötkolben**. Basis-Schaden pro Schuss ist **
 | Ignis | 3 | 0,22 s | 1,2 s |
 | Volt | 4 | 0,17 s | 1,4 s |
 | Spore | 3 | 0,28 s | 1,05 s |
-| Nova | 3 | 0,25 s | 1,35 s |
+| Nova | 3 | 0,30 s | 1,35 s |
 | Druide | 3 | 0,24 s | 1,2 s |
 
 Die HP-Werte gelten bei **Basis-HP-Faktor 100 %**. In der Lobby lässt sich der Faktor von 50–300 % einstellen, die Unterschiede zwischen den Klassen bleiben dabei erhalten.
