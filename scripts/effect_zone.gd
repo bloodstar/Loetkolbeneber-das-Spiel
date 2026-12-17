@@ -196,7 +196,7 @@ func _deal_zone_damage(target) -> void:
 		owner_player.dealing_ability_damage = false
 
 # --- Auffrischen statt Stapeln ---
-# Feuer, Eis und Giftwolke desselben Spielers stapeln sich nicht an einer
+# Feuer, Eis, Giftwolke und Blitzfeld (Blitz-Orb) desselben Spielers stapeln sich nicht an einer
 # Stelle: Eine neue Fläche nahe einer bestehenden frischt diese auf (Dauer,
 # Größe, Werte), statt eine weitere Zone zu erzeugen. Spart Zonen-Nodes,
 # Zeichenaufrufe und Ticks. Am Schaden ändert das praktisch nichts: Brand,
@@ -206,7 +206,7 @@ func _deal_zone_damage(target) -> void:
 const MERGE_DIST_FRAC: float = 0.5
 
 static func is_merge_kind(k: int) -> bool:
-	return k == Kind.FIRE or k == Kind.ICE or k == Kind.POISON
+	return k == Kind.FIRE or k == Kind.ICE or k == Kind.POISON or k == Kind.LIGHTNING
 
 # Host: bestehende Zone, die eine neue Fläche an pos auffrischen kann, sonst null.
 static func find_merge_target(tree: SceneTree, k: int, pos: Vector2, new_radius: float,
@@ -258,6 +258,7 @@ func refresh_host(new_radius: float, new_duration: float, params: Dictionary) ->
 	burn_stacks = maxi(burn_stacks, int(params.get("burn_stacks", 3)))
 	burn_damage = maxf(burn_damage, float(params.get("burn_damage", 5.0)))
 	freeze_duration = maxf(freeze_duration, float(params.get("freeze_duration", 1.2)))
+	stun_duration = maxf(stun_duration, float(params.get("stun_duration", 0.25)))
 	also_burn = also_burn or bool(params.get("also_burn", false))
 	var data := {"kind": int(kind), "pos": global_position, "radius": radius, "rest": remaining(),
 			"also_burn": also_burn}

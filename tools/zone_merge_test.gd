@@ -38,7 +38,7 @@ func _ready() -> void:
 		p.current_health = 100000.0
 	await get_tree().physics_frame
 
-	for k in [EffectZone.Kind.POISON, EffectZone.Kind.ICE, EffectZone.Kind.FIRE]:
+	for k in [EffectZone.Kind.POISON, EffectZone.Kind.ICE, EffectZone.Kind.FIRE, EffectZone.Kind.LIGHTNING]:
 		var base := p1.global_position + Vector2(0, -20)
 		var before := _zones(k).size()
 		p1.spawn_effect_zone(k, base, 50.0, 2.0, {})
@@ -72,11 +72,11 @@ func _ready() -> void:
 			zz.queue_free()
 		await get_tree().physics_frame
 
-	# Blitz stapelt weiter (direkter Schaden je Zone).
+	# Blitz-Orb: Einschläge an gleicher Stelle frischen ein Feld auf.
 	var lb := _zones(EffectZone.Kind.LIGHTNING).size()
-	p1.spawn_effect_zone(EffectZone.Kind.LIGHTNING, p1.global_position, 50.0, 2.0, {})
-	p1.spawn_effect_zone(EffectZone.Kind.LIGHTNING, p1.global_position, 50.0, 2.0, {})
-	_check(_zones(EffectZone.Kind.LIGHTNING).size() == lb + 2, "Blitz unverändert")
+	for i in 6:
+		p1.spawn_lightning_zone(p1.global_position + Vector2(i * 3, 0))
+	_check(_zones(EffectZone.Kind.LIGHTNING).size() == lb + 1, "Blitz-Orb: 6 Einschläge = 1 Feld")
 
 	# Client-Seite: Replik per Daten auffrischen.
 	var rep := EffectZone.new()
