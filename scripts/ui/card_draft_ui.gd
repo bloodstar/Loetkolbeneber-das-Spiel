@@ -1548,32 +1548,54 @@ func _bot_card_score(card: CardData, rarity_rank: Dictionary) -> int:
 	if not card.element.is_empty():
 		var bias := 30 if card.element_pure else (20 if not Global.get_player_elements(current_drafter).is_empty() else 0)
 		return bias + randi_range(0, 30)
-	# Seltenheit heißt nicht stärker (Jochen 2026-12-07): Bots wählen nach
-	# Passung zum eigenen Build, die Seltenheit gibt nur einen kleinen Ausschlag.
-	var score := int(rarity_rank.get(card.rarity, 0)) * 2 + randi_range(0, 20)
+	# Seltenheit heißt nicht stärker (Jochen 2026-12-07), gibt aber einen
+	# spürbaren Ausschlag. Der Zufall ist nur noch ein kleiner Gleichstandsbrecher,
+	# damit der Bot einem erkennbaren Build-Plan folgt (Jochen 2026-12-17).
+	var score := int(rarity_rank.get(card.rarity, 0)) * BOT_RARITY_WEIGHT + randi_range(0, BOT_SCORE_NOISE)
 	# Der Bot baut vorhandene Talentbäume bevorzugt weiter aus.
 	if not card.parent_card_id.is_empty():
 		score += 18
 	score += _bot_build_fit(card)
 	return score
 
-## Gemeinsame Unter-Tags mit den eigenen Karten, je 6 Punkte, höchstens 24.
+const BOT_RARITY_WEIGHT := 3
+const BOT_SCORE_NOISE := 8
+const BOT_PLAN_POOL_BONUS := 12
+
+## Build-Plan des Bots: Schwerpunkt-Pool plus gewichtete Unter-Tags.
+## Der Schwerpunkt ist der Pool mit den meisten eigenen Karten; ohne Karten
+## Nahkampf für Nahkämpfer, sonst Offensive. Jeder Unter-Tag zählt so oft,
+## wie eigene Karten ihn tragen (je 4 Punkte, höchstens 3x pro Tag, gesamt max. 30).
 func _bot_build_fit(card: CardData) -> int:
-	var tags: Array[String] = card.sub_tags
-	if tags.is_empty():
-		return 0
-	var owned_tags: Dictionary = {}
+	var tag_counts: Dictionary = {}
+	var pool_counts: Dictionary = {}
 	for value in Global.get_player_cards(current_drafter):
 		var owned := value as CardData
 		if owned == null:
 			continue
+		if not owned.pool.is_empty():
+			pool_counts[owned.pool] = int(pool_counts.get(owned.pool, 0)) + 1
 		for t in owned.sub_tags:
-			owned_tags[t] = true
+			tag_counts[t] = int(tag_counts.get(t, 0)) + 1
 	var fit := 0
-	for t in tags:
-		if owned_tags.has(t):
-			fit += 6
-	return mini(fit, 24)
+	if not card.pool.is_empty() and card.pool == _bot_plan_pool(pool_counts):
+		fit += BOT_PLAN_POOL_BONUS
+	var tag_fit := 0
+	for t in card.sub_tags:
+		tag_fit += 4 * mini(int(tag_counts.get(t, 0)), 3)
+	return fit + mini(tag_fit, 30)
+
+func _bot_plan_pool(pool_counts: Dictionary) -> String:
+	var best := ""
+	var best_count := 0
+	for p in pool_counts:
+		if int(pool_counts[p]) > best_count:
+			best = str(p)
+			best_count = int(pool_counts[p])
+	if not best.is_empty():
+		return best
+	var hero: HeroData = Global.get_hero(Global.get_player_hero_id(current_drafter))
+	return "Nahkampf" if hero != null and hero.is_melee() else "Offensive"
 
 # Bot im Gamble: Er sieht die Seltenheit der Rückseiten und dreht weiter, solange
 # rechts noch eine Karte liegt, deren Seltenheit mehr verspricht als die offene.
