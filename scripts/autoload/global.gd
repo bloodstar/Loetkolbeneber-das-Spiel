@@ -775,18 +775,18 @@ func _setup_heroes() -> void:
 	nova.dash_desc = "Schwebt kurz frei lenkbar durch die Luft."
 	nova.ult_name = "Singularität"
 	nova.ult_desc = "Ein großer Gravitationskern am Zielpunkt zieht alle Gegner heran und implodiert am Ende!"
-	nova.ult_cooldown = 30.0
+	nova.ult_cooldown = 25.0
 	nova.base_hp = 95
 	nova.base_shield = 10
 	nova.base_speed = 290.0
 	nova.base_jump_force = -540.0
 	nova.base_ammo = 3
-	nova.base_fire_rate_cooldown = 0.30
+	nova.base_fire_rate_cooldown = 0.25
 	nova.base_reload_time = 1.35
 	nova.color_tint = Color(0.6, 0.4, 1.0)
 	nova.sprite_tile_name = "tile_0003.png"
-	nova.version = 4 # Phasengleiten, Singularität als Ulti
-	nova.ability_version = 3 # Gravitationsstoß statt Singularität
+	nova.version = 5 # 5: Feuerintervall 0,30 -> 0,25 s (Balance-Check 2026-12-17); 4: Phasengleiten, Singularität als Ulti
+	nova.ability_version = 4 # 4: Ulti-Abklingzeit 30 -> 25 s (Balance-Check 2026-12-17); 3: Gravitationsstoß statt Singularität
 	heroes["nova"] = nova
 
 	# 5. Klinge – Klingentänzer

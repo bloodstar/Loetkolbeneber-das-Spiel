@@ -172,12 +172,11 @@ func _init_database() -> void:
 	var c7 = CardData.new()
 	c7.id = "homing_rounds"
 	c7.title = "Homing Micro-Seekers"
-	c7.description = "Kugeln suchen sich nahe Gegner!\n+Zielsuche, -10% Schaden."
+	c7.description = "Kugeln suchen sich nahe Gegner!\n+Zielsuche."
 	c7.rarity = "Rare"
 	c7.color = Color(0.5, 0.3, 0.9)
 	c7.homing_strength_add = 0.45
-	c7.damage_mult = 0.90
-	c7.version = 2 # Lenkung jetzt entfernungsabhängig (nah stark, fern schwach)
+	c7.version = 3 # v3: ohne -10 % Schaden, Balance-Check 2026-12-17 (v2: Lenkung entfernungsabhängig)
 	_register(c7)
 
 	# 8. Shotgun Spread
@@ -646,19 +645,21 @@ func _init_database() -> void:
 	var n26 = CardData.new()
 	n26.id = "windlaeufer"
 	n26.title = "Windläufer"
-	n26.description = "Deutlich schneller.\n+25% Tempo."
+	n26.description = "Deutlich schneller.\n+32% Tempo."
 	n26.rarity = "Rare"
 	n26.color = Color(0.30, 0.90, 0.80)
-	n26.move_speed_mult = 1.25
+	n26.version = 2 # v2: +32 % statt +25 % Tempo, Balance-Check 2026-12-17
+	n26.move_speed_mult = 1.32
 	_register(n26)
 
 	var n27 = CardData.new()
 	n27.id = "blitzfuesse"
 	n27.title = "Blitzfüße"
-	n27.description = "Maximale Mobilität.\n+35% Tempo, -10% Max HP."
+	n27.description = "Maximale Mobilität.\n+42% Tempo, -10% Max HP."
 	n27.rarity = "Rare"
 	n27.color = Color(0.20, 0.80, 1.00)
-	n27.move_speed_mult = 1.35
+	n27.version = 2 # v2: +42 % statt +35 % Tempo, Balance-Check 2026-12-17
+	n27.move_speed_mult = 1.42
 	n27.max_hp_mult = 0.90
 	_register(n27)
 
@@ -1207,12 +1208,12 @@ func _init_database() -> void:
 	# --- Common ---
 	var bc1 = CardData.new()
 	bc1.id = "zaeher_kern"
-	bc1.version = 2 # Max-HP/Schild-Bonus verdoppelt
+	bc1.version = 3 # v3: +18 % statt +24 % Max HP, Balance-Check 2026-12-17
 	bc1.title = "Zäher Kern"
-	bc1.description = "Robuster Körperbau.\n+24% Max HP."
+	bc1.description = "Robuster Körperbau.\n+18% Max HP."
 	bc1.rarity = "Common"
 	bc1.color = Color(0.30, 0.80, 0.42)
-	bc1.max_hp_mult = 1.24
+	bc1.max_hp_mult = 1.18
 	_register(bc1)
 
 	var bc2 = CardData.new()
@@ -1247,10 +1248,12 @@ func _init_database() -> void:
 	var bc5 = CardData.new()
 	bc5.id = "grosses_magazin"
 	bc5.title = "Großes Magazin"
-	bc5.description = "Mehr Munition.\n+1 Munition."
+	bc5.description = "Mehr Munition, schneller nachgeladen.\n+1 Munition, +10% Nachladegeschwindigkeit."
 	bc5.rarity = "Common"
 	bc5.color = Color(0.90, 0.75, 0.30)
+	bc5.version = 2 # v2: zusätzlich +10 % Nachladegeschwindigkeit, Balance-Check 2026-12-17
 	bc5.max_ammo_add = 1
+	bc5.reload_speed_mult = 1.10
 	_register(bc5)
 
 	var bc9 = CardData.new()
@@ -3363,14 +3366,14 @@ func _init_database() -> void:
 	# und einen Reflexionszweig (B). Jede Seltenheit ist im Baum vertreten.
 	var tk1 = CardData.new()
 	tk1.id = "tankplatte"
-	tk1.version = 2 # Max-HP/Schild-Bonus verdoppelt
+	tk1.version = 3 # v3: +40 statt +60 Max HP, Balance-Check 2026-12-17
 	tk1.title = "Tankplatte"
-	tk1.description = "Mehr Leben und eine erste Panzerung.\n+60 Max HP, +5% Rüstung."
+	tk1.description = "Mehr Leben und eine erste Panzerung.\n+40 Max HP, +5% Rüstung."
 	tk1.rarity = "Common"
 	tk1.pool = "Defensive"
 	tk1.color = Color(0.45, 0.72, 0.55)
 	tk1.family_id = "tank_panzerung"
-	tk1.max_hp_flat = 60
+	tk1.max_hp_flat = 40
 	tk1.armor_percent_add = 0.05
 	_register(tk1)
 
@@ -3390,15 +3393,15 @@ func _init_database() -> void:
 
 	var tk3 = CardData.new()
 	tk3.id = "tank_dornenhaut"
-	tk3.version = 2 # Max-HP/Schild-Bonus verdoppelt
+	tk3.version = 3 # v3: +35 statt +50 Max HP, Balance-Check 2026-12-17
 	tk3.title = "Dornenhaut"
-	tk3.description = "Gepanzerte Stacheln werfen Schaden zurück.\n+50 Max HP, +8% Rüstung, 8% Schadensreflexion."
+	tk3.description = "Gepanzerte Stacheln werfen Schaden zurück.\n+35 Max HP, +8% Rüstung, 8% Schadensreflexion."
 	tk3.rarity = "Uncommon"
 	tk3.color = Color(0.55, 0.65, 0.35)
 	tk3.family_id = "tank_panzerung"
 	tk3.parent_card_id = "tankplatte"
 	tk3.evolution_branch = "B"
-	tk3.max_hp_flat = 50
+	tk3.max_hp_flat = 35
 	tk3.armor_percent_add = 0.08
 	tk3.damage_reflect_percent_add = 0.08
 	_register(tk3)
@@ -4862,7 +4865,7 @@ func _unit_rarity(cards: Array) -> String:
 const BASIC_UPGRADES: Array = [
 	# Offensive / Schuss
 	["quick_draw", "Quick Draw II", "Noch schnellerer Abzug.\n+45% Feuerrate, +2 Munition.", {"fire_rate_mult": 0.55, "max_ammo_add": 2}],
-	["homing_rounds", "Homing Micro-Seekers II", "Noch zielstrebigere Kugeln.\n+50% stärkere Zielsuche, -10% Schaden.", {"homing_strength_add": 0.675, "damage_mult": 0.90}],
+	["homing_rounds", "Homing Micro-Seekers II", "Noch zielstrebigere Kugeln.\n+50% stärkere Zielsuche.", {"homing_strength_add": 0.675, "version": 2}],
 	["shotgun_spread", "Buckshot Burst II", "Noch mehr Schrot im Fächer.\n+3 Projektile, -35% Schaden.", {"multishot_add": 3, "spread_angle_deg": 24.0, "damage_mult": 0.65}],
 	["cluster_bomb", "Cluster Warhead II", "Größere Explosionen.\n+75px Explosionsradius.", {"explosion_radius_add": 75.0}],
 	["toxic_spores", "Toxic Spores II", "Dichtere Sporen.\n+5 Giftstapel.", {"poison_stacks_add": 5}],
@@ -4877,7 +4880,7 @@ const BASIC_UPGRADES: Array = [
 	["taktisches_magazin", "Taktisches Magazin II", "Perfekter Handgriff.\n+83% Nachladegeschwindigkeit, -10% Feuerrate.", {"reload_speed_mult": 1.83, "fire_rate_mult": 1.10}],
 	["turm_panzerung", "Turm-Panzerung II", "Turm-Karte: Deine Türme erhalten +113 Leben.", {"tower_max_health_add": 113}],
 	["turm_schnellfeuer", "Schnellfeuer-Geschütz II", "Turm-Karte: Deine Türme feuern noch einmal deutlich schneller (Intervall -30%).", {"tower_fire_rate_mult": 0.70}],
-	["grosses_magazin", "Großes Magazin II", "Noch mehr Munition.\n+2 Munition.", {"max_ammo_add": 2}],
+	["grosses_magazin", "Großes Magazin II", "Noch mehr Munition.\n+2 Munition, +15% Nachladegeschwindigkeit.", {"max_ammo_add": 2, "reload_speed_mult": 1.15, "version": 2}],
 	["grobkaliber", "Grobkaliber II", "Noch größere Projektile.\n+23% Projektilgröße.", {"bullet_size_mult": 1.23}],
 	["frostartig", "Frostartig II", "Spürbare Verlangsamung.\n+0,6s Einfrierdauer.", {"freeze_duration_add": 0.6}],
 	["giftkapsel", "Giftkapsel II", "Stärkeres Gift.\n+2 Giftstapel, +15% Giftschaden.", {"poison_stacks_add": 2, "poison_damage_mult": 1.15}],
@@ -4922,8 +4925,8 @@ const BASIC_UPGRADES: Array = [
 	# Bewegung
 	["sonic_dash", "Sonic Dash II", "Doppelter Überschallknall.\nWen dein Dash berührt, ist 0,9s betäubt.\n-45% Dash-Abklingzeit", {"dash_cooldown_mult": 0.55, "dash_stun_add": 0.9}],
 	["leichtfuessig", "Leichtfüßig II", "Noch leichter und flinker.\n+8% Tempo, -15% Schwerkraft.", {"move_speed_mult": 1.08, "gravity_mult": 0.85}],
-	["windlaeufer", "Windläufer II", "Rasend schnell.\n+38% Tempo.", {"move_speed_mult": 1.38}],
-	["blitzfuesse", "Blitzfüße II", "Kaum noch zu sehen.\n+53% Tempo, -10% Max HP.", {"move_speed_mult": 1.53, "max_hp_mult": 0.90}],
+	["windlaeufer", "Windläufer II", "Rasend schnell.\n+48% Tempo.", {"move_speed_mult": 1.48, "version": 2}],
+	["blitzfuesse", "Blitzfüße II", "Kaum noch zu sehen.\n+63% Tempo, -10% Max HP.", {"move_speed_mult": 1.63, "max_hp_mult": 0.90, "version": 2}],
 	["ausweichrolle", "Ausweichrolle II", "Noch schneller wieder bereit.\n-22% Dash-Abklingzeit, +9% Tempo.", {"dash_cooldown_mult": 0.78, "move_speed_mult": 1.09}],
 	["federgewicht", "Federgewicht II", "Noch leichter und schneller.\n+12% Tempo, -7% Größe.", {"move_speed_mult": 1.12, "body_size_mult": 0.93}],
 	["windschatten", "Windschatten II", "Noch schneller laufen und dash-en.\n+30% Tempo, -30% Dash-Abklingzeit.", {"move_speed_mult": 1.30, "dash_cooldown_mult": 0.70}],

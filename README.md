@@ -104,7 +104,7 @@ Es gibt **10 Klassen**. Jede hat eigene Werte, ein Passiv, eine aktive Fähigkei
 | **Phantom** | **Schattenschritt**: Dash, danach 0,8 s unsichtbar | **Köder**: Doppelgänger (40 HP, 3,5 s) läuft weiter, Phantom ist 1,5 s unsichtbar. Bots, Türme und Zielsuche nehmen den Köder ins Visier | **Nachtjagd** (28 s): 6 s unsichtbar und +30 % Tempo, Angriffe lassen nur kurz aufflackern, der erste Treffer macht doppelten Schaden |
 | **Ignis** | **Nachbrenner**: Dash mit Feuerspur | **Rocket Leap**: explosiver Sprung (unverändert) | **Meteorschauer** (28 s, gezielt bis 460 px): nach 0,8 s Warnung schlagen 5 Meteore nebeneinander ein (je Radius 72 px, bis 22 Schaden) und hinterlassen 3 s Feuer |
 | **Spore** | **Sporenstoß**: Dash, am Start bleibt eine Giftwolke | **Giftpilz** (gezielt bis 230 px): Falle am Boden, nach 0,6 s scharf. Platzt bei Gegnern in 55 px oder bei Kugeltreffern zu einer Giftwolke (75 px, 3,5 s, 11 Schaden/s). Höchstens 3 Pilze | **Seuchennebel** (30 s): 6 s lang wandert ein Giftnebel (Radius 260 px) mit Spore, vergiftet und bremst Gegner, Spore heilt 8 HP/s |
-| **Nova** | **Phasengleiten**: 0,6 s frei lenkbar schweben, unverwundbar | **Gravitationsstoß**: Kegel (80°, 175 px) stößt Gegner weg und lenkt Kugeln ab. Nach unten gezielt schleudert er Nova hoch | **Singularität** (30 s, gezielt): Kern zieht Gegner im Radius 300 px heran und implodiert nach 2,6 s (Radius 170 px, 38 Schaden) |
+| **Nova** | **Phasengleiten**: 0,6 s frei lenkbar schweben, unverwundbar | **Gravitationsstoß**: Kegel (80°, 175 px) stößt Gegner weg und lenkt Kugeln ab. Nach unten gezielt schleudert er Nova hoch | **Singularität** (25 s, gezielt): Kern zieht Gegner im Radius 300 px heran und implodiert nach 2,6 s (Radius 170 px, 38 Schaden) |
 | **Klinge** | **Durchstoß**: Dash durch Gegner hindurch, trifft jeden einmal (70 % Schwertschaden). Ein Treffer halbiert die Dash-Abklingzeit | **Klingenbumerang**: Schwert fliegt 280 px und zurück, trifft hin und zurück. Solange es fliegt, kein Hieb | **Klingensturm** (24 s): 3 s lang frei beweglicher Wirbel (145 px), alle 0,3 s Schaden, großer Schlusswirbel, schlägt Kugeln zurück |
 | **Bastion** | **Rammbock**: nicht unverwundbar, Kugeln von vorn prallen ab, Gegner nehmen 25 Schaden, werden mitgeschoben und am Ende weggestoßen | **Magnethaken**: Haken bis 440 px, betäubt den ersten Gegner kurz und zieht ihn heran. Trifft alles, dessen Körper die Kette streift (große Eber leichter) | **Festung** (32 s): 5 s Kuppel (140 px), gegnerische Kugeln prallen von außen ab, innen heilen Bastion und Verbündete |
 | **Druide** | **Rankenschwung**: Ranke bis 220 px zieht den Druiden an Wände und Decken. Ohne Halt normaler Dash | **Wurzelwall** (unverändert) | **Urkeiler** (35 s): 7 s riesiger Keiler, +60 % Leben, Hammer-Nahkampf, der Dash wird zum Ansturm (schleudert weg, bricht Kisten) |
@@ -140,7 +140,7 @@ Fernkämpfer schießen mit einem **Lötkolben**. Basis-Schaden pro Schuss ist **
 | Ignis | 3 | 0,22 s | 1,2 s |
 | Volt | 4 | 0,17 s | 1,4 s |
 | Spore | 3 | 0,28 s | 1,05 s |
-| Nova | 3 | 0,30 s | 1,35 s |
+| Nova | 3 | 0,25 s | 1,35 s |
 | Druide | 3 | 0,24 s | 1,2 s |
 
 Die HP-Werte gelten bei **Basis-HP-Faktor 100 %**. In der Lobby lässt sich der Faktor von 50–300 % einstellen, die Unterschiede zwischen den Klassen bleiben dabei erhalten.
@@ -513,7 +513,7 @@ Weitere bekannte Karten: **Lebensquell** (Max-HP), **Scharfe Munition** (+20 % S
 | Scharfe Munition (Common, +20 % Schaden) | Wuchtgeschoss (Uncommon, +20 %) | Heavy Bullets (Uncommon, +15 %, +40 % Projektilgröße) |
 | Scharfschütze (Common, +30 % Projektilgeschw.) | Railgun-Munition (Uncommon, +30 %, +8 % Schaden) | Fast Forward (Uncommon, +30 %, +12 % Tempo) |
 | Splittergeschoss (Uncommon, +1 Projektil) | Splitterladung (Rare, +1, enge schnelle Salve) | Leichte Schrotflinte (Rare, +2, breit) |
-| Zäher Kern (Common, +24 % Max HP) | Lebensquell (Uncommon, +20 %) | Schwarzes Herz (Uncommon, +30 %, −6 % Tempo) |
+| Zäher Kern (Common, +18 % Max HP) | Lebensquell (Uncommon, +20 %) | Schwarzes Herz (Uncommon, +30 %, −6 % Tempo) |
 | Regenerationsmodul (Common, +1 HP/s) | Regenerationsserum (Uncommon, +1 HP/s) | Sanitäter (Uncommon, +0,6 HP/s, +30 Max HP) |
 | Blutdurst (Uncommon, +12 % Lebensraub) | Vampiric Leech (Rare, +15 %) | Vampirklinge (Rare, +20 %, −10 % Max HP) |
 | Kompaktkern (Common, −10 % Größe) | Kompakte Statur (Uncommon, −5 %, +8 % Tempo) | Schlanker Körper (Uncommon, −10 %, +10 % Sprungkraft) |
@@ -538,7 +538,7 @@ Max-HP- und Schild-Boni auf Karten wurden verdoppelt, damit man nicht zu schnell
 | Grundkarte | Ausbau | Seltenheit | Wirkung der Stufe II |
 | :--- | :--- | :--- | :--- |
 | Quick Draw | Quick Draw II | Uncommon → Rare | +45% Feuerrate, +2 Munition. |
-| Homing Micro-Seekers | Homing Micro-Seekers II | Rare → Epic | +50% stärkere Zielsuche, -10% Schaden. |
+| Homing Micro-Seekers | Homing Micro-Seekers II | Rare → Epic | +50% stärkere Zielsuche. |
 | Buckshot Burst | Buckshot Burst II | Rare → Epic | +3 Projektile, -35% Schaden. |
 | Cluster Warhead | Cluster Warhead II | Rare → Epic | +75px Explosionsradius. |
 | Toxic Spores | Toxic Spores II | Rare → Epic | +5 Giftstapel. |
@@ -553,7 +553,7 @@ Max-HP- und Schild-Boni auf Karten wurden verdoppelt, damit man nicht zu schnell
 | Taktisches Magazin | Taktisches Magazin II | Uncommon → Rare | +83% Nachladegeschwindigkeit, -10% Feuerrate. |
 | Turm-Panzerung | Turm-Panzerung II | Rare → Epic | Turm-Karte: Deine Türme erhalten +113 Leben. |
 | Schnellfeuer-Geschütz | Schnellfeuer-Geschütz II | Rare → Epic | Turm-Karte: Deine Türme feuern noch einmal deutlich schneller (Intervall -30%). |
-| Großes Magazin | Großes Magazin II | Common → Uncommon | +2 Munition. |
+| Großes Magazin | Großes Magazin II | Common → Uncommon | +2 Munition, +15% Nachladegeschwindigkeit. |
 | Grobkaliber | Grobkaliber II | Common → Uncommon | +23% Projektilgröße. |
 | Frostartig | Frostartig II | Common → Uncommon | +0,6s Einfrierdauer. |
 | Giftkapsel | Giftkapsel II | Common → Uncommon | +2 Giftstapel, +15% Giftschaden. |
@@ -596,8 +596,8 @@ Max-HP- und Schild-Boni auf Karten wurden verdoppelt, damit man nicht zu schnell
 | Kältepanzer | Kältepanzer II | Uncommon → Rare | +12% Rüstung. Wer dich im Nahkampf trifft, wird 1,5s verlangsamt. |
 | Sonic Dash | Sonic Dash II | Epic → Legendary | Wen dein Dash berührt, ist 0,9s betäubt. -45% Dash-Abklingzeit |
 | Leichtfüßig | Leichtfüßig II | Common → Uncommon | +8% Tempo, -15% Schwerkraft. |
-| Windläufer | Windläufer II | Rare → Epic | +38% Tempo. |
-| Blitzfüße | Blitzfüße II | Rare → Epic | +53% Tempo, -10% Max HP. |
+| Windläufer | Windläufer II | Rare → Epic | +48% Tempo. |
+| Blitzfüße | Blitzfüße II | Rare → Epic | +63% Tempo, -10% Max HP. |
 | Ausweichrolle | Ausweichrolle II | Common → Uncommon | -22% Dash-Abklingzeit, +9% Tempo. |
 | Federgewicht | Federgewicht II | Common → Uncommon | +12% Tempo, -7% Größe. |
 | Windschatten | Windschatten II | Rare → Epic | +30% Tempo, -30% Dash-Abklingzeit. |
