@@ -71,11 +71,12 @@ const DEFS: Dictionary = {
 	"lava": {
 		"name": "Lava-Aufstieg",
 		"goal": "Die Lava steigt ohne Pause! Wer zuerst die Flagge erreicht, gewinnt.",
-		"short": "Im Lavaturm zur Flagge auf halber Höhe klettern. Die Lava hält nicht an, wer stirbt, ist raus.",
+		"short": "Alle starten unten im Lavaturm und klettern zur Flagge ganz oben. Die Lava hält nicht an, wer stirbt, ist raus.",
 		"maps": ["lavaturm"],
 		"time": 75.0,
 		# Flagge auf diesem Anteil der Kletterhöhe (1.0 = Gipfel).
-		"flag_height": 0.5,
+		# Jochen 2026-12-17: Flagge wieder ganz oben.
+		"flag_height": 1.0,
 		"respawn": -1.0,
 		"lava_speed": 26.0,
 		"color": Color(1.0, 0.45, 0.2),
