@@ -769,13 +769,13 @@ func _setup_heroes() -> void:
 	nova.description = "Kontrolliert den Raum und zieht Gegner in ihr Verderben."
 	nova.passive_desc = "Schwerelos: Höchste Sprungkraft (540)"
 	nova.ability_name = "Gravitationsstoß"
-	nova.ability_desc = "Drückt Gegner und Kugeln im Kegel weg. Nach unten gezielt schleudert er dich hoch!"
+	nova.ability_desc = "Trifft Gegner im Kegel, drückt sie und Kugeln weg. Nach unten gezielt schleudert er dich hoch!"
 	nova.ability_cooldown = 6.0
 	nova.dash_name = "Phasengleiten"
 	nova.dash_desc = "Schwebt kurz frei lenkbar durch die Luft."
 	nova.ult_name = "Singularität"
 	nova.ult_desc = "Ein großer Gravitationskern am Zielpunkt zieht alle Gegner heran und implodiert am Ende!"
-	nova.ult_cooldown = 30.0
+	nova.ult_cooldown = 25.0
 	nova.base_hp = 95
 	nova.base_shield = 10
 	nova.base_speed = 290.0
@@ -786,7 +786,7 @@ func _setup_heroes() -> void:
 	nova.color_tint = Color(0.6, 0.4, 1.0)
 	nova.sprite_tile_name = "tile_0003.png"
 	nova.version = 4 # Phasengleiten, Singularität als Ulti
-	nova.ability_version = 3 # Gravitationsstoß statt Singularität
+	nova.ability_version = 4 # 4: Gravitationsstoß 15 Schaden, Ulti 30 -> 25 s (Balance-Check 2026-12-17); 3: Gravitationsstoß statt Singularität
 	heroes["nova"] = nova
 
 	# 5. Klinge – Klingentänzer
@@ -1070,8 +1070,8 @@ func get_hero_ability_details(hero: HeroData) -> String:
 				int(Player.SPORE_SHROOM_CLOUD_DPS), Player.SPORE_SHROOM_MAX,
 			]
 		"nova":
-			return "Kegel von %d° und %d px in Zielrichtung: stößt Gegner stark weg und lenkt gegnerische Kugeln ab. Nach unten gezielt schleudert er dich selbst hoch." % [
-				int(Player.NOVA_PUSH_ANGLE_DEG), int(Player.NOVA_PUSH_RANGE),
+			return "Kegel von %d° und %d px in Zielrichtung: %d Schaden, stößt Gegner stark weg und lenkt gegnerische Kugeln ab. Nach unten gezielt schleudert er dich selbst hoch." % [
+				int(Player.NOVA_PUSH_ANGLE_DEG), int(Player.NOVA_PUSH_RANGE), int(Player.NOVA_PUSH_DAMAGE),
 			]
 		"klinge":
 			return "Wirft das Schwert bis %d px weit, es kehrt danach zu dir zurück. Hin und zurück je %d Schaden. Solange es fliegt, kannst du nicht zuschlagen." % [

@@ -157,6 +157,9 @@ const NOVA_GLIDE_SPEED: float = 330.0
 const NOVA_PUSH_RANGE: float = 175.0
 const NOVA_PUSH_ANGLE_DEG: float = 80.0
 const NOVA_PUSH_KNOCKBACK: float = 700.0
+# Schaden des Gravitationsstoßes je getroffenem Gegner (Balance-Check 2026-12-17:
+# Nova machte mit Fähigkeit und Dash keinen Schaden und gewann am seltensten).
+const NOVA_PUSH_DAMAGE: float = 15.0
 const NOVA_PUSH_SELF_LAUNCH: float = 720.0
 
 # Nova-Ulti "Singularität" (bis zu den Helden-Kits ihre Fähigkeit). Die
@@ -4699,7 +4702,7 @@ func _gravity_push() -> void:
 		if to_p.length() > 14.0 and absf(dir.angle_to(to_p)) > half:
 			continue
 		var push := to_p.normalized() if to_p.length() > 4.0 else dir
-		_ability_hit(p, 0.0, (push + lift).normalized() * NOVA_PUSH_KNOCKBACK)
+		_ability_hit(p, NOVA_PUSH_DAMAGE * ability_damage_mult, (push + lift).normalized() * NOVA_PUSH_KNOCKBACK)
 		# Evolution "Wandschlag": Aufprall an der Wand macht Schaden und betäubt.
 		if wallslam:
 			p.melee_wall_stun_timer = MELEE_WALL_STUN_WINDOW
