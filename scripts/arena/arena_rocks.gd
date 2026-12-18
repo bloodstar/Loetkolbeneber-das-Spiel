@@ -27,19 +27,22 @@ const CHUNK: int = 16         # Voxel je Chunk und Richtung
 const BAND_CODE: float = 1000.0
 
 const MATERIALS := {
+	# Farben bewusst gegen den jeweiligen Boden gesetzt (Kontrast):
+	# Sandstein rötlich auf gelbem Sand, Granit kühl blaugrau auf warmem
+	# Pflaster, Erde braun auf grüner Wiese.
 	"sandstone": {
-		"strata": [Color(0.84, 0.55, 0.3), Color(0.93, 0.72, 0.45), Color(0.68, 0.4, 0.22), Color(0.88, 0.62, 0.36)],
-		"top": Color(0.86, 0.63, 0.4),
-		"dust": Color(0.88, 0.72, 0.52),
+		"strata": [Color(0.76, 0.4, 0.22), Color(0.85, 0.53, 0.32), Color(0.6, 0.3, 0.17), Color(0.79, 0.46, 0.27)],
+		"top": Color(0.78, 0.47, 0.29),
+		"dust": Color(0.85, 0.62, 0.42),
 	},
 	"granite": {
-		"strata": [Color(0.5, 0.5, 0.53), Color(0.58, 0.57, 0.58), Color(0.44, 0.44, 0.48), Color(0.54, 0.52, 0.5)],
-		"top": Color(0.52, 0.52, 0.54),
-		"dust": Color(0.7, 0.7, 0.72),
+		"strata": [Color(0.33, 0.36, 0.41), Color(0.41, 0.44, 0.5), Color(0.27, 0.3, 0.35), Color(0.37, 0.39, 0.45)],
+		"top": Color(0.45, 0.48, 0.54),
+		"dust": Color(0.62, 0.64, 0.68),
 	},
 	"earth": {
-		"strata": [Color(0.46, 0.33, 0.21), Color(0.53, 0.39, 0.25), Color(0.39, 0.28, 0.18), Color(0.5, 0.36, 0.22)],
-		"top": Color(0.42, 0.5, 0.26),
+		"strata": [Color(0.4, 0.27, 0.16), Color(0.48, 0.33, 0.2), Color(0.32, 0.21, 0.13), Color(0.44, 0.3, 0.18)],
+		"top": Color(0.52, 0.39, 0.24),
 		"dust": Color(0.55, 0.44, 0.32),
 	},
 }
