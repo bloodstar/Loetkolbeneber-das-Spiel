@@ -45,6 +45,11 @@ func setup(map_data: Dictionary, grid: ArenaGrid, cam2d: Camera2D) -> void:
 	_build_environment(map_data)
 	_build_floor(map_data, grid)
 	_build_blocks(map_data, grid)
+	if grid.rocks != null and is_instance_valid(grid.rocks):
+		var rv: Node3D = preload("res://scripts/arena/arena_rock_view.gd").new()
+		rv.name = "Rocks"
+		add_child(rv)
+		rv.setup(grid.rocks)
 	if ArenaTextures.pixel_mode():
 		_build_floor_doodads(map_data, grid)
 	if _voxel:
@@ -284,6 +289,9 @@ func _build_voxel_caps(map_data: Dictionary, grid: ArenaGrid) -> void:
 	var tops := {}
 	for cell in grid.blocks.keys():
 		if grid.destructible.has(cell) or grid.stege.has(cell):
+			continue
+		# Feste Mauern sind Metallplatten (arena_masonry.gd) mit eigenem Schrott.
+		if not grid.terrain.has(cell):
 			continue
 		var top := 0.0
 		for b in grid.blocks[cell]:

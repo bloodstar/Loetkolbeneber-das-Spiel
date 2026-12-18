@@ -102,6 +102,7 @@ static func build(lg: LevelGenerator, map_id: String, level_seed: int) -> void:
 		grid.add_segment(a, b, WALL_THICKNESS, 0.0, top_w)
 
 	_build_border(lg, w, h, grid.open_edge)
+	_build_rocks(lg, grid, data)
 	# Booster-Felder (Karten-Key "boosts").
 	var pads := ArenaBoostPads.create(data)
 	if pads != null:
@@ -109,6 +110,23 @@ static func build(lg: LevelGenerator, map_id: String, level_seed: int) -> void:
 	var spawns := spawn_positions(2, level_seed)
 	lg.p1_spawn_pos = spawns[0]
 	lg.p2_spawn_pos = spawns[1] if spawns.size() > 1 else spawns[0]
+
+## Zerstörbare Felsen (Kartenkey rock_stamps). Hängt sich als rock_grid an
+## den LevelGenerator, damit Netz-Krater (rock_carved) wie in der
+## Seitenansicht laufen.
+static func _build_rocks(lg: LevelGenerator, grid: ArenaGrid, data: Dictionary) -> void:
+	if (data.get("rock_stamps", []) as Array).is_empty():
+		return
+	var rocks: Node2D = preload("res://scripts/arena/arena_rocks.gd").new()
+	rocks.name = "ArenaRocks"
+	var authority := not (Global.network_mode and not Global.is_local_host())
+	if not rocks.build(data, grid, authority):
+		rocks.free()
+		return
+	lg.add_child(rocks)
+	grid.rocks = rocks
+	lg.rock_grid = rocks
+	rocks.carved.connect(func(center: Vector2, radius: float): lg.rock_carved.emit(center, radius))
 
 ## Nur das Höhenraster einer Karte, ohne Physik-Körper (Karteneditor:
 ## Erreichbarkeit prüfen). Gleiche Regeln wie build().
