@@ -70,6 +70,12 @@ const ARENA_GROUND_HOP_H: float = 12.0
 const ARENA_GROUND_FRICTION: float = 0.85
 # Boden, der so knapp über der Kugel liegt (Rampen), zählt schon als Aufschlag.
 const ARENA_GROUND_STEP: float = 6.0
+# Reichweite nach jedem verbrauchten Abpraller, als Anteil der vollen
+# Reichweite des Schusses: 1. Abprall 50 %, 2. 33 %, danach immer 25 %.
+const BOUNCE_RANGE_STEPS: Array[float] = [0.5, 0.33, 0.25]
+# Arena: Kleiner Spielraum, damit die Bodenlandung am Ende der Strecke
+# zuerst greift (sie hüpft bzw. landet sauber statt in der Luft zu platzen).
+const ARENA_RANGE_SLACK: float = 1.1
 
 # Einmal pro Physik-Frame prüft der erste Host-Bullet alle Paare.
 static var _clash_frame: int = -1
@@ -141,6 +147,13 @@ var arena_z: float = -1.0
 var arena_vz: float = 0.0
 var _arena_launched: bool = false
 var _arena_band_mask: int = -1
+# Abpraller-Reichweite: volle Reichweite des Schusses (px, beim ersten
+# Physik-Schritt gemessen), Restweg des aktuellen Abprall-Abschnitts
+# (-1 = noch kein Abprall) und Zahl der verbrauchten Abpraller.
+var _range_full: float = -1.0
+var _range_left: float = -1.0
+var _bounce_count: int = 0
+var _ground_hop_pending: bool = false
 
 var trail: Line2D = null
 const TRAIL_RESET_DISTANCE: float = 200.0
@@ -387,6 +400,8 @@ func _physics_process(delta: float) -> void:
 		velocity.y += gravity * delta
 	elif ArenaMode.active and not LevelGenerator.zero_g:
 		_arena_fly(delta)
+	if _range_full < 0.0:
+		_range_full = _measure_full_range()
 
 	# Zielsuche: weit weg nur leichtes Nachführen, nah am Gegner starkes Einlenken.
 	# Unsichtbare Spieler (Powerup) entziehen sich der Zielsuche.
@@ -415,6 +430,11 @@ func _physics_process(delta: float) -> void:
 		_bounce_off_map_edge()
 	if ArenaMode.active and not LevelGenerator.zero_g and not is_queued_for_deletion():
 		_arena_check_ground()
+	if _range_left >= 0.0 and not is_queued_for_deletion():
+		_range_left -= global_position.distance_to(_prev_pos)
+		var slack := ARENA_RANGE_SLACK if ArenaMode.active and not LevelGenerator.zero_g else 1.0
+		if _range_left <= -(slack - 1.0) * _segment_range():
+			_explode_and_destroy()
 
 # --- Arena-Flugbahn ---
 
@@ -465,10 +485,12 @@ func _arena_check_ground() -> void:
 	arena_z = floor_z
 	if bounces_left > 0:
 		bounces_left -= 1
-		arena_vz = sqrt(2.0 * arena_gravity() * ARENA_GROUND_HOP_H)
 		velocity *= ARENA_GROUND_FRICTION
-		_update_arena_band_mask()
+		# Die Hüpfhöhe ergibt sich aus der Reichweite des neuen Abschnitts
+		# (siehe _on_bounced -> _arena_hop_for_range).
+		_ground_hop_pending = true
 		_on_bounced(true)
+		_update_arena_band_mask()
 	else:
 		# Einschlag am Boden: Staub und Brocken (Clients: FxImpact.replica_removed).
 		FxImpact.ground(self, global_position, floor_z)
@@ -516,19 +538,22 @@ func _handle_collision(collision: KinematicCollision2D) -> void:
 	if collider.has_method("hit_rock"):
 		collider.hit_rock(collision.get_position(), damage, velocity)
 		_impact_fx(collision)
-		_explode_and_destroy()
+		if not _try_terrain_bounce(collision):
+			_explode_and_destroy()
 		return
 
 	# Treffer auf zerstörbare Tiles und Ranken
 	if collider.has_method("hit_tile_at"):
 		collider.hit_tile_at(damage, collision.get_position())
 		_impact_fx(collision)
-		_explode_and_destroy()
+		if not _try_terrain_bounce(collision):
+			_explode_and_destroy()
 		return
 	if collider.has_method("hit_tile"):
 		collider.hit_tile(damage)
 		_impact_fx(collision)
-		_explode_and_destroy()
+		if not _try_terrain_bounce(collision):
+			_explode_and_destroy()
 		return
 	
 	# Treffer auf bewegliche Map-Objekte (Fässer / TNT)
@@ -542,14 +567,16 @@ func _handle_collision(collision: KinematicCollision2D) -> void:
 	if collider.has_method("hit_crate"):
 		collider.hit_crate(self)
 		_impact_fx(collision)
-		_explode_and_destroy()
+		if not _try_terrain_bounce(collision):
+			_explode_and_destroy()
 		return
 
 	# Hit mystery block
 	if collider.has_method("hit_block"):
 		collider.hit_block(self)
 		_impact_fx(collision)
-		_explode_and_destroy()
+		if not _try_terrain_bounce(collision):
+			_explode_and_destroy()
 		return
 
 	# Treffer auf einen Turm. Eigene Türme werden ignoriert, damit das
@@ -638,6 +665,16 @@ func _handle_collision(collision: KinematicCollision2D) -> void:
 		_impact_fx(collision)
 		_explode_and_destroy()
 
+# Abpraller an Boden und Wänden aus Blöcken, Felsen, Kisten: Das Gelände
+# nimmt den Treffer, die Kugel prallt ab, solange sie Abpraller hat.
+func _try_terrain_bounce(collision: KinematicCollision2D) -> bool:
+	if bounces_left <= 0 or is_queued_for_deletion():
+		return false
+	bounces_left -= 1
+	velocity = velocity.bounce(collision.get_normal())
+	_on_bounced(true)
+	return true
+
 # Einschlag-Partikel (Funken, Staub, Brocken) an Wand, Kiste, Fels, Turm ...
 # Nur Host/Offline; Clients zeigen ihn beim Entfernen der Kopie
 # (main.gd _sync_bullets_into -> FxImpact.replica_removed).
@@ -652,8 +689,60 @@ func _impact_fx(collision: KinematicCollision2D) -> void:
 func _on_bounced(counts_for_ricochet: bool = true) -> void:
 	if counts_for_ricochet and ricochet_bonus > 0.0:
 		damage *= (1.0 + ricochet_bonus)
+	# Kostenlose Abpraller (Gummiwand) verkürzen die Reichweite nicht.
+	if counts_for_ricochet:
+		_begin_bounce_segment()
+	if _ground_hop_pending:
+		_ground_hop_pending = false
+		_arena_hop_for_range()
 	NetFx.emit(get_parent(), "sound", {"snd": ["bounce", 0.2, -6.0]})
 	_split_on_bounce()
+
+# --- Abpraller-Reichweite ---
+
+# Volle Reichweite des Schusses ohne Abprall. Seitenansicht: Tempo mal
+# Lebensdauer. Arena: Flugweite des Bogens bis zur Landung.
+func _measure_full_range() -> float:
+	var speed := velocity.length()
+	if ArenaMode.active and not LevelGenerator.zero_g:
+		var g := arena_gravity()
+		var floor_z := 0.0
+		if ArenaMode.grid != null:
+			floor_z = ArenaMode.grid.support_height(global_position, arena_z, Vector2(2.0, 2.0), ARENA_GROUND_STEP)
+		var h := maxf(arena_z - floor_z, 0.0)
+		if g > 0.0:
+			return speed * (arena_vz + sqrt(arena_vz * arena_vz + 2.0 * g * h)) / g
+	return speed * max_lifetime
+
+static func bounce_range_fraction(bounce_number: int) -> float:
+	var i := clampi(bounce_number - 1, 0, BOUNCE_RANGE_STEPS.size() - 1)
+	return BOUNCE_RANGE_STEPS[i]
+
+func _segment_range() -> float:
+	return maxf(_range_full, 0.0) * bounce_range_fraction(maxi(_bounce_count, 1))
+
+# Nach einem verbrauchten Abpraller: neuer Abschnitt mit gestaffelter
+# Reichweite. Die Lebensdauer reicht mindestens für diesen Abschnitt.
+func _begin_bounce_segment() -> void:
+	if is_replica:
+		return
+	if _range_full < 0.0:
+		_range_full = _measure_full_range()
+	_bounce_count += 1
+	var frac := bounce_range_fraction(_bounce_count)
+	_range_left = _range_full * frac
+	lifetime = minf(lifetime, max_lifetime * (1.0 - frac))
+
+# Arena-Bodenabprall: Hüpfer so hoch, dass die Kugel nach dem Restweg
+# des Abschnitts wieder landet.
+func _arena_hop_for_range() -> void:
+	var g := arena_gravity()
+	var speed := velocity.length()
+	if g <= 0.0 or speed <= 1.0 or _range_left <= 0.0:
+		arena_vz = sqrt(2.0 * g * ARENA_GROUND_HOP_H)
+		return
+	var t := _range_left / speed
+	arena_vz = g * t * 0.5
 
 # Gummiwand-Modus: Die Karte ist von Sensor-Bändern umgeben, nicht von festen
 # Wänden. Verlässt die Kugel das Spielfeld, wird sie an der Kante gespiegelt.
@@ -720,6 +809,9 @@ func _split_on_bounce() -> void:
 	twin.arena_z = arena_z
 	twin.arena_vz = arena_vz
 	twin._arena_launched = _arena_launched
+	twin._range_full = _range_full
+	twin._range_left = _range_left
+	twin._bounce_count = _bounce_count
 	twin.split_on_bounce = split_on_bounce
 	twin.split_depth = split_depth
 	twin.can_hit_shooter = can_hit_shooter
