@@ -1,27 +1,34 @@
 extends Node3D
-## Level-Grafik "voxel": Mauern, Deckungsblöcke, schräge Mauern und Kisten
-## aus einzelnen Steinen statt aus einem gestreckten Quader. Versetzte
-## Steinlagen mit Fugen, Ton je Stein, dunklere Fußlage, hellere Kappe,
-## beschädigte Oberkante mit fehlenden Steinen und etwas Schutt am Fuß.
+## Level-Grafik "voxel": feste Mauern, Deckungsblöcke, schräge Mauern und
+## Randmauer als verschweißte Metallplatten (Schrottplatz-Look): Platten in
+## Stahl, Rost und verblichener Farbe, Rostfahnen, Bolzen an den Ecken,
+## ab und zu Warnstreifen, auf der Kappe Rohrstummel und Bewehrungsstäbe.
+## Zerstörbares ist Holz (Kisten) oder Fels (arena_rocks.gd).
 ## Rein optisch: Kollision und Höhenraster bleiben unverändert.
 ## (Kein class_name, wird in ArenaView3D per preload geladen.)
 
-const COURSES_PER_BAND: int = 4        # Steinlagen je Höhenstufe
-const GAP: float = 0.6                 # Fugenbreite
-const MISSING_TOP: float = 0.16        # Anteil fehlender Kappensteine
-const LOWERED_TOP: float = 0.14        # Anteil abgeplatzter Kappensteine
-const RUBBLE_PER_GAP: int = 2
+const SEAM: float = 0.7            # Fuge zwischen Platten
+const PLATE_T: float = 1.4         # Plattendicke
+const PLATE_W: float = 34.0        # Zielbreite einer Platte
+const BOLT: float = 1.5
+# Plattenfarben mit Gewicht: Stahl, Rost, dunkler Rost, Oliv, Rot, Blau.
+const PLATE_COLORS := [
+	[Color(0.44, 0.45, 0.46), 42], [Color(0.5, 0.3, 0.17), 28], [Color(0.36, 0.22, 0.14), 20],
+	[Color(0.4, 0.41, 0.3), 5], [Color(0.48, 0.25, 0.18), 3], [Color(0.31, 0.36, 0.41), 2],
+]
+const RUST := Color(0.5, 0.26, 0.12)
+const HAZARD_Y := Color(0.86, 0.66, 0.14)
+const HAZARD_K := Color(0.09, 0.08, 0.07)
 
 var _rng := RandomNumberGenerator.new()
 var _parts: Array = []      # [Transform3D, Color]
-var _mortar: Array = []     # [Transform3D, Color]
-var _wood: Array = []
+var _mortar: Array = []     # [Transform3D, Color] (dunkler Kern ohne Kantenlicht)
+var _tint: Color = Color(1, 1, 1)
 
 func build(map_data: Dictionary, grid: ArenaGrid) -> Dictionary:
 	_rng.seed = hash(str(map_data.get("name", ""))) ^ 0x5701E
 	var t := grid.tile
-	var wall_col: Color = map_data.get("wall", Color(0.6, 0.6, 0.6))
-	var cover_col: Color = wall_col.lerp(Color(0.55, 0.45, 0.32), 0.35)
+	_tint = map_data.get("wall", Color(0.6, 0.6, 0.6))
 	for cell in grid.blocks.keys():
 		if grid.destructible.has(cell) or grid.terrain.has(cell) or grid.stege.has(cell):
 			continue
@@ -30,12 +37,15 @@ func build(map_data: Dictionary, grid: ArenaGrid) -> Dictionary:
 		for b in grid.blocks[cell]:
 			top = maxf(top, (b as Vector2).y)
 			bottom = minf(bottom, (b as Vector2).x)
-		var cover := top <= ArenaMode.BAND_H
-		var col := cover_col if cover else wall_col
 		var open := _open_sides(grid, cell)
-		_cell_stones(Vector3(cell.x * t, bottom, cell.y * t), t, top - bottom, col, open, cover)
+		_slab(Vector3((cell.x + 0.5) * t, bottom, (cell.y + 0.5) * t), Basis(), t, t, top - bottom, open, true)
 	for seg in grid.segments:
-		_segment_stones(seg, wall_col)
+		var a: Vector2 = seg["a"]
+		var b: Vector2 = seg["b"]
+		var thick: float = seg["thick"]
+		var mid := (a + b) * 0.5
+		var rot := Basis(Vector3.UP, -(b - a).angle())
+		_slab(Vector3(mid.x, float(seg["bottom"]), mid.y), rot, a.distance_to(b) + thick, thick, float(seg["top"]) - float(seg["bottom"]), [true, true, true, true], true)
 	_flush(_mortar, 0.0)
 	_flush(_parts, 1.0)
 	var crates := {}
@@ -44,174 +54,134 @@ func build(map_data: Dictionary, grid: ArenaGrid) -> Dictionary:
 		crates[cell] = _crate(Vector3((cell.x + 0.5) * t, 0.0, (cell.y + 0.5) * t), t, crate_col)
 	return crates
 
-## Randmauer (Nord, West, Ost zwei Stufen hoch, Süd flach) aus Steinen.
-func build_border(grid: ArenaGrid, col: Color) -> void:
+## Randmauer (Nord, West, Ost zwei Stufen hoch, Süd flach).
+func build_border(grid: ArenaGrid, _col: Color) -> void:
 	var t := grid.tile
 	var h2 := ArenaMode.BAND_H * 2.0
-	for x in range(-1, grid.width + 1):
-		_cell_stones(Vector3(x * t, 0.0, -t), t, h2, col, [false, false, false, x >= 0 and x < grid.width], false)
-		_cell_stones(Vector3(x * t, 0.0, grid.height * t), t, 10.0, col, [false, false, false, false], true)
-	for y in range(0, grid.height):
-		_cell_stones(Vector3(-t, 0.0, y * t), t, h2, col, [false, true, false, false], false)
-		_cell_stones(Vector3(grid.width * t, 0.0, y * t), t, h2, col, [true, false, false, false], false)
+	var mw := float(grid.width + 2) * t
+	_slab(Vector3(grid.width * t * 0.5, 0.0, -0.5 * t), Basis(), mw, t, h2, [true, true, true, true], true)
+	_slab(Vector3(grid.width * t * 0.5, 0.0, (grid.height + 0.5) * t), Basis(), mw, t, 10.0, [true, true, true, true], false)
+	var mh := float(grid.height) * t
+	_slab(Vector3(-0.5 * t, 0.0, mh * 0.5), Basis(), t, mh, h2, [true, true, true, true], true)
+	_slab(Vector3((grid.width + 0.5) * t, 0.0, mh * 0.5), Basis(), t, mh, h2, [true, true, true, true], true)
 	_flush(_mortar, 0.0)
 	_flush(_parts, 1.0)
 
-## Welche Nachbarn sind keine Mauer (dort sieht man die Seite, dort darf
-## Schutt liegen). Reihenfolge: -x, +x, -z, +z.
+## Welche Nachbarn sind keine Mauer (dort sieht man die Seite).
+## Reihenfolge: -x, +x, -z, +z.
 func _open_sides(grid: ArenaGrid, cell: Vector2i) -> Array:
 	var out: Array = []
 	for d in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
 		var n: Vector2i = cell + d
-		out.append(not grid.blocks.has(n) or grid.destructible.has(n))
+		out.append(not grid.blocks.has(n) or grid.destructible.has(n) or grid.terrain.has(n) or grid.stege.has(n))
 	return out
 
-func _stone_color(base: Color, course: int, courses: int) -> Color:
-	var v := _rng.randf_range(-0.05, 0.05)
-	var c := base.lightened(v) if v > 0.0 else base.darkened(-v)
-	# Fußlage dunkler (Erde, Schatten), Kappe heller (Sonne).
-	var h := float(course) / float(maxi(1, courses - 1))
-	c = c.darkened(0.16 * (1.0 - h) * (1.0 - h))
-	if course == courses - 1:
-		# Kappe: hell, stärker gestreut, damit man die Steine von oben liest.
-		var w := _rng.randf_range(-0.12, 0.1)
-		c = c.lightened(0.05 + w) if w > -0.05 else c.darkened(-w)
-	var r := _rng.randf()
-	if r < 0.06:
-		c = c.darkened(0.3)                      # verrußter Stein
-	elif r < 0.1:
-		c = c.lerp(Color(0.85, 0.8, 0.7), 0.18)  # ausgeblichener Stein
-	return c
+func _plate_color() -> Color:
+	var total := 0
+	for e in PLATE_COLORS:
+		total += int(e[1])
+	var r := _rng.randi_range(0, total - 1)
+	var c: Color = PLATE_COLORS[0][0]
+	for e in PLATE_COLORS:
+		r -= int(e[1])
+		if r < 0:
+			c = e[0]
+			break
+	c = c.lerp(_tint, 0.12)
+	var v := _rng.randf_range(-0.06, 0.06)
+	return c.lightened(v) if v > 0.0 else c.darkened(-v)
 
-## Steine einer Rasterzelle. Lagen abwechselnd in x und z geteilt
-## (Verband), jede Hälfte noch einmal zufällig geteilt.
-func _cell_stones(o: Vector3, t: float, height: float, base: Color, open: Array, cover: bool) -> void:
-	var courses := maxi(1, int(round(height / ArenaMode.BAND_H * COURSES_PER_BAND)))
-	var ch := height / float(courses)
-	_mortar.append([Transform3D(Basis().scaled(Vector3(t - 2.0 * GAP, height - GAP, t - 2.0 * GAP)), o + Vector3(t * 0.5, height * 0.5, t * 0.5)), base.darkened(0.32)])
-	for k in range(courses):
-		var along_x := (k + int(o.x / t) + int(o.z / t)) % 2 == 0
-		var halves := 2 if not cover else _rng.randi_range(1, 2)
-		for hidx in range(halves):
-			var w := t / float(halves)
-			var cut := t * _rng.randf_range(0.35, 0.65)
-			for piece in range(2):
-				var a := 0.0 if piece == 0 else cut
-				var b := cut if piece == 0 else t
-				var lo := Vector3.ZERO
-				var size := Vector3.ZERO
-				if along_x:
-					lo = Vector3(a, k * ch, hidx * w)
-					size = Vector3(b - a, ch, w)
+## Quader mit Fußpunkt-Mitte o, Drehung rot, Länge L (lokal x), Tiefe D
+## (lokal z), Höhe H, beplankt auf den offenen Seiten (-x, +x, -z, +z)
+## und oben. Lokale Koordinaten: x in [-L/2, L/2], z in [-D/2, D/2].
+func _slab(o: Vector3, rot: Basis, L: float, D: float, H: float, open: Array, top_cap: bool) -> void:
+	_mortar.append([Transform3D(rot * Basis().scaled(Vector3(L - 2.0 * PLATE_T, H - 0.4, D - 2.0 * PLATE_T)), o + Vector3(0.0, (H - 0.4) * 0.5, 0.0)), Color(0.16, 0.15, 0.14)])
+	var rows := maxi(1, int(round(H / ArenaMode.BAND_H)))
+	var rh := H / float(rows)
+	# Lange Seiten (z = ±D/2): Platten entlang x.
+	for side in [2, 3]:
+		if not open[side]:
+			continue
+		var zs := -1.0 if side == 2 else 1.0
+		_face(o, rot, L, rows, rh, func(u: float, y: float, w: float, h: float, out: float) -> Transform3D:
+			return Transform3D(rot * Basis().scaled(Vector3(w, h, PLATE_T + out)), o + rot * Vector3(u, y, zs * (D * 0.5 - (PLATE_T - out) * 0.5))), zs, false)
+	# Schmale Seiten (x = ±L/2): Platten entlang z.
+	for side in [0, 1]:
+		if not open[side]:
+			continue
+		var xs := -1.0 if side == 0 else 1.0
+		_face(o, rot, D, rows, rh, func(u: float, y: float, w: float, h: float, out: float) -> Transform3D:
+			return Transform3D(rot * Basis().scaled(Vector3(PLATE_T + out, h, w)), o + rot * Vector3(xs * (L * 0.5 - (PLATE_T - out) * 0.5), y, u)), xs, true)
+	if top_cap:
+		_cap(o, rot, L, D, H)
+
+## Eine Wandseite: Spalten von Platten (Breite um PLATE_W) je Höhenreihe.
+## make(u, y, w, h, out) baut die Transformation einer Platte (u = Mitte
+## entlang der Seite, y = Mitte in der Höhe, out = wie weit sie vorsteht).
+func _face(o: Vector3, rot: Basis, length: float, rows: int, rh: float, make: Callable, _sgn: float, _x_side: bool) -> void:
+	var cols := maxi(1, int(round(length / PLATE_W)))
+	var cw := length / float(cols)
+	for r in range(rows):
+		for c in range(cols):
+			var u0 := -length * 0.5 + c * cw
+			var y0 := r * rh
+			# Manche Felder sind zwei schmale Platten übereinander.
+			var split := _rng.randf() < 0.35 and rh > 20.0
+			var pieces: Array = [[y0, rh]] if not split else [[y0, rh * 0.45], [y0 + rh * 0.45, rh * 0.55]]
+			for pc in pieces:
+				var py: float = pc[0]
+				var ph: float = pc[1]
+				var col := _plate_color()
+				var out := _rng.randf_range(0.0, 0.5)
+				var w := cw - SEAM
+				var h := ph - SEAM
+				var hazard := _rng.randf() < 0.02 and r == rows - 1
+				if hazard:
+					var n := 4
+					for k in range(n):
+						var kc := HAZARD_Y if k % 2 == 0 else HAZARD_K
+						_parts.append([make.call(u0 + SEAM * 0.5 + (k + 0.5) * w / n, py + ph * 0.5, w / n, h, out + 0.1), kc])
 				else:
-					lo = Vector3(hidx * w, k * ch, a)
-					size = Vector3(w, ch, b - a)
-				var top_course := k == courses - 1
-				var drop := 0.0
-				if top_course and not cover:
-					var r := _rng.randf()
-					if r < MISSING_TOP:
-						_rubble_near(o, t, open)
-						continue
-					if r < MISSING_TOP + LOWERED_TOP:
-						drop = ch * 0.45
-					elif r > 0.82:
-						drop = -_rng.randf_range(0.8, 1.6)
-				var inset := _rng.randf_range(0.0, 0.6)
-				var s := size - Vector3(GAP + inset, GAP + drop, GAP + inset)
-				var p := o + lo + size * 0.5 - Vector3(0.0, drop * 0.5, 0.0)
-				# Steine ragen leicht unterschiedlich weit heraus.
-				p += Vector3(_rng.randf_range(-0.5, 0.5), 0.0, _rng.randf_range(-0.5, 0.5))
-				_parts.append([Transform3D(Basis().scaled(s), p), _stone_color(base, k, courses)])
+					_parts.append([make.call(u0 + cw * 0.5, py + ph * 0.5, w, h, out), col])
+				# Rostfahne von oben herab.
+				if not hazard and _rng.randf() < 0.45:
+					var sw := _rng.randf_range(1.5, 3.5)
+					var sl := h * _rng.randf_range(0.3, 0.85)
+					var su := u0 + cw * _rng.randf_range(0.2, 0.8)
+					_parts.append([make.call(su, py + ph - SEAM * 0.5 - sl * 0.5, sw, sl, out + 0.25), RUST.darkened(_rng.randf_range(0.0, 0.25))])
+				# Bolzen an den Ecken.
+				var bolt_c := Color(0.62, 0.6, 0.56) if _rng.randf() < 0.6 else RUST.lightened(0.1)
+				for bu in [u0 + 2.6, u0 + cw - 2.6]:
+					for by in [py + 2.6, py + ph - 2.6]:
+						_parts.append([make.call(bu, by, BOLT, BOLT, out + 0.8), bolt_c])
 
-func _rubble_near(o: Vector3, t: float, open: Array) -> void:
-	var sides: Array = []
-	for i in range(4):
-		if open[i]:
-			sides.append(i)
-	if sides.is_empty():
-		return
-	for n in range(_rng.randi_range(1, RUBBLE_PER_GAP)):
-		var side: int = sides[_rng.randi() % sides.size()]
-		var u := _rng.randf_range(0.1, 0.9) * t
-		var off := _rng.randf_range(2.0, 7.0)
-		var p := Vector3.ZERO
-		match side:
-			0: p = Vector3(-off, 0.0, u)
-			1: p = Vector3(t + off, 0.0, u)
-			2: p = Vector3(u, 0.0, -off)
-			_: p = Vector3(u, 0.0, t + off)
-		var sz := Vector3(_rng.randf_range(2.5, 5.0), _rng.randf_range(1.5, 3.0), _rng.randf_range(2.5, 4.5))
-		_parts.append([Transform3D(Basis().scaled(sz), o + p + Vector3(0.0, sz.y * 0.5, 0.0)), Color(0.5, 0.47, 0.42).darkened(_rng.randf() * 0.3)])
-
-## Schräge Mauer: Steine im eigenen Koordinatensystem der Mauer, zwei
-## Reihen in der Tiefe, Lagen versetzt. Enden bröckeln oben ab.
-func _segment_stones(seg: Dictionary, base: Color) -> void:
-	var a: Vector2 = seg["a"]
-	var b: Vector2 = seg["b"]
-	var thick: float = seg["thick"]
-	var bottom: float = seg["bottom"]
-	var top: float = seg["top"]
-	var length := a.distance_to(b) + thick
-	var mid := (a + b) * 0.5
-	var rot := Basis(Vector3.UP, -(b - a).angle())
-	var origin := Vector3(mid.x, bottom, mid.y)
-	var height := top - bottom
-	var courses := maxi(1, int(round(height / ArenaMode.BAND_H * COURSES_PER_BAND)))
-	var ch := height / float(courses)
-	var rows := 2
-	var rw := thick / float(rows)
-	_mortar.append([Transform3D(rot * Basis().scaled(Vector3(length - 2.0 * GAP, height - GAP, thick - 2.0 * GAP)), origin + Vector3(0.0, height * 0.5, 0.0)), base.darkened(0.32)])
-	# Bröckelnde Enden: an beiden Enden fehlen oben ein paar Steine (Stufen).
-	var crumble_a := _rng.randi_range(0, 2)
-	var crumble_b := _rng.randi_range(0, 2)
-	for k in range(courses):
-		var from_top := courses - 1 - k
-		var x0 := -length * 0.5
-		var x1 := length * 0.5
-		if from_top < crumble_a:
-			x0 += ch * 1.6 * float(crumble_a - from_top)
-		if from_top < crumble_b:
-			x1 -= ch * 1.6 * float(crumble_b - from_top)
-		for r in range(rows):
-			var x := x0
-			# Versatz je Lage und Reihe (Läuferverband).
-			var first := _rng.randf_range(0.4, 1.0) * ch * 2.2 if (k + r) % 2 == 1 else ch * 2.2
-			var n := 0
-			while x < x1 - 0.5:
-				var ln := first if n == 0 else _rng.randf_range(1.6, 3.0) * ch
-				var xe := minf(x + ln, x1)
-				if x1 - xe < ch * 0.8:
-					xe = x1
-				n += 1
-				var drop := 0.0
-				if from_top == 0:
-					var q := _rng.randf()
-					if q < MISSING_TOP:
-						_rubble_seg(origin, rot, (x + xe) * 0.5, thick)
-						x = xe
-						continue
-					if q < MISSING_TOP + LOWERED_TOP:
-						drop = ch * 0.45
-					elif q > 0.82:
-						drop = -_rng.randf_range(0.8, 1.6)
-				var inset := _rng.randf_range(0.0, 0.6)
-				var size := Vector3(xe - x - GAP, ch - GAP - drop, rw - GAP - inset)
-				var zc := -thick * 0.5 + (r + 0.5) * rw + (inset * 0.5 if r == 0 else -inset * 0.5)
-				var local := Vector3((x + xe) * 0.5, k * ch + (ch - drop) * 0.5, zc)
-				_parts.append([Transform3D(rot * Basis().scaled(size), origin + rot * local), _stone_color(base, k, courses)])
-				x = xe
-	# Schutt an den bröckelnden Enden.
-	for end in [[crumble_a, -1.0], [crumble_b, 1.0]]:
-		for i in range(int(end[0]) * 2):
-			_rubble_seg(origin, rot, float(end[1]) * (length * 0.5 + _rng.randf_range(2.0, 10.0)), thick)
-
-func _rubble_seg(origin: Vector3, rot: Basis, x: float, thick: float) -> void:
-	var side := -1.0 if _rng.randf() < 0.5 else 1.0
-	var z := side * (thick * 0.5 + _rng.randf_range(2.0, 8.0))
-	var sz := Vector3(_rng.randf_range(2.5, 5.0), _rng.randf_range(1.5, 3.0), _rng.randf_range(2.5, 4.5))
-	var local := Vector3(x + _rng.randf_range(-4.0, 4.0), sz.y * 0.5, z)
-	_parts.append([Transform3D(rot * Basis().scaled(sz), origin + rot * local), Color(0.5, 0.47, 0.42).darkened(_rng.randf() * 0.3)])
+## Deckplatte(n) oben mit Bolzen, dazu etwas Schrott.
+func _cap(o: Vector3, rot: Basis, L: float, D: float, H: float) -> void:
+	var cols := maxi(1, int(round(L / PLATE_W)))
+	var cw := L / float(cols)
+	var drows := maxi(1, int(round(D / PLATE_W)))
+	var dw := D / float(drows)
+	for dr in range(drows):
+		var zc := -D * 0.5 + (dr + 0.5) * dw
+		for c in range(cols):
+			var uc := -L * 0.5 + (c + 0.5) * cw
+			var col := _plate_color().darkened(0.05)
+			_parts.append([Transform3D(rot * Basis().scaled(Vector3(cw - SEAM, PLATE_T, dw - SEAM)), o + rot * Vector3(uc, H - PLATE_T * 0.5 + 0.3, zc)), col])
+			for bu in [uc - cw * 0.5 + 2.6, uc + cw * 0.5 - 2.6]:
+				for bz in [zc - dw * 0.5 + 2.6, zc + dw * 0.5 - 2.6]:
+					_parts.append([Transform3D(rot * Basis().scaled(Vector3(BOLT, 1.0, BOLT)), o + rot * Vector3(bu, H + 0.6, bz)), Color(0.6, 0.58, 0.54)])
+	for c in range(cols):
+		var u := -L * 0.5 + (c + 0.5) * cw
+		var r := _rng.randf()
+		if r < 0.1:
+			# Rohrstummel
+			var ph := _rng.randf_range(4.0, 9.0)
+			_parts.append([Transform3D(rot * Basis().scaled(Vector3(4.0, ph, 4.0)), o + rot * Vector3(u + _rng.randf_range(-6, 6), H + ph * 0.5, _rng.randf_range(-D * 0.25, D * 0.25))), Color(0.3, 0.29, 0.28)])
+		elif r < 0.2:
+			# Bewehrungsstäbe
+			for k in range(_rng.randi_range(2, 4)):
+				var sh := _rng.randf_range(5.0, 12.0)
+				_parts.append([Transform3D(rot * Basis().scaled(Vector3(1.0, sh, 1.0)), o + rot * Vector3(u + _rng.randf_range(-cw * 0.35, cw * 0.35), H + sh * 0.5, _rng.randf_range(-D * 0.35, D * 0.35))), RUST.darkened(0.2)])
 
 ## Kiste aus Brettern: Lagen mit Fugen, dunkler Rahmen an den Kanten.
 ## Eigener Knoten, damit sie beim Bruch verschwinden kann.

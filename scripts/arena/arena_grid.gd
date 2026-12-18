@@ -33,6 +33,8 @@ var segment_cells: Dictionary = {} # Vector2i -> höchste Oberkante
 # als Loch (Karten ohne Randmauer).
 var holes: Dictionary = {}
 var open_edge: bool = false
+# Zerstörbare Felsen (arena_rocks.gd, Voxel-Höhenfeld) oder null.
+var rocks: Node = null
 
 func setup(w: int, h: int, tile_size: float) -> void:
 	width = w
@@ -150,6 +152,8 @@ func support_height(pos: Vector2, z: float, half: Vector2, step: float, ramp_ste
 		var seg_top: float = seg["top"]
 		if seg_top <= z + step and seg_top > best and footprint_hits_segment(pos, half, seg):
 			best = seg_top
+	if rocks != null:
+		best = maxf(best, rocks.top_under(pos, half, z + step))
 	return best
 
 ## Höchste Oberkante an einer Stelle (für Spawns, Bots und Sicht).
@@ -157,6 +161,8 @@ func top_at(cell: Vector2i) -> float:
 	var top := float(segment_cells.get(cell, 0.0))
 	for b in blocks.get(cell, []):
 		top = maxf(top, (b as Vector2).y)
+	if rocks != null:
+		top = maxf(top, rocks.cell_top(cell))
 	return top
 
 ## Standhöhe einer Zelle für die Bot-Wegsuche (Rampen: oberes Ende der Zelle).
@@ -171,14 +177,19 @@ func reach_height(cell: Vector2i, z: float, reach: float) -> float:
 		return -1.0
 	var seg_top := float(segment_cells.get(cell, 0.0))
 	var cands: Array[float] = [maxf(ramp_span(cell).y, seg_top)]
-	for b in blocks.get(cell, []):
+	var spans: Array = blocks.get(cell, []).duplicate()
+	if rocks != null:
+		var rt: float = rocks.cell_top(cell)
+		if rt > 0.0:
+			spans.append(Vector2(0.0, rt))
+	for b in spans:
 		cands.append((b as Vector2).y)
 	var best := -1.0
 	for s in cands:
 		if s > z + reach or s <= best:
 			continue
 		var free := true
-		for b in blocks.get(cell, []):
+		for b in spans:
 			var span: Vector2 = b
 			if span.x < s + ArenaMode.BODY_H and span.y > s + 0.5:
 				free = false
@@ -202,4 +213,6 @@ func ceiling_height(pos: Vector2, z: float, half: Vector2) -> float:
 	return best
 
 func is_free_cell(cell: Vector2i) -> bool:
+	if rocks != null and rocks.cell_top(cell) > 0.0:
+		return false
 	return in_bounds(cell) and not blocks.has(cell) and not segment_cells.has(cell) and not holes.has(cell)
