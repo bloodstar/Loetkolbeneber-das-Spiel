@@ -459,6 +459,13 @@ const DRUID_WALL_DISTANCE: float = 62.0
 const DRUID_WALL_DURATION: float = 5.0
 const DRUID_WALL_HP: float = 150.0
 const DRUID_WALL_MAX_ACTIVE: int = 1
+# Erscheinen: Gegner in/an der Wand bekommen Schaden (skaliert mit
+# Fähigkeitsschaden-Karten) und werden 3 s um 20 % verlangsamt.
+const DRUID_WALL_SPAWN_DAMAGE: float = 20.0
+const DRUID_WALL_SPAWN_SLOW_MULT: float = 0.8
+const DRUID_WALL_SPAWN_SLOW_TIME: float = 3.0
+const DRUID_WALL_SPAWN_REACH: float = 14.0
+const DRUID_WALL_SPAWN_KNOCKBACK: float = 220.0
 # Seitenansicht: Sucht so weit unter der Wand nach Boden, um sie daraufzustellen.
 const DRUID_WALL_FLOOR_SNAP: float = 90.0
 # Gezielt platziert (Maus): größte und kleinste Entfernung zum Druiden. Die
@@ -904,6 +911,10 @@ var _combat_stun_elapsed: float = 0.0
 # Online: Restdauer der Betäubung für die Schockfunken (Snapshot "stn").
 var net_stun_visual: float = 0.0
 var _stun_sparks: Node2D = null
+# Wurzelwall-Verlangsamung: Restdauer der Ranken an den Füßen (nur Optik,
+# die Bremse selbst läuft über apply_time_slow). Online per Snapshot "vsn".
+var vine_snare_timer: float = 0.0
+var _vine_snare: Node2D = null
 var burn_ticks_left: int = 0
 var burn_tick_timer: float = 0.0
 var burn_damage_per_tick: float = 5.0 # selbst verursachter Brandschaden pro Tick
@@ -1172,6 +1183,7 @@ const PORTAL_SPAWN_EFFECT_SCRIPT = preload("res://scripts/portal_spawn_effect.gd
 const POISON_BUBBLE_EFFECT_SCRIPT = preload("res://scripts/poison_bubbles.gd")
 const POWERUP_AURA_SCRIPT = preload("res://scripts/powerup_aura.gd")
 const STUN_SPARKS_SCRIPT = preload("res://scripts/stun_sparks.gd")
+const VINE_SNARE_SCRIPT = preload("res://scripts/vine_snare_fx.gd")
 
 func _ready() -> void:
 	ghost_timer.timeout.connect(_spawn_ghost_trail)
@@ -1194,6 +1206,9 @@ func _ready() -> void:
 	_stun_sparks = STUN_SPARKS_SCRIPT.new()
 	_stun_sparks.set("player", self)
 	add_child(_stun_sparks)
+	_vine_snare = VINE_SNARE_SCRIPT.new()
+	_vine_snare.set("player", self)
+	add_child(_vine_snare)
 	
 	if not Global.pig_appearance_changed.is_connected(_on_pig_appearance_changed):
 		Global.pig_appearance_changed.connect(_on_pig_appearance_changed)
@@ -1248,6 +1263,7 @@ func _process(delta: float) -> void:
 	_update_powerup_glow(delta)
 	_update_powerup_aura()
 	_update_stun_sparks(delta)
+	_update_vine_snare(delta)
 	_sync_barrier_dome()
 	_update_body_alpha()
 	_update_motion_fx(delta)
@@ -2193,6 +2209,7 @@ func apply_network_state(data: Dictionary) -> void:
 	current_health = next_health
 	poison_ticks_left = int(data.get("poison", poison_ticks_left))
 	net_stun_visual = float(data.get("stn", 0.0))
+	vine_snare_timer = float(data.get("vsn", 0.0))
 	max_shield = float(data.get("max_shield", max_shield))
 	current_shield = float(data.get("shield", current_shield))
 	vampire_orbs = int(data.get("vorbs", vampire_orbs))
@@ -5723,6 +5740,7 @@ func _place_druid_wall() -> void:
 		wall.elemental = true
 		wall.element_interval = DRUID_ELEMENT_INTERVAL
 		wall.element_color = _druid_element_color()
+		wall.element_kinds = _druid_element_kinds()
 	if _has_ability_evolution("druid_lifebark"):
 		wall.heal_per_sec = DRUID_LIFEBARK_HPS * ability_damage_mult
 	wall.position = center
@@ -5732,9 +5750,49 @@ func _place_druid_wall() -> void:
 	wall.base_z = _arena_ground_at(center)
 	get_parent().add_child(wall)
 	wall.global_position = center
+	_druid_wall_spawn_hit(wall)
 	wall.push_out_players()
 	_fx("ring", NetFx.with_sound(NetFx.ring_args(center + arena_ground_lift(center), Color(0.45, 0.8, 0.3, 0.8),
-		1.0, wall_len / 14.0, 0.2, 0.3), "poison", 0.15, -2.0))
+		1.0, wall_len / 14.0, 0.2, 0.3), "crater_thud", 0.15, -6.0))
+
+## Wurzelwall bricht hervor: Gegner, die in oder direkt an der Wand stehen,
+## bekommen Schaden (Fähigkeitsschaden-Karten zählen) und werden verlangsamt.
+func _druid_wall_spawn_hit(wall: DruidWall) -> void:
+	var reach := DRUID_WALL_SPAWN_REACH
+	var dmg := DRUID_WALL_SPAWN_DAMAGE * ability_damage_mult
+	var radius := wall.length * 0.5 + wall.thickness + reach + 30.0
+	var normal := Vector2.DOWN.rotated(wall.rotation)
+	for target in _opponents_within(wall.global_position, radius):
+		var center: Vector2 = target.global_position
+		if target is Player:
+			if not wall.overlaps_height(target):
+				continue
+			var cs = target.get("collision_shape")
+			if cs is CollisionShape2D and is_instance_valid(cs):
+				center = cs.global_position
+		var local := wall.to_local(center)
+		var body_r := 16.0
+		if target is Player:
+			body_r = 16.0 * maxf(absf(target.scale.x), 0.3) / BASE_CHARACTER_SCALE
+		elif target.get("radius") != null:
+			body_r = float(target.get("radius"))
+		if absf(local.x) > wall.length * 0.5 + body_r or absf(local.y) > wall.thickness * 0.5 + body_r + reach:
+			continue
+		var side := 1.0 if local.y >= 0.0 else -1.0
+		_ability_hit(target, dmg, normal * side * DRUID_WALL_SPAWN_KNOCKBACK)
+		if target is Player:
+			target.apply_time_slow(DRUID_WALL_SPAWN_SLOW_MULT, DRUID_WALL_SPAWN_SLOW_TIME)
+			target.vine_snare_timer = maxf(target.vine_snare_timer, DRUID_WALL_SPAWN_SLOW_TIME)
+		elif target.has_method("apply_time_slow"):
+			target.apply_time_slow(DRUID_WALL_SPAWN_SLOW_MULT, DRUID_WALL_SPAWN_SLOW_TIME)
+
+func _update_vine_snare(delta: float) -> void:
+	if vine_snare_timer > 0.0:
+		vine_snare_timer = maxf(0.0, vine_snare_timer - delta)
+	if _vine_snare == null:
+		return
+	var t := 0.0 if is_dead or current_health <= 0.0 else vine_snare_timer
+	_vine_snare.call("set_snare", t)
 
 # Lage der Wand für einen Zielpunkt: Die breite Seite zeigt immer zum Druiden,
 # die Wand steht also quer zur Linie Druide → Zielpunkt. Dieselbe Rechnung
@@ -6185,6 +6243,27 @@ func apply_druid_wall_elements(target: Player, wall_pos: Vector2) -> void:
 		any = true
 	if not any:
 		target.apply_poison(DRUID_ELEMENT_POISON_STACKS, poison_damage_per_tick * strength, null, self)
+	# Sichtbare Rückmeldung: Elementfarbener Stich an der Berührstelle.
+	var hit_pos := target.global_position + target.arena_lift()
+	var ec := _druid_element_color()
+	_fx("ring", NetFx.with_sound(NetFx.ring_args(hit_pos, Color(ec.r, ec.g, ec.b, 0.85),
+		0.4, 1.6, 0.1, 0.22, 3), "poison", 0.2, -12.0))
+
+## Elemente der Elementarwand für die Optik, gleiche Reihenfolge wie
+## apply_druid_wall_elements. Ohne Waffenelement: Dornengift.
+func _druid_element_kinds() -> PackedStringArray:
+	var out := PackedStringArray()
+	if poison_stacks > 0 or poison_impact_cloud or poison_trail:
+		out.append("poison")
+	if fire_shot or fire_impact_zone or fire_trail:
+		out.append("fire")
+	if freeze_duration > 0.0 or frost_nova or frost_trail:
+		out.append("frost")
+	if lightning_shot or chain_lightning or lightning_zone:
+		out.append("shock")
+	if out.is_empty():
+		out.append("poison")
+	return out
 
 func _druid_element_color() -> Color:
 	if fire_shot or fire_impact_zone or fire_trail:

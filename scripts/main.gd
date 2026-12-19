@@ -2140,6 +2140,7 @@ func _player_snapshot(player: Player, with_appearance: bool = true) -> Dictionar
 		"reflect": player.damage_reflect_percent,
 		"poison": player.poison_ticks_left,
 		"stn": snappedf(player.stun_visual_time(), 0.01),
+		"vsn": snappedf(player.vine_snare_timer, 0.05),
 		"shield": player.current_shield,
 		"max_shield": player.max_shield,
 		"vorbs": player.vampire_orbs,
