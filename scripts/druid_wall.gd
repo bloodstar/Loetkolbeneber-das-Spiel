@@ -18,12 +18,22 @@ extends StaticBody2D
 const TOUCH_INTERVAL: float = 0.1
 # Abstand, ab dem ein Spieler die Wand "berührt" (zusätzlich zur Körperbox).
 const TOUCH_MARGIN: float = 6.0
+const FxParticles := preload("res://scripts/fx/fx_particles.gd")
+
 const FADE_IN: float = 0.18
 const FADE_OUT: float = 0.45
 const ARENA_HEIGHT: float = 108.0
 const HIT_FLASH_TIME: float = 0.12
 # Wachsen: Die Ranken schießen in dieser Zeit vom Zielpunkt zu den Enden.
-const GROW_TIME: float = 0.28
+const GROW_TIME: float = 0.4
+# Erscheinen: Erdbrocken fliegen beim Aufbrechen heraus (Seitenansicht und
+# Arena), in der Arena bleibt etwas Geröll neben der Wand liegen.
+const SPAWN_DEBRIS_COLOR: Color = Color(0.36, 0.26, 0.17)
+# Elementarwand: Abstand der Element-Partikel, die ständig an der Wand
+# aufsteigen/abtropfen (Gift, Feuer, Frost, Blitz).
+const ELEMENT_FX_INTERVAL: float = 0.16
+# Dornen der Elementarwand (Seitenansicht): Abstand entlang der Wand.
+const THORN_SPACING: float = 11.0
 # Zerstörbare Segmente: Länge eines Segments (ungefähr) und Leben je Segment
 # als Anteil des Wand-Lebens. Ein zerstörtes Segment reißt eine Lücke, durch
 # die man laufen und schießen kann. Die Wand verschwindet, wenn alle
@@ -70,6 +80,13 @@ var _seg_shapes: Array[CollisionShape2D] = []
 var _seg_flash: PackedFloat32Array = PackedFloat32Array()
 # Farbe des Elements (aus den Waffeneffekten des Besitzers) für die Optik.
 var element_color: Color = Color(0, 0, 0, 0)
+# Elemente der Elementarwand ("poison", "fire", "frost", "shock"); leer =
+# keine Elementarwand. Steuert Partikel und Optik, die Wirkung macht der Host.
+var element_kinds: PackedStringArray = PackedStringArray()
+var _element_fx_timer: float = 0.0
+var _element_fx_index: int = 0
+var _spawn_fx_done: bool = false
+var _got_state: bool = false
 # Nur Optik (Clients): verbleibende Sekunden laut Host.
 var _left: float = 5.0
 
@@ -85,6 +102,40 @@ func _ready() -> void:
 	_build_segments()
 	z_index = 1
 	queue_redraw()
+	_spawn_fx.call_deferred()
+
+## Erdbrocken und Staub beim Aufbrechen (rein optisch, jeder Rechner selbst).
+func _spawn_fx() -> void:
+	if _spawn_fx_done or not is_inside_tree() or get_parent() == null:
+		return
+	_spawn_fx_done = true
+	# Replikas, die erst spät (z. B. nach Verbindungsaufbau) entstehen, sparen
+	# sich den Ausbruch.
+	if _age > 0.5:
+		return
+	var parent := get_parent()
+	var arena := ArenaMode.active
+	var lift := ArenaMode.height_offset(base_z) if arena else Vector2.ZERO
+	# Arena: entlang der ganzen Wand bricht der Boden auf. Seitenansicht:
+	# Erde spritzt an den Haftpunkten (Enden) und am Startpunkt.
+	var spots: Array[float] = []
+	if arena:
+		var n := maxi(2, int(length / 30.0) + 1)
+		for i in range(n):
+			spots.append(((float(i) + 0.5) / float(n) - 0.5) * length)
+	else:
+		spots = [-length * 0.5, clampf(grow_origin, -length * 0.5, length * 0.5), length * 0.5]
+	for lx in spots:
+		var p := to_global(Vector2(lx, 0.0)) + lift
+		var dir := Vector2.UP
+		if not arena:
+			# Weg von der Wand, aus der Fläche heraus, an der sie haftet.
+			var end_dir := Vector2.RIGHT.rotated(rotation) * signf(lx)
+			dir = (Vector2.UP * 0.7 - end_dir * 0.6).normalized() if absf(lx) > 1.0 else Vector2.UP
+		FxParticles.burst(parent, "impact_debris", p, dir, {
+			"color": SPAWN_DEBRIS_COLOR, "scale": 1.5, "count_mult": 2.5, "arena": arena})
+		FxParticles.burst(parent, "impact_dust", p, Vector2.UP, {
+			"surface": SPAWN_DEBRIS_COLOR, "scale": 1.6, "arena": arena})
 
 ## Teilt die Wand in Segmente und legt je Segment eine Kollisionsform an.
 func segment_count() -> int:
@@ -150,6 +201,10 @@ func setup(owner: Player, wall_length: float, wall_thickness: float, wall_durati
 	max_hp = wall_hp
 	hp = wall_hp
 
+## Sekunden seit dem Erscheinen (Host und Clients).
+func age() -> float:
+	return _age
+
 func remaining_time() -> float:
 	return maxf(0.0, duration - _age)
 
@@ -177,7 +232,42 @@ func _process(delta: float) -> void:
 		_left = maxf(0.0, _left - delta)
 	else:
 		_left = remaining_time()
+	_update_element_fx(delta)
 	queue_redraw()
+
+const ELEMENT_FX_KINDS: Dictionary = {
+	"poison": "hit_poison", "fire": "hit_fire", "frost": "hit_frost", "shock": "hit_shock",
+}
+
+## Elementarwand: ständig steigen Partikel des Elements aus der Wand auf
+## (Gifttropfen, Glut, Eiskristalle, Blitzfunken), damit jeder sieht, dass
+## Berühren weh tut. Rein optisch, läuft auf jedem Rechner selbst.
+func _update_element_fx(delta: float) -> void:
+	if element_kinds.is_empty() or _age < GROW_TIME or get_parent() == null:
+		return
+	_element_fx_timer -= delta
+	if _element_fx_timer > 0.0:
+		return
+	# Längere Wände sprühen öfter, damit die Dichte gleich bleibt.
+	_element_fx_timer = ELEMENT_FX_INTERVAL * clampf(108.0 / maxf(length, 30.0), 0.4, 1.6)
+	var kind := str(element_kinds[_element_fx_index % element_kinds.size()])
+	_element_fx_index += 1
+	var fx_kind := str(ELEMENT_FX_KINDS.get(kind, "hit_poison"))
+	# Zufälliges lebendes Segment.
+	var alive: Array[int] = []
+	for i in range(seg_hp.size()):
+		if segment_alive(i):
+			alive.append(i)
+	if alive.is_empty():
+		return
+	var si: int = alive[randi() % alive.size()]
+	var lx := -length * 0.5 + (float(si) + randf()) * segment_len()
+	var ly := randf_range(-0.5, 0.5) * thickness
+	var pos := to_global(Vector2(lx, ly))
+	if ArenaMode.active:
+		pos += ArenaMode.height_offset(base_z + ARENA_HEIGHT * randf_range(0.35, 1.0))
+	FxParticles.burst(get_parent(), fx_kind, pos, Vector2.ZERO, {
+		"scale": 0.75, "count_mult": 0.45, "arena": ArenaMode.active})
 
 # --- Berührungen (nur Host) ---
 
@@ -335,6 +425,8 @@ func get_network_state() -> Dictionary:
 		"th": thickness,
 		"hp": clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0),
 		"left": remaining_time(),
+		"dur": duration,
+		"ek": element_kinds,
 		"el": element_color,
 		"heal": _healing_now,
 		"hv": heal_per_sec > 0.0,
@@ -368,6 +460,16 @@ func apply_network_state(data: Dictionary) -> void:
 	max_hp = 1.0
 	hp = new_hp
 	_left = float(data.get("left", _left))
+	if data.has("dur"):
+		duration = float(data["dur"])
+		if not _got_state:
+			# Erstes Bild: Alter übernehmen, damit spät erzeugte Kopien nicht
+			# noch einmal wachsen.
+			_age = maxf(0.0, duration - _left)
+	_got_state = true
+	var ek = data.get("ek", null)
+	if ek is PackedStringArray or ek is Array:
+		element_kinds = PackedStringArray(ek)
 	var el = data.get("el", element_color)
 	if el is Color:
 		element_color = el
@@ -520,6 +622,12 @@ func _draw() -> void:
 			c.a = alpha
 			draw_polyline(strands[k], c.darkened(0.45), widths[k] + 1.6, true)
 			draw_polyline(strands[k], c, widths[k], true)
+	# Elementarwand: Dornen und Element-Schicht über den Ranken.
+	if not element_kinds.is_empty():
+		_draw_element_layer(runs, half, alpha)
+	# Wachstumsspitzen: eingerollte Rankentriebe an den Wachstumsfronten.
+	if g < 1.0:
+		_draw_grow_tips(gx0, gx1, half, alpha, g)
 	# Lücken: abgerissene Rankenenden hängen schlaff herab.
 	if g > 0.95:
 		var torn := Color(0.3, 0.5, 0.2, alpha)
@@ -541,10 +649,13 @@ func _draw() -> void:
 					c.a = alpha
 					draw_line(a, droop, c, widths[k] * 0.7, true)
 				draw_line(Vector2(ex, 0.0), Vector2(ex, 0.0) + down * 12.0 + Vector2(-float(side) * 2.0, 0.0), torn, 1.0, true)
-	# Haftwurzeln an intakten Enden, sobald die Ranken dort angekommen sind.
-	if g > 0.95:
+	# Haftwurzeln an intakten Enden: tasten sich nach dem Ankommen der
+	# Ranken nach außen, statt plötzlich da zu sein.
+	var root_t := clampf((_age - GROW_TIME * 0.8) / 0.3, 0.0, 1.0)
+	if root_t > 0.0:
 		var root := bark.darkened(0.15)
 		root.a = alpha
+		root_t = 1.0 - pow(1.0 - root_t, 2.0)
 		for side in [-1.0, 1.0]:
 			if not segment_alive(0 if side < 0.0 else n - 1):
 				continue
@@ -553,7 +664,7 @@ func _draw() -> void:
 				var spread := (float(r) - 2.0) / 2.0
 				var a := Vector2(ex - side * 10.0, spread * half.y * 0.5)
 				var b := Vector2(ex + side * (2.0 + rng.randf() * 3.0), spread * half.y * (1.3 + rng.randf() * 0.5))
-				draw_line(a, b, root, 1.8, true)
+				draw_line(a, a.lerp(b, root_t), root, 1.8, true)
 	# Knoten am Startpunkt mit Speichen (solange sein Segment steht).
 	var hub_seg := clampi(int(floor((o + half.x) / sl)), 0, n - 1)
 	if segment_alive(hub_seg):
@@ -588,12 +699,127 @@ func _draw() -> void:
 		var p := Vector2(x, strand_y.call(k, x))
 		var sway := sin(_anim_time * 2.4 + float(li)) * 1.2
 		var dir := 1.0 if li % 2 == 0 else -1.0
+		# Knospen springen auf, kurz nachdem die Wachstumsfront vorbei ist.
+		var pop := 1.0
+		if g < 1.0 or _age < GROW_TIME + 0.25:
+			var reach := (o + half.x) if x < o else (half.x - o)
+			var passed := clampf(absf(x - o) / maxf(1.0, reach), 0.0, 1.0)
+			var t_front := GROW_TIME * (1.0 - pow(1.0 - passed, 1.0 / 3.0))
+			var u := clampf((_age - t_front) / 0.18, 0.0, 1.0)
+			if u <= 0.05:
+				continue
+			# Kurz über die volle Größe hinaus, dann zurück (Aufspringen).
+			pop = u + 0.35 * sin(u * PI)
 		if flower:
 			var petal := Color(1.0, 0.62, 0.78, alpha) if li % 3 != 0 else Color(1.0, 0.95, 0.8, alpha)
 			for q in range(5):
-				draw_circle(p + Vector2.RIGHT.rotated(TAU * float(q) / 5.0) * 2.4, 1.8, petal)
-			draw_circle(p, 1.4, Color(1.0, 0.85, 0.3, alpha))
+				draw_circle(p + Vector2.RIGHT.rotated(TAU * float(q) / 5.0) * 2.4 * pop, 1.8 * pop, petal)
+			draw_circle(p, 1.4 * pop, Color(1.0, 0.85, 0.3, alpha))
 			continue
 		var c := (leaf if li % 3 != 0 else leaf_dark) if f > 0.4 else wilted
-		var tip := p + Vector2(3.0 + sway, dir * (5.5 + absf(sway)))
-		draw_colored_polygon(PackedVector2Array([p, p + Vector2(4.5, dir * 1.5), tip, p + Vector2(0.5, dir * 3.5)]), c)
+		var tip := p + Vector2(3.0 + sway, dir * (5.5 + absf(sway))) * pop
+		draw_colored_polygon(PackedVector2Array([p, p + Vector2(4.5, dir * 1.5) * pop, tip, p + Vector2(0.5, dir * 3.5) * pop]), c)
+
+## Eingerollte Rankentriebe an den Wachstumsfronten: zwei, drei dünne
+## Spiralen, die sich beim Vorwärtswachsen aufrollen.
+func _draw_grow_tips(gx0: float, gx1: float, half: Vector2, alpha: float, g: float) -> void:
+	var col := Color(0.42, 0.8, 0.3, alpha)
+	var dark := Color(0.22, 0.45, 0.16, alpha)
+	var uncurl := g # 0 = eng eingerollt, 1 = gestreckt
+	for front in [gx0, gx1]:
+		var side := -1.0 if front == gx0 else 1.0
+		if absf(front - clampf(grow_origin, -half.x, half.x)) < 1.0 and g > 0.05:
+			continue
+		for k in range(3):
+			var yoff := (float(k) - 1.0) * half.y * 0.55
+			var pts := PackedVector2Array()
+			var turns := lerpf(1.6, 0.4, uncurl) + float(k) * 0.15
+			var r0 := 7.0 + float(k) * 1.5
+			var start := Vector2(front, yoff)
+			for st in range(13):
+				var t := float(st) / 12.0
+				# Läuft erst vorwärts, rollt dann zur Spitze hin ein.
+				var ang := t * turns * TAU * 0.5 + (_anim_time * 3.0 + float(k)) * 0.15
+				var r := r0 * (1.0 - t * 0.85)
+				var fwd := t * r0 * 1.2
+				pts.append(start + Vector2(side * (fwd + sin(ang) * r * 0.6), (1.0 - cos(ang)) * r * 0.5 * (1.0 if k != 1 else -1.0)))
+			draw_polyline(pts, dark, 2.6, true)
+			draw_polyline(pts, col, 1.5, true)
+			draw_circle(pts[pts.size() - 1], 1.4, col.lightened(0.3))
+
+## Dornen und Element-Schicht der Elementarwand (Seitenansicht). Zeigt auf
+## einen Blick, welche Wirkung eine Berührung hat.
+func _draw_element_layer(runs: Array, half: Vector2, alpha: float) -> void:
+	var ec := Color(element_color.r, element_color.g, element_color.b, alpha)
+	if element_color.a <= 0.0:
+		ec = Color(0.55, 1.0, 0.3, alpha)
+	var thorn := Color(0.3, 0.2, 0.12, alpha)
+	var down := Vector2.DOWN.rotated(-rotation)
+	var kinds := element_kinds
+	for run in runs:
+		var x0: float = run[0]
+		var x1: float = run[1]
+		# Dornen auf beiden Seiten, Spitzen in Elementfarbe.
+		var x := ceilf(x0 / THORN_SPACING) * THORN_SPACING + THORN_SPACING * 0.5
+		var idx := 0
+		while x < x1 - 2.0:
+			for side in [-1.0, 1.0]:
+				var base := Vector2(x + (2.0 if side > 0.0 else -2.0) * float(idx % 2), side * half.y * 0.82)
+				var tip := base + Vector2(1.5 * float((idx % 3) - 1), side * (5.0 + float(idx % 2) * 1.5))
+				draw_colored_polygon(PackedVector2Array([base + Vector2(-2.2, 0.0), tip, base + Vector2(2.2, 0.0)]), thorn)
+				draw_line(base.lerp(tip, 0.55), tip, ec, 1.6, true)
+			x += THORN_SPACING
+			idx += 1
+		var w := x1 - x0
+		if "poison" in kinds:
+			# Gifttropfen sammeln sich unten und fallen ab.
+			var nd := maxi(1, int(w / 16.0))
+			for d in range(nd):
+				var dx := x0 + (float(d) + 0.5) * w / float(nd)
+				var ph := fposmod(_anim_time * 0.9 + float(d) * 0.37, 1.0)
+				var edge := Vector2(dx, 0.0) + down * half.y * 0.85
+				var grow := clampf(ph / 0.6, 0.0, 1.0)
+				var fall := maxf(0.0, ph - 0.6) / 0.4
+				var drop := edge + down * (2.0 + grow * 2.0 + fall * fall * 22.0)
+				var dc := Color(0.5, 1.0, 0.25, alpha * (1.0 - fall * 0.8))
+				draw_circle(drop, 1.4 + grow * 1.3, dc)
+				draw_circle(edge + down * 1.5, 1.8, Color(0.4, 0.85, 0.2, alpha * 0.8))
+		if "fire" in kinds:
+			# Flammenzungen züngeln an beiden Kanten.
+			var nf := maxi(2, int(w / 9.0))
+			for f in range(nf):
+				var fx := x0 + (float(f) + 0.5) * w / float(nf)
+				var side := -1.0 if f % 2 == 0 else 1.0
+				var flick := 0.6 + 0.4 * sin(_anim_time * 13.0 + float(f) * 2.1)
+				var base := Vector2(fx, side * half.y * 0.7)
+				var tip := base + Vector2(sin(_anim_time * 7.0 + float(f)) * 2.0, side * (6.0 + 6.0 * flick))
+				draw_colored_polygon(PackedVector2Array([base + Vector2(-3.0, 0.0), tip, base + Vector2(3.0, 0.0)]),
+					Color(1.0, 0.45, 0.1, alpha * 0.85))
+				draw_colored_polygon(PackedVector2Array([base + Vector2(-1.5, 0.0), base.lerp(tip, 0.6), base + Vector2(1.5, 0.0)]),
+					Color(1.0, 0.9, 0.4, alpha))
+		if "frost" in kinds:
+			# Raureif-Überzug und Eiszacken.
+			draw_rect(Rect2(Vector2(x0, -half.y * 0.9), Vector2(w, half.y * 1.8)), Color(0.75, 0.93, 1.0, alpha * 0.22), true)
+			var ni := maxi(1, int(w / 13.0))
+			for i2 in range(ni):
+				var ix := x0 + (float(i2) + 0.5) * w / float(ni)
+				var side := 1.0 if i2 % 2 == 0 else -1.0
+				var base := Vector2(ix, side * half.y * 0.9)
+				var tip := base + Vector2(0.0, side * (5.0 + float(i2 % 3) * 2.0))
+				draw_colored_polygon(PackedVector2Array([base + Vector2(-2.0, 0.0), tip, base + Vector2(2.0, 0.0)]),
+					Color(0.8, 0.95, 1.0, alpha * 0.9))
+		if "shock" in kinds:
+			# Zuckende Blitzbögen entlang der Wand.
+			var seed_t := int(_anim_time * 14.0)
+			var rr := RandomNumberGenerator.new()
+			rr.seed = seed_t * 131 + int(x0)
+			var nb := maxi(1, int(w / 40.0))
+			for b in range(nb):
+				var pts := PackedVector2Array()
+				var bx0 := x0 + w * float(b) / float(nb)
+				var bx1 := x0 + w * float(b + 1) / float(nb)
+				for st in range(7):
+					var t := float(st) / 6.0
+					pts.append(Vector2(lerpf(bx0, bx1, t), rr.randf_range(-1.0, 1.0) * half.y * 0.9))
+				draw_polyline(pts, Color(0.5, 0.8, 1.0, alpha * 0.5), 4.0, true)
+				draw_polyline(pts, Color(1.0, 1.0, 0.7, alpha), 1.5, true)

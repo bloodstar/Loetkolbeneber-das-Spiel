@@ -21,6 +21,7 @@ var _decoy_pigs: Dictionary = {}  # Köder-Instanz-ID -> VoxelBoar
 var _pigs: Dictionary = {}        # Player-Instanz-ID -> VoxelBoar
 var _crates: Dictionary = {}      # Vector2i -> Node3D
 var _druid_walls: Dictionary = {} # DruidWall-Instanz-ID -> MeshInstance3D
+var _druid_rubble: Dictionary = {} # DruidWall-Instanz-ID -> Node3D (Geröll + Erdriss)
 var _beasts: Dictionary = {}      # HordeEnemy-Instanz-ID -> HordeBeast / VoxelPig (Boss)
 var _balls: Dictionary = {}       # RollingBall-Instanz-ID -> MeshInstance3D (Bällebad)
 var _shadow_mat: StandardMaterial3D
@@ -1008,18 +1009,32 @@ func _sync_druid_walls() -> void:
 		elif w.heal_per_sec > 0.0:
 			moss_col = Color(0.5, 0.95, 0.55)
 		moss_col.a = col.a
-		var g := w.grow_fraction()
+		var mm: StandardMaterial3D = null
+		if n > 0:
+			mm = holder.get_child(0).get_node("Moss").material_override as StandardMaterial3D
+		if mm != null:
+			# Elementarwand: Moos glüht in der Elementfarbe.
+			mm.emission_enabled = not w.element_kinds.is_empty()
+			if mm.emission_enabled:
+				mm.emission = Color(w.element_color.r, w.element_color.g, w.element_color.b)
+				mm.emission_energy_multiplier = 0.25 + 0.15 * sin(Time.get_ticks_msec() * 0.006)
+		_sync_druid_rubble(w, wid)
+		var age := w.age()
 		for k in range(n):
 			var mi := holder.get_child(k) as MeshInstance3D
 			mi.visible = w.segment_alive(k)
 			var f := w.segment_fraction(k)
-			# Wachsen: Segmente steigen vom Startpunkt aus nacheinander auf.
+			# Aufbrechen: Alle Segmente stoßen fast gleichzeitig aus dem Boden
+			# (leicht versetzt, schießen kurz über die volle Höhe hinaus und
+			# setzen sich), dazu ein kurzes Rütteln.
 			var cx := -w.length * 0.5 + (float(k) + 0.5) * sl
-			var reach := absf(cx - w.grow_origin) / maxf(1.0, w.length)
-			var rise := clampf(g * 1.6 - reach, 0.05, 1.0)
-			var seg_h := h * rise * (0.75 + 0.25 * f)
+			var delay := (absf(cx - w.grow_origin) / maxf(1.0, w.length)) * 0.08 + float((k * 7) % 3) * 0.02
+			var u := clampf((age - delay) / DruidWall.GROW_TIME, 0.0, 1.0)
+			var rise := _ease_out_back(u) if u < 1.0 else 1.0
+			var seg_h := maxf(1.0, h * rise * (0.75 + 0.25 * f) * (1.0 + 0.06 * float((k * 5) % 3) * (1.0 - u)))
 			(mi.mesh as BoxMesh).size = Vector3(sl - 1.5, seg_h, w.thickness * (0.85 + 0.15 * f))
-			mi.position = Vector3(cx, seg_h * 0.5, 0.0)
+			var shake := 1.6 * (1.0 - u) * sin(age * 70.0 + float(k)) if u < 1.0 else 0.0
+			mi.position = Vector3(cx + shake, seg_h * 0.5, 0.0)
 			(mi.material_override as StandardMaterial3D).albedo_color = col
 			var moss_node := mi.get_node("Moss") as MeshInstance3D
 			(moss_node.mesh as BoxMesh).size = Vector3(sl + 1.0, 6.0, w.thickness + 2.0)
@@ -1029,6 +1044,86 @@ func _sync_druid_walls() -> void:
 		if not seen.has(wid):
 			(_druid_walls[wid] as Node).queue_free()
 			_druid_walls.erase(wid)
+	for wid in _druid_rubble.keys():
+		if not seen.has(wid):
+			(_druid_rubble[wid] as Node).queue_free()
+			_druid_rubble.erase(wid)
+
+static func _ease_out_back(t: float) -> float:
+	var c1 := 1.70158
+	var c3 := c1 + 1.0
+	return 1.0 + c3 * pow(t - 1.0, 3.0) + c1 * pow(t - 1.0, 2.0)
+
+const DRUID_RUBBLE_GRAVITY: float = 900.0
+const DRUID_RUBBLE_COLORS: Array[Color] = [
+	Color(0.36, 0.26, 0.17), Color(0.45, 0.34, 0.22), Color(0.4, 0.38, 0.35), Color(0.3, 0.22, 0.15),
+]
+
+## Aufgebrochener Boden unter dem Wurzelwall: ein dunkler Erdriss und Brocken,
+## die beim Erscheinen seitlich herausfliegen und neben der Wand liegen
+## bleiben. Die Flugbahn hängt nur vom Alter der Wand ab (kein eigener
+## Zustand), Host und Clients sehen dasselbe.
+func _sync_druid_rubble(w: DruidWall, wid: int) -> void:
+	var node: Node3D = _druid_rubble.get(wid, null)
+	if node == null:
+		node = Node3D.new()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(w.length * 31.0) + int(absf(w.rotation) * 977.0) + int(w.global_position.x) * 13
+		var mat_cache := {}
+		# Erdriss: flache, dunkle Platte unter der Wand.
+		var rift := MeshInstance3D.new()
+		var rift_mesh := BoxMesh.new()
+		rift_mesh.size = Vector3(w.length + 12.0, 1.5, w.thickness + 14.0)
+		rift.mesh = rift_mesh
+		var rift_mat := StandardMaterial3D.new()
+		rift_mat.albedo_color = Color(0.17, 0.12, 0.08)
+		rift_mat.roughness = 1.0
+		rift.material_override = rift_mat
+		rift.position = Vector3(0.0, 0.6, 0.0)
+		rift.name = "Rift"
+		node.add_child(rift)
+		var count := 8 + int(w.length / 10.0)
+		for i in range(count):
+			var chunk := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			var sz := rng.randf_range(3.5, 8.5)
+			box.size = Vector3(sz, sz * rng.randf_range(0.6, 1.0), sz * rng.randf_range(0.7, 1.1))
+			chunk.mesh = box
+			var ci := rng.randi() % DRUID_RUBBLE_COLORS.size()
+			if not mat_cache.has(ci):
+				var m := StandardMaterial3D.new()
+				m.albedo_color = DRUID_RUBBLE_COLORS[ci]
+				m.roughness = 1.0
+				mat_cache[ci] = m
+			chunk.material_override = mat_cache[ci]
+			var side := -1.0 if i % 2 == 0 else 1.0
+			chunk.set_meta("p0", Vector3(rng.randf_range(-0.5, 0.5) * w.length, sz * 0.4, side * w.thickness * 0.4))
+			chunk.set_meta("v", Vector3(rng.randf_range(-30.0, 30.0), rng.randf_range(160.0, 300.0), side * rng.randf_range(45.0, 120.0)))
+			chunk.set_meta("spin", Vector3(rng.randf_range(-9.0, 9.0), rng.randf_range(-9.0, 9.0), rng.randf_range(-9.0, 9.0)))
+			chunk.set_meta("rest", sz * 0.4)
+			node.add_child(chunk)
+		add_child(node)
+		_druid_rubble[wid] = node
+	node.position = Vector3(w.global_position.x, w.base_z, w.global_position.y)
+	node.rotation = Vector3(0.0, -w.rotation, 0.0)
+	var age := w.age()
+	var alpha := w.visual_alpha()
+	for c in node.get_children():
+		if c.name == "Rift":
+			(c as MeshInstance3D).scale = Vector3(1.0, 1.0, clampf(age / 0.15, 0.05, 1.0))
+			continue
+		var p0: Vector3 = c.get_meta("p0")
+		var v: Vector3 = c.get_meta("v")
+		var rest: float = c.get_meta("rest")
+		# Flug bis zur Landung, dann liegen bleiben.
+		var t_land := (v.y + sqrt(v.y * v.y + 2.0 * DRUID_RUBBLE_GRAVITY * maxf(0.0, p0.y - rest))) / DRUID_RUBBLE_GRAVITY
+		var t := minf(age, t_land)
+		var pos := p0 + v * t + Vector3(0.0, -0.5 * DRUID_RUBBLE_GRAVITY * t * t, 0.0)
+		pos.y = maxf(pos.y, rest)
+		(c as Node3D).position = pos
+		(c as Node3D).rotation = (c.get_meta("spin") as Vector3) * t
+		# Zerfällt die Wand, versinkt das Geröll mit.
+		(c as Node3D).scale = Vector3.ONE * clampf(alpha * 1.2, 0.05, 1.0)
 
 func _sync_camera() -> void:
 	if cam == null or camera_2d == null or not is_instance_valid(camera_2d):

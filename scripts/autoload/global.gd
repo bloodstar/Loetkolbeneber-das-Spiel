@@ -893,7 +893,7 @@ func _setup_heroes() -> void:
 	druid.description = "Formt das Schlachtfeld mit lebenden Wänden."
 	druid.passive_desc = "Wurzelkraft: Regeneriert ständig %d HP pro Sekunde" % int(Player.DRUID_PASSIVE_REGEN)
 	druid.ability_name = "Wurzelwall"
-	druid.ability_desc = "Lässt quer zur Zielrichtung eine Rankenwand wachsen, die Schüsse und Gegner aufhält!"
+	druid.ability_desc = "Lässt quer zur Zielrichtung eine Rankenwand aus dem Boden brechen: 20 Schaden und 3 s 20 % langsamer für Gegner an der Stelle, danach hält sie Schüsse und Gegner auf!"
 	druid.ability_cooldown = 7.0
 	druid.dash_name = "Rankenschwung"
 	druid.dash_desc = "Eine Ranke zieht dich zur nächsten Wand oder Decke in Zielrichtung."
