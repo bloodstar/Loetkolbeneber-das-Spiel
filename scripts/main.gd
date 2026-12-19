@@ -960,7 +960,9 @@ func _on_player_died(dead_player_index: int) -> void:
 	var alive_teams: Array[int] = []
 	for p in players:
 		# Wer per Unsterblichkeit gleich wieder aufsteht, zählt als lebend.
-		if is_instance_valid(p) and (p.current_health > 0.0 or p.is_reviving()):
+		# is_dead zuerst: Ein gerade gestorbener Eber ist bis zum Frame-Ende
+		# noch gültig und darf nicht mehr als lebend zählen.
+		if is_instance_valid(p) and not p.is_dead and (p.current_health > 0.0 or p.is_reviving()):
 			alive.append(p.player_index)
 			if not alive_teams.has(p.team_id):
 				alive_teams.append(p.team_id)
@@ -2138,6 +2140,7 @@ func _player_snapshot(player: Player, with_appearance: bool = true) -> Dictionar
 		"reflect": player.damage_reflect_percent,
 		"poison": player.poison_ticks_left,
 		"stn": snappedf(player.stun_visual_time(), 0.01),
+		"vsn": snappedf(player.vine_snare_timer, 0.05),
 		"shield": player.current_shield,
 		"max_shield": player.max_shield,
 		"vorbs": player.vampire_orbs,

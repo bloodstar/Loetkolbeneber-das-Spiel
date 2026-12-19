@@ -173,6 +173,7 @@ func setup(main: Node, lg: LevelGenerator, id: String, seed_value: int, replica:
 		"lava":
 			if not is_replica:
 				flag_pos = _highest_spot()
+				_place_players_same_height()
 			# Die Turm-Lava hält in der Challenge nicht unter dem Gipfel an.
 			var lava: Dictionary = main.get("rising_lava")
 			if not lava.is_empty():
@@ -923,6 +924,37 @@ func _highest_spot() -> Vector2:
 		if flag == best or p.y < flag.y - 1.0 or (absf(p.y - flag.y) <= 1.0 and absf(p.x - mid_x) < absf(flag.x - mid_x)):
 			flag = p
 	return flag
+
+## Jochen 2026-12-17: Beim Lava-Aufstieg starten alle auf derselben Höhe.
+## Alle Eber kommen auf die tiefste Spawn-Reihe (Turmboden), gleichmäßig
+## über die Breite verteilt, damit keiner einen Kletter-Vorsprung hat.
+func _place_players_same_height() -> void:
+	var cands := level.get_all_spawn_positions()
+	if cands.is_empty():
+		return
+	var low_y := -INF
+	for c in cands:
+		low_y = maxf(low_y, c.y)
+	var row: Array[Vector2] = []
+	for c in cands:
+		if absf(c.y - low_y) <= 1.0:
+			row.append(c)
+	row.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+	var players: Array = []
+	for p in main_node.players:
+		if is_instance_valid(p):
+			players.append(p)
+	if players.is_empty():
+		return
+	players.sort_custom(func(a, b) -> bool: return a.player_index < b.player_index)
+	var n := players.size()
+	for i in range(n):
+		# Mittelpunkte von n gleich breiten Abschnitten der Reihe.
+		var idx := clampi(int((float(i) + 0.5) / float(n) * float(row.size())), 0, row.size() - 1)
+		var p = players[i]
+		p.global_position = row[idx]
+		if "velocity" in p:
+			p.velocity = Vector2.ZERO
 
 func _update_lava() -> void:
 	if flag_pos == Vector2.INF:

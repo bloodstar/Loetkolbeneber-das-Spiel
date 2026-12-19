@@ -239,6 +239,8 @@ Karten-Übersicht</a></li>
 <li><a href="#-maps--spielfeld-objekte"
 id="toc--maps--spielfeld-objekte">🌍 Maps &amp;
 Spielfeld-Objekte</a></li>
+<li><a href="#-grafik--effekte" id="toc--grafik--effekte">🎨 Grafik
+&amp; Effekte</a></li>
 <li><a href="#-runden-modifier" id="toc--runden-modifier">🎲
 Runden-Modifier</a></li>
 <li><a href="#-bots" id="toc--bots">🤖 Bots</a></li>
@@ -946,6 +948,10 @@ oder Decke prallt, ist betäubt</td>
 Heilfelder werden als Zonen gezeichnet. Feuer landet immer auf dem Boden
 darunter und fährt auf beweglichen Plattformen, Wippen und Kisten
 mit.</p>
+<p><strong>Auffrischen statt Stapeln:</strong> Legt derselbe Spieler
+Feuer, Eis oder eine Giftwolke dicht neben eine eigene Fläche gleicher
+Art (bis zum halben Radius), entsteht keine zweite Zone. Die alte
+frischt sich auf und übernimmt Dauer, Größe und die stärkeren Werte.</p>
 <hr />
 <h2 id="-nahkampf">🔨 Nahkampf</h2>
 <p>Nahkampf gehört fest zum Helden und liegt auf
@@ -1312,7 +1318,13 @@ Runde gewählt</strong> hat (der Schütze zuerst).</p>
 Matches. Für jedes Match gibt es das Ergebnis, die Match-Statistik und
 die Ehrungen wie auf dem Win-Screen. Dazu kommen pro Runde die Karte,
 die vor der Runde gewählten Karten und die Kill-Clips zum Abspielen (▶),
-außerdem das ganze Kill-Log. Gespeichert wird nach jedem Match unter
+außerdem das ganze Kill-Log. Unter der Match-Statistik gibt es pro
+Spieler einen umschaltbaren Block: Zahlen (Kills, Tode, Schaden,
+Fähigkeits- und Nahkampfschaden, erhaltener Schaden, Blocks, Heilung,
+Trefferquote), die beiden Kuchen <strong>Schaden nach Quelle</strong>
+und <strong>Schaden erhalten von</strong> sowie seine Karten mit
+Kartenverteilung. Ältere Matches ohne diese Daten zeigen einen Hinweis.
+Gespeichert wird nach jedem Match unter
 <code>user://match_history</code>, auch online auf jedem Rechner. Nicht
 im Horden-Modus, im Bot-Test und im Testraum. LÖSCHEN (zweimal klicken)
 entfernt ein Match.</p>
@@ -1800,6 +1812,15 @@ Karten tragen im Draft, in der Lobby und im Tab-Blatt die orange Zeile
 Zweig bei Evolutionen, Mechanik mit Beispielkarten).</li>
 <li><strong>Tab halten</strong> zeigt während der Wahl dein
 Charakterblatt mit den Werten der nächsten Runde.</li>
+<li><strong>Aufholbonus</strong> (Lobby-Schalter, in Presets
+gespeichert): Wer im normalen Verlierer-Draft weit hinten liegt, sieht
+Epic- und Legendary-Karten öfter. Ab 20 % Rückstand aufs Punkteziel
+x1,25, ab 40 % x1,5.</li>
+<li><strong>Ausbaukarten</strong> (Evolutionen und Stufe II) deiner
+eigenen Karten zählen innerhalb ihrer Seltenheit doppelt, damit dein
+Build eher weiterwächst.</li>
+<li><strong>Bots</strong> wählen Karten nach Passung zu ihrem Build,
+nicht einfach nach Seltenheit.</li>
 </ul>
 <h3 id="pre-draft">Pre-Draft</h3>
 <p>Lobby-Regel unter <strong>Tab Regeln → Karten-Draft</strong>. Steht
@@ -1940,23 +1961,17 @@ Verlangsamte), Tiefkühlung (stärkere Verlangsamung), Splitternova
 (Frostnova verschießt Splitter), Gletscherhaut (schneller und Heilung
 auf eigenem Eis), Kältepanzer (Rüstung, Nahkampf-Angreifer werden
 verlangsamt).</p>
-<h3 id="kartenstatistik--automatische-aufwertung">Kartenstatistik &amp;
-automatische Aufwertung</h3>
+<h3 id="kartenstatistik">Kartenstatistik</h3>
 <p>Das Spiel führt im Hintergrund <code>card_statistics.json</code> mit
 <strong>Pickrate</strong>, <strong>Killrate</strong> und
-<strong>Winrate</strong> jeder Karte, inklusive Nahkampfschaden. Alle 3
-abgeschlossenen Matches wird ausgewertet. Eine Karte steigt um eine
-Seltenheit auf, wenn sie:</p>
-<ul>
-<li>mindestens 8 Match-Samples hat,</li>
-<li>seit der letzten Aufwertung 8 Matches vergangen sind,</li>
-<li>eine geglättete Winrate von mindestens 55 % hat und</li>
-<li>mindestens 15 Prozentpunkte über dem Schnitt ihrer Seltenheit
-liegt.</li>
-</ul>
-<p>Pro Auswertung steigt höchstens eine Karte je Seltenheit auf,
-Legendary ist das Maximum. Abgewertet wird nie. Wer die Datei löscht,
-setzt alle Seltenheiten zurück.</p>
+<strong>Winrate</strong> jeder Karte, inklusive Nahkampfschaden.</p>
+<p><strong>Seit 7.12.2026 steigen Karten nicht mehr automatisch eine
+Seltenheit auf.</strong> Frühere automatische Aufstiege werden nicht
+mehr angewendet. Stattdessen listet Optionen →
+<strong>STATISTIK</strong> → Hinweise unter <strong>Auffällig starke
+Karten</strong> alle Karten, deren Siegquote mindestens 15 Punkte über
+dem Schnitt ihrer Seltenheit liegt. Ob eine Karte dann umgebaut oder
+umgestuft wird, entscheidet ein Balance-Update.</p>
 <hr />
 <h2 id="-karten-übersicht">📚 Karten-Übersicht</h2>
 <p>Insgesamt gibt es über <strong>230 Karten</strong>: rund 210 in den
@@ -3312,7 +3327,8 @@ Projektile zurück)</td>
 <p>Der Host wählt die Map unter <strong>Regeln → Spielfeld</strong>.
 <strong>Zufällig</strong> zieht pro Runde eine der aktiven Maps
 (abschaltbar im Reiter <strong>Levels</strong>), alle Spieler bekommen
-dieselbe.</p>
+dieselbe. Das funktioniert wie ein Kartenstapel: Eine Map kommt erst
+wieder dran, wenn alle aktiven Maps einmal gespielt wurden.</p>
 <table>
 <thead>
 <tr class="header">
@@ -3387,8 +3403,8 @@ Kistentürmen</td>
 <td style="text-align: left;"><strong>Sonnentempel</strong></td>
 <td style="text-align: left;">Arena</td>
 <td style="text-align: left;">Riesige hohle Pyramide über drei Viertel
-der Breite (drüberlaufen oder unten hinein), Kistenkette über der
-Spitze</td>
+der Breite (drüberlaufen oder unten hinein), oben ein begehbares Plateau
+sieben Kacheln breit, Kistenkette darüber</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong>Kettenwerk</strong></td>
@@ -3557,6 +3573,12 @@ Asteroiden kommen von vorn</td>
 </table>
 <p>Auf Scroll-Maps folgt die Kamera dir. Gegner außerhalb des Bildes
 zeigen Pfeile am Rand.</p>
+<p><strong>Große Karten</strong> (88 × 50 Kacheln) zoomen höchstens bis
+0,75 heraus. Passen nicht alle Spieler ins Bild, folgt die Kamera den
+eigenen Spielern, die anderen zeigen Randpfeile.</p>
+<p><strong>Kamera-Vorausblick:</strong> Spielt nur ein Mensch am
+Bildschirm, schaut die Kamera ein Stück in Richtung Fadenkreuz. Das
+setzt weich ein und klappt auch am Kartenrand und in der Arena.</p>
 <h3 id="autoscroll">Autoscroll</h3>
 <p>Auf Autoscroll-Maps (Seitenansicht und die Arena-Karte
 <em>Rennstrecke</em>) fährt ein Bildfenster von etwa 40 Kacheln Breite
@@ -3848,6 +3870,44 @@ verlängern die Dauer bzw. erhöhen die Heilung</td>
 </tr>
 </tbody>
 </table>
+<hr />
+<h2 id="-grafik--effekte">🎨 Grafik &amp; Effekte</h2>
+<p><strong>Level-Grafik</strong> (Optionen → Grafik): Standard ist das
+<strong>Voxel-Diorama</strong>. Kacheln, Felsen, Gebüsch und Rauch
+bestehen aus kleinen Würfeln, mit Tiefe nach hinten (Fluchtpunkt oben).
+Alternativ <strong>Pixel, verspielt</strong> (Pixel-Kacheln, Deko,
+Parallax-Hintergrund) oder <strong>Klassisch</strong>.</p>
+<p><strong>Schlachtfeld-Look</strong>: Die Arena ist eine Insel mit
+Deko-Ring und Erdschnitt unter Rauchhimmel und Abendsonne: tote Bäume,
+Sandsäcke, Panzersperren, brennende Fässer mit Rauch und Glut. In der
+Seitenansicht (Voxel) stehen ähnliche Kriegs-Deko, brennende Fässer und
+Rauchsäulen. Explosionen hinterlassen Ruß- und Erdkrater am Boden
+(Arena) bzw. Rußspuren auf den Kacheln.</p>
+<p><strong>Partikel</strong> aus Voxel-Würfeln:</p>
+<ul>
+<li><strong>Schuss</strong>: Mündungsblitz, Rauch und Hülsen, Staub beim
+Landen und beim Dash.</li>
+<li><strong>Einschlag</strong>: Funken in Kugel- oder Elementfarbe,
+Staub und Brocken in der Farbe der getroffenen Fläche, Splitter bei
+Kisten.</li>
+<li><strong>Treffer am Eber</strong>: Funkenkegel, kurzer Würfel-Blitz,
+Schild-Splitter, Feuer-, Frost-, Gift- und Blitzpartikel je nach
+Element.</li>
+<li><strong>Explosionen</strong>: Glutschwall, Rauchsäule, Trümmer mit
+Schwerkraft und ein glimmender Brandfleck, der über 10 s ausgeht.</li>
+</ul>
+<p>Die Menge regelt Optionen → Grafik → Effekte.</p>
+<p><strong>Level-Aufbau</strong>: Zum Rundenstart fallen die Kacheln auf
+ihren Platz, Boden und Spawn-Flächen zuerst, mit Stauchen und
+Würfel-Staub. Reine Optik, abschaltbar, nicht in der Arena, im Testraum
+und im Bot-Test.</p>
+<p><strong>Bildschirmwechsel</strong>: Das alte Bild wird von einem
+Einschlagpunkt aus in Würfel gesprengt (Glühen, Ruß, Blitz, leiser
+Knall). Beim Rundenstart geht es direkt in den Level-Aufbau über.</p>
+<p><strong>Schlachtfeld-Ton</strong>: dumpfer Knall unter jeder
+Explosion mit Krater, Einschlag-Geräusch, wenn eine Kugel in Wand oder
+Boden endet, dazu Brand-Knistern und fernes Grollen, je lauter, desto
+mehr Fässer und Rauchsäulen brennen.</p>
 <hr />
 <h2 id="-runden-modifier">🎲 Runden-Modifier</h2>
 <p>Jede Runde können zufällig Modifier aktiv sein. Bei Rate 100 %: 53 %
@@ -4147,6 +4207,16 @@ Leiterbahnen, zwei Eber mit Lötkolben, die Knöpfe in der Mitte.</p>
 unten)</td>
 </tr>
 <tr class="even">
+<td style="text-align: left;"><strong>MATCHVERLAUF</strong></td>
+<td style="text-align: left;">Die letzten 30 Matches mit Statistik,
+Kill-Clips und ganzem Replay (siehe Matchverlauf)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><strong>TESTRAUM</strong></td>
+<td style="text-align: left;">Karten und Helden in Ruhe ausprobieren
+(siehe unten)</td>
+</tr>
+<tr class="even">
 <td style="text-align: left;"><strong>HELDEN</strong></td>
 <td style="text-align: left;">Übersicht aller Helden mit Werten und
 Fähigkeiten</td>
@@ -4172,8 +4242,26 @@ Fähigkeiten</td>
 <p><strong>Optionen</strong> gibt es im Hauptmenü und in der Runde über
 <code>Esc</code>:</p>
 <ul>
-<li><strong>Grafik</strong>: Fenster, Vollbild oder Vollbild-Fenster
-(randlos).</li>
+<li><strong>Grafik</strong>:
+<ul>
+<li><strong>Anzeigemodus</strong>: Fenster, Vollbild oder
+Vollbild-Fenster (randlos).</li>
+<li><strong>Grafikstufe</strong>: Niedrig, Mittel oder Hoch. Niedrig ist
+für Laptops mit Grafik im Prozessor (z. B. Intel Iris Xe). Wer einen
+Einzelwert ändert, landet bei „Eigene“.</li>
+<li><strong>Level-Grafik</strong>: <strong>Voxel-Diorama</strong>
+(Standard, Level aus kleinen Würfeln), <strong>Pixel, verspielt</strong>
+oder <strong>Klassisch</strong> (alte Kacheln). Gilt ab der nächsten
+Runde.</li>
+<li><strong>Einzelwerte</strong>: Kantenglättung, 3D-Auflösung (nur
+Arena, mit FSR hochskaliert), Schatten in der Arena, Kontaktschatten,
+Effektmenge (Funken, Splitter, Staub …) und Glühen.</li>
+<li><strong>Bildrate</strong>: FPS-Limit (30, 60, 90, 120, 144 oder
+unbegrenzt), VSync, FPS-Anzeige.</li>
+<li><strong>Anzeigen</strong> einzeln abschaltbar: Schadenszahlen,
+Eigenen Eber markieren, Killfeed, Kill-Ansagen, MVP-Clip am Rundenende,
+Level-Aufbau beim Rundenstart, Warnung bei wenig Leben.</li>
+</ul></li>
 <li><strong>Audio</strong>: Gesamt, Effekte und Musik, je 0–100 %.</li>
 <li><strong>Effekt-Set</strong> (Soundpaket): Arena (Standard), Retro,
 Handgemacht (Foley), Modernes Sci-Fi, Kräftig &amp; echt, Magie &amp;
@@ -4182,10 +4270,31 @@ Zauber, Werkstatt &amp; Metall, Weich &amp; verspielt und optional
 Gilt nur auf deinem PC.</li>
 <li><strong>Steuerung</strong>: Feld anklicken, neue Taste drücken.
 Doppelte Belegungen werden angezeigt, <strong>STANDARD
-WIEDERHERSTELLEN</strong> setzt alles zurück.</li>
+WIEDERHERSTELLEN</strong> setzt alles zurück. Dazu
+<strong>Zaubern</strong>: <em>Halten</em> (Taste halten zeigt die
+Zielvorschau, Loslassen zaubert) oder <em>Sofort</em> (zaubert direkt am
+Mauszeiger). Und das <strong>Fadenkreuz</strong>, das in der Runde den
+Mauszeiger ersetzt: Aus, Normal, Groß oder Sehr groß, Farbe Weiß, Gelb,
+Neongrün, Cyan oder Pink. Menüs, Kartenwahl und Endbildschirm behalten
+den Pfeil.</li>
+<li><strong>STATISTIK</strong> öffnet die Balance-Auswertung (siehe
+Statistiken), <strong>KARTENEDITOR</strong> den Karteneditor (siehe
+Spielart). In einer Testrunde aus dem Editor heißt der Knopf
+<strong>ZURÜCK ZUM EDITOR</strong>.</li>
 </ul>
 <p>Jede Map-Stilrichtung hat eine eigene, ruhige
-<strong>Hintergrundmusik</strong>.</p>
+<strong>Hintergrundmusik</strong>. Bei Explosionen wird die Musik kurz
+leiser (Ducking), damit der Knall durchkommt.</p>
+<h3 id="testraum">Testraum</h3>
+<p>Hauptmenü → <strong>TESTRAUM</strong>: eine Übungsrunde gegen einen
+Dummy, ohne Modifier, Sudden Death und Statistik. Die Seitenleiste
+(<code>F2</code>) wählt Karte (Seitenansicht, Arena oder eigene), deinen
+Helden und den des Dummys, was der Dummy tut (stehen und schießen, nur
+zielen oder wie ein Bot) und Karten für dich oder den Dummy, ausgesucht
+wie im Draft. Dazu ALLE KARTEN WEG, VOLLE HP, MESSUNG NULLEN und NEU
+LADEN (<code>F9</code>). Schadenszahlen und Messwerte zeigen den letzten
+Treffer, den Schaden pro Sekunde und die Summe. Wer stirbt, ist nach 1 s
+wieder da.</p>
 <hr />
 <h2 id="-erfolge-titel--freischaltungen">🏅 Erfolge, Titel &amp;
 Freischaltungen</h2>
@@ -4382,16 +4491,49 @@ Clip ab, wie die Fähigkeit im Spiel aussieht.</li>
 <li><strong>Am Charakter</strong>: Munitionsstriche bzw. Nachlade-Ring
 und Lebensbalken mit Schild-Overlay. Die früheren kleinen Symbole
 darunter sind in die Fähigkeitenleiste gewandert.</li>
+<li><strong>Ausgegraute Fähigkeiten</strong>: Kann eine Fähigkeit gerade
+nichts tun (z. B. Blutbersten ohne Schild, Blutruf ohne Kugel in
+Reichweite), ist ihr Feld grau, der Tooltip nennt den Grund. Drückst du
+trotzdem, blinkt das Feld rot.</li>
+<li><strong>Upgrade-Leiste</strong> unten links: deine Karten als kleine
+Icons, ohne Karten ausgeblendet.</li>
+<li><strong>Eigener Eber</strong>: Ein Leuchten in deiner Spielerfarbe
+um die Figur und ein Pfeil über dem Kopf, damit du dich im Gewühl
+findest (abschaltbar).</li>
+<li><strong>Spielernamen</strong> statt P1/P2 in Statusbox,
+Fähigkeitenleiste und Ansagen, mit Klassen-Icon daneben.</li>
+<li><strong>Ausgeschiedene Spieler</strong> stehen während der Runde
+grau und blass in Statusbox und Punkteliste, mit AUSGESCHIEDEN neben dem
+Namen.</li>
+<li><strong>Schadenszahlen</strong>: schwebende Zahlen über getroffenen
+Figuren, auch online.</li>
+<li><strong>Wenig Leben</strong>: unter 25 % Leben roter Bildschirmrand
+und pulsierender Leistenrahmen.</li>
+<li><strong>Killfeed</strong> oben rechts: wer wen womit besiegt hat
+(Schuss, Nahkampf, Fähigkeits- oder Karten-Icon, Ulti mit Goldrahmen)
+oder woran jemand gestorben ist (Lava, Zone, Laser, Stacheln, Einsturz
+…). Mithelfer stehen mit <code>+</code> dabei, RACHE! und DOPPELKILL! in
+Gold. Der Tooltip zeigt den letzten Treffer und die
+Schadensanteile.</li>
+<li><strong>Kill-Ansagen</strong>: große Ansage bei Multikills,
+Kill-Serien und beendeten Serien.</li>
+<li><strong>Kill-Log am Matchende</strong>: <strong>KILL-LOG ·
+ZEITLEISTE</strong> zeigt jede Runde als Zeile, oben die Kills, unten
+die Tode. Filter nach Spieler oder Ursache, Details mit letztem Treffer,
+Überschaden, Rückblick der letzten 8 s, Mithilfe und Rache. Pfeiltasten
+springen von Kill zu Kill.</li>
 <li><strong>Tab-Charakterblatt</strong>: Alle Werte, die Nahkampfwaffe
 und <strong>KARTEN-BONI (SUMMEN)</strong>. Geht auch während der
 Kartenwahl und wenn du tot bist. Ohne Blind Pick zeigt oben eine Leiste
 alle Spieler: bei gehaltenem Tab mit den Tasten 1–9 oder per Klick
 umschalten. Mit Blind Pick (online) bleibt es beim eigenen Blatt.</li>
 <li><strong>Kill-Cam</strong>: Beim rundenentscheidenden Tod läuft das
-Spiel 1,6 s lang in Zeitlupe (20 %), die Kamera zoomt auf den
-Treffer.</li>
-<li><strong>Screenshake</strong> bei Treffern, Kills und
-Explosionen.</li>
+Spiel 1,6 s lang in Zeitlupe (20 %), die Kamera zoomt auf den Treffer.
+Ein Banner nennt den entscheidenden Kill. Der Titel des MVP-Clips zeigt
+den Namen in Spielerfarbe mit Klassensymbol.</li>
+<li><strong>Screenshake</strong> bei Explosionen. Treffer,
+Barriere-Treffer und Wandaufprall wackeln nur, wenn sie deinen eigenen
+Eber betreffen.</li>
 <li><strong>Trefferanimation</strong>: Stauchen, Zittern, rotes
 Aufblitzen, Blutspritzer. Dazu ein Todes-Sound.</li>
 <li><strong>Match-Ende</strong>: Tabelle mit Punkten, Kills, Toden,

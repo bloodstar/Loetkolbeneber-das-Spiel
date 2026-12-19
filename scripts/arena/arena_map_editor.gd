@@ -119,6 +119,18 @@ var _race_check: CheckBox
 var _race_dir_opt: OptionButton
 var _boost_btns: Dictionary = {}
 var _delete_armed: bool = false
+# Felspinsel (zerstörbare Felsen, Kartenkey rock_stamps).
+const ROCK_MATS := [["", "Automatisch (nach Boden)"], ["sandstone", "Sandstein"], ["granite", "Granit"], ["earth", "Erde"]]
+const ArenaRocksScript := preload("res://scripts/arena/arena_rocks.gd")
+var rock_radius: float = 1.5
+var rock_level: int = 2
+var _rock_last: Vector2 = Vector2(-999, -999)
+var _rock_field := PackedByteArray()
+var _rock_field_dirty: bool = true
+var _rock_tiles: Vector2 = Vector2(-1, -1)
+var _rock_size_label: Label
+var _rock_mat_opt: OptionButton
+var _rock_lvl_btns: Dictionary = {}
 
 func _ready() -> void:
 	layer = 45
@@ -259,6 +271,12 @@ func _resize(w: int, h: int) -> void:
 				keep.append(r)
 		if meta.has(key):
 			meta[key] = keep
+	if meta.has("rock_stamps"):
+		var keep_r: Array = []
+		for st in meta["rock_stamps"]:
+			if float(st[0]) < w and float(st[1]) < h:
+				keep_r.append(st)
+		meta["rock_stamps"] = keep_r
 	if meta.has("powerup_spots"):
 		var keep_pu: Array = []
 		for sp in meta["powerup_spots"]:
@@ -281,13 +299,18 @@ func _snapshot() -> Dictionary:
 	for key in RACE_KEYS:
 		if meta.has(key):
 			race[key] = (meta[key] as Array).duplicate(true)
-	return {"cells": c, "walls": wl, "w": map_w, "h": map_h, "race": race}
+	return {"cells": c, "walls": wl, "w": map_w, "h": map_h, "race": race, "rocks": (meta.get("rock_stamps", []) as Array).duplicate(true)}
 
 func _apply_snapshot(s: Dictionary) -> void:
 	cells = s["cells"]
 	walls = s["walls"]
 	map_w = s["w"]
 	map_h = s["h"]
+	var rs: Array = s.get("rocks", [])
+	if rs.is_empty():
+		meta.erase("rock_stamps")
+	else:
+		meta["rock_stamps"] = rs
 	var race: Dictionary = s.get("race", {})
 	for key in RACE_KEYS:
 		if race.has(key):
@@ -317,6 +340,7 @@ func redo() -> void:
 
 func _changed() -> void:
 	_dirty = true
+	_rock_field_dirty = true
 	_validate()
 	if _canvas:
 		_canvas.queue_redraw()
@@ -861,6 +885,58 @@ func _build_ui() -> void:
 		wall_row.add_child(b)
 		_wallh_btns[wh[0]] = b
 
+	# Felsen
+	_section(side, "Felsen (zerstörbar)")
+	var rock_tool := _toggle("Felspinsel (G)", tool_group, func(): _set_tool("rock"))
+	rock_tool.tooltip_text = "Links malen setzt Fels, rechts radiert. Breite und Höhe unten. Felsen lassen sich im Spiel zerschießen und sprengen."
+	rock_tool.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side.add_child(rock_tool)
+	_tool_btns["rock"] = rock_tool
+	var rsize_row := HBoxContainer.new()
+	side.add_child(rsize_row)
+	rsize_row.add_child(_small_label("Breite"))
+	var rslider := HSlider.new()
+	rslider.min_value = 0.5
+	rslider.max_value = 6.0
+	rslider.step = 0.25
+	rslider.value = rock_radius
+	rslider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rslider.tooltip_text = "Pinselradius in Kacheln (Mausrad mit Strg ändert ihn auch)."
+	rslider.value_changed.connect(func(vv): rock_radius = vv; _update_rock_label(); _canvas.queue_redraw())
+	rsize_row.add_child(rslider)
+	_rock_size_label = _small_label("")
+	rsize_row.add_child(_rock_size_label)
+	var rlvl_row := HBoxContainer.new()
+	side.add_child(rlvl_row)
+	rlvl_row.add_child(_small_label("Höhe"))
+	var rl_group := ButtonGroup.new()
+	for lv in [[1, "niedrig"], [2, "halb"], [3, "hoch"]]:
+		var b := _toggle(lv[1], rl_group, func(): rock_level = lv[0]; _set_tool("rock"))
+		rlvl_row.add_child(b)
+		_rock_lvl_btns[lv[0]] = b
+	var rmat_row := HBoxContainer.new()
+	side.add_child(rmat_row)
+	rmat_row.add_child(_small_label("Gestein"))
+	var mat_names: Array = []
+	for m in ROCK_MATS:
+		mat_names.append(m[1])
+	_rock_mat_opt = _option(mat_names, func(i):
+		if str(ROCK_MATS[i][0]).is_empty():
+			meta.erase("rock_mat")
+		else:
+			meta["rock_mat"] = ROCK_MATS[i][0]
+		_dirty = true
+		_canvas.queue_redraw()
+	)
+	_rock_mat_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rmat_row.add_child(_rock_mat_opt)
+	rmat_row.add_child(_button("Alle löschen", func():
+		_push_undo()
+		meta.erase("rock_stamps")
+		_changed()
+	))
+	_update_rock_label()
+
 	# Wettrennen
 	_section(side, "Wettrennen")
 	var race_tools := HBoxContainer.new()
@@ -946,6 +1022,7 @@ func _build_ui() -> void:
 	_ramp_btns["E"].button_pressed = true
 	_wallh_btns["#"].button_pressed = true
 	_boost_btns["e"].button_pressed = true
+	_rock_lvl_btns[2].button_pressed = true
 
 func _section(parent: Control, text: String) -> void:
 	var l := Label.new()
@@ -1030,6 +1107,11 @@ func _sync_controls() -> void:
 		if RACE_DIR_ITEMS[i][0] == str(meta.get("race_dir", "")):
 			rd = i
 	_race_dir_opt.select(rd)
+	var rm := 0
+	for i in range(ROCK_MATS.size()):
+		if ROCK_MATS[i][0] == str(meta.get("rock_mat", "")):
+			rm = i
+	_rock_mat_opt.select(rm)
 	_delete_armed = false
 	_delete_btn.text = "Löschen"
 
@@ -1082,6 +1164,11 @@ func _canvas_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			if mb.pressed and tool == "rock" and mb.ctrl_pressed:
+				rock_radius = clampf(rock_radius + (0.25 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -0.25), 0.5, 6.0)
+				_update_rock_label()
+				_canvas.queue_redraw()
+				return
 			if mb.pressed:
 				var f := 1.15 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15
 				var before := _to_tiles(mb.position)
@@ -1107,14 +1194,23 @@ func _canvas_input(event: InputEvent) -> void:
 			return
 		_hover = _to_cell(mm.position)
 		_hover_corner = _to_corner(mm.position)
+		_rock_tiles = _to_tiles(mm.position)
 		if _painting and tool == "brush":
 			_paint_at(_hover, "." if _erasing else _current_char())
 			_changed()
+		elif _painting and tool == "rock":
+			_rock_stroke(_rock_tiles)
 		_canvas.queue_redraw()
 
 func _begin_action(pos: Vector2, erase: bool) -> void:
 	var c := _to_cell(pos)
 	_erasing = erase
+	if tool == "rock":
+		_push_undo()
+		_painting = true
+		_rock_last = Vector2(-999, -999)
+		_rock_stroke(_to_tiles(pos))
+		return
 	if tool == "wall":
 		if erase:
 			_push_undo()
@@ -1210,6 +1306,8 @@ func _input(event: InputEvent) -> void:
 			_set_tool("wall")
 		elif k.keycode == KEY_T:
 			_set_tool("gate")
+		elif k.keycode == KEY_G:
+			_set_tool("rock")
 		elif k.keycode == KEY_ESCAPE:
 			close_editor()
 		elif k.keycode == KEY_SPACE:
@@ -1279,8 +1377,12 @@ func _draw_canvas() -> void:
 	for w in walls:
 		var wc := _char_color(str(w[4])).lightened(0.15)
 		_canvas.draw_line(_pan + Vector2(w[0], w[1]) * z, _pan + Vector2(w[2], w[3]) * z, wc, maxf(3.0, z * 0.8))
+	_draw_rocks(z)
 	_draw_race_objects(font, z)
 	# Vorschau
+	if tool == "rock" and _rock_tiles.x > -1.0:
+		for p in _sym_points(_rock_tiles):
+			_canvas.draw_arc(_pan + p * z, rock_radius * z, 0.0, TAU, 48, Color(1, 0.85, 0.5, 0.9), 2.0)
 	if tool == "wall":
 		if _hover_corner.x >= 0:
 			_canvas.draw_circle(_pan + Vector2(_hover_corner) * z, maxf(3.0, z * 0.18), Color(1, 1, 1, 0.8))
@@ -1306,6 +1408,80 @@ func _draw_canvas() -> void:
 		var ch: String = cells[_hover.y][_hover.x]
 		var txt := "%d, %d  %s" % [_hover.x, _hover.y, _cell_name(ch)]
 		_canvas.draw_string(font, Vector2(12, _canvas.size.y - 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.9, 0.95, 1.0))
+
+func _update_rock_label() -> void:
+	if _rock_size_label != null:
+		_rock_size_label.text = str(snappedf(rock_radius, 0.25))
+
+## Spiegelpunkte eines Punkts in Kachelkoordinaten (Symmetrie-Einstellung).
+func _sym_points(p: Vector2) -> Array:
+	var out: Array = [p]
+	var mx := float(map_w) - p.x
+	var my := float(map_h) - p.y
+	match symmetry:
+		1:
+			out.append(Vector2(mx, p.y))
+		2:
+			out.append(Vector2(p.x, my))
+		3:
+			out.append(Vector2(mx, p.y))
+			out.append(Vector2(p.x, my))
+			out.append(Vector2(mx, my))
+		4:
+			out.append(Vector2(mx, my))
+	return out
+
+## Pinselstrich: setzt Stempel im Abstand eines halben Radius, rechts
+## radiert alle Stempel im Pinselkreis.
+func _rock_stroke(p: Vector2) -> void:
+	if p.x < 0.0 or p.y < 0.0 or p.x > map_w or p.y > map_h:
+		return
+	if _rock_last.distance_to(p) < maxf(0.25, rock_radius * 0.45):
+		return
+	_rock_last = p
+	var list: Array = (meta.get("rock_stamps", []) as Array).duplicate()
+	for q in _sym_points(p):
+		var qp: Vector2 = q
+		if _erasing:
+			var keep: Array = []
+			for st in list:
+				if Vector2(float(st[0]), float(st[1])).distance_to(qp) > rock_radius:
+					keep.append(st)
+			list = keep
+		else:
+			list.append([snappedf(qp.x, 0.05), snappedf(qp.y, 0.05), rock_radius, rock_level])
+	if list.is_empty():
+		meta.erase("rock_stamps")
+	else:
+		meta["rock_stamps"] = list
+	_changed()
+
+## Felsen als Voxelvorschau (4 x 4 je Kachel), dunkler je höher.
+func _draw_rocks(z: float) -> void:
+	if (meta.get("rock_stamps", []) as Array).is_empty():
+		return
+	if _rock_field_dirty:
+		_rock_field = ArenaRocksScript.generate(meta, map_w, map_h)
+		_rock_field_dirty = false
+	var vpt: int = ArenaRocksScript.VPT
+	var vw := map_w * vpt
+	var vz := z / float(vpt)
+	var tmp := {"floor_tex": meta.get("floor_tex", "grass"), "rock_mat": meta.get("rock_mat", "")}
+	var mat: Dictionary = ArenaRocksScript.MATERIALS[ArenaRocksScript.material_for(tmp)]
+	var strata: Array = mat["strata"]
+	for i in range(_rock_field.size()):
+		var l: int = _rock_field[i]
+		if l == 0:
+			continue
+		var vx := i % vw
+		var vy := i / vw
+		var cell := Vector2i(vx / vpt, vy / vpt)
+		var ch: String = cells[cell.y][cell.x] if _in_map(cell) else "."
+		if ch != "." :
+			continue
+		var c: Color = strata[mini(l - 1, strata.size() - 1)]
+		c = c.lightened(0.12 * float(l - 1))
+		_canvas.draw_rect(Rect2(_pan + Vector2(vx, vy) * vz, Vector2(vz, vz)), c)
 
 ## Tore (nummeriert, Tor 1 = Start/Ziel mit Pfeil), Booster und Powerup-Punkte.
 func _draw_race_objects(font: Font, z: float) -> void:
